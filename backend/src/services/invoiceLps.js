@@ -71,17 +71,46 @@ export function lpsTermsFor(contractId) {
  * that part was never owed. Dated the day its note was approved, it charged a
  * buyer who won its dispute surcharge on the amount it won, for as long as the
  * dispute took (31-Oct-2026).
+ *
+ * So does a credit note raised on this bill for a revised REA (17-Nov-2026).
+ * The revised account says the energy was never supplied, so the amount was
+ * never owed, and the revision can come months after the bill fell due. Only on
+ * the note's own bill: its leftover set against another bill is a payment made
+ * that day.
  */
+const FROM_DUE_DATE = `p.mode = 'CREDIT_NOTE' AND i.due_date IS NOT NULL AND EXISTS (
+        SELECT 1 FROM debit_credit_notes n
+        WHERE n.note_no = p.reference AND n.invoice_id = p.invoice_id
+          AND (n.reason_code = 'REVISED_REA'
+            OR EXISTS (SELECT 1 FROM disputes d WHERE d.resolution_note_id = n.id AND d.invoice_id = p.invoice_id))
+      )`;
 export function invoicePayments(invoiceId) {
   return db.prepare(`
     SELECT p.amount + COALESCE(p.deduction, 0) - COALESCE(p.lps_component, 0) AS amount,
-      CASE WHEN p.mode = 'CREDIT_NOTE' AND i.due_date IS NOT NULL AND EXISTS (
-        SELECT 1 FROM debit_credit_notes n JOIN disputes d ON d.resolution_note_id = n.id
-        WHERE n.note_no = p.reference AND n.invoice_id = p.invoice_id AND d.invoice_id = p.invoice_id
-      ) THEN MIN(p.payment_date, substr(i.due_date, 1, 10)) ELSE p.payment_date END AS date
+      CASE WHEN ${FROM_DUE_DATE} THEN MIN(p.payment_date, substr(i.due_date, 1, 10)) ELSE p.payment_date END AS date
     FROM payments p JOIN invoices i ON i.id = p.invoice_id
     WHERE p.invoice_id = ? AND p.payment_date IS NOT NULL
   `).all(invoiceId);
+}
+
+/**
+ * Surcharge frozen on a bill at its last payment, worked again after a credit
+ * that counts from the due date. The frozen figure was earned on an amount part
+ * of which turned out never to be owed; left alone it would go on being
+ * demanded, since a bill carries the higher of the frozen figure and today's.
+ * It only ever comes down, and never below what has already been paid as
+ * surcharge.
+ */
+export function rerollFrozenLps(invoiceId) {
+  const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
+  if (!inv || !(Number(inv.lps) > 0) || !inv.due_date) return;
+  const last = db.prepare(`
+    SELECT MAX(payment_date) d, COALESCE(SUM(lps_component), 0) lps_paid FROM payments
+    WHERE invoice_id = ? AND COALESCE(mode, '') <> 'CREDIT_NOTE' AND payment_date IS NOT NULL
+  `).get(invoiceId);
+  const earned = last?.d ? (Number(invoiceLpsAsOf(inv, new Date(last.d)).lps) || 0) : 0;
+  const next = Math.max(Number(last?.lps_paid) || 0, Math.min(Number(inv.lps), earned));
+  if (next < Number(inv.lps)) db.prepare(`UPDATE invoices SET lps = ?, updated_at = datetime('now') WHERE id = ?`).run(next, invoiceId);
 }
 
 /**

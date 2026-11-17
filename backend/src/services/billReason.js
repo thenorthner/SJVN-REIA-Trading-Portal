@@ -41,3 +41,8 @@ export function isSurchargeBill(inv) {
 export function isChangeInLawBill(inv) {
   return supplementaryReason(inv) === 'CHANGE_IN_LAW';
 }
+
+/** A bill raised only to pass transmission charges on to the buyer. */
+export function isPassThroughBill(inv) {
+  return supplementaryReason(inv) === 'TRANSMISSION_CHARGES';
+}

@@ -104,12 +104,15 @@ describe('a Change in Law bill once presented', () => {
     expect(rebateRateOn(onPpa, new Date('2026-05-03'))).toBe(0);
   });
 
-  it('as a credit (the law lowered the cost) owes nothing and earns nothing', async () => {
-    const inv = await presented({ amount: -60000 });
-    expect(inv.total_amount).toBe(-60000);
-    expect(invoiceLpsAsOf(inv, new Date('2026-09-01')).lps).toBe(0);
-    expect(invoiceBalance(inv, new Date('2026-09-01')).balance).toBe(0);
-    expect(rebateRateOn(inv, new Date('2026-05-03'))).toBe(0);
+  // A negative supplementary was a bill nobody owed and nothing set off
+  // (17-Nov-2026). Where the law lowered the cost, the credit goes by credit
+  // note on the month's bill — the block below.
+  it('is refused as a credit: money owed back is a credit note, not a negative bill', async () => {
+    for (const over of [{ amount: -60000 }, { amount: 60000, taxes: -100 }, { amount: 60000, transmission_charges: -100 }]) {
+      const r = await supp(maker(), claim(over));
+      expect(r.status).toBe(400);
+      expect(r.body.error).toMatch(/credit note/i);
+    }
   });
 });
 

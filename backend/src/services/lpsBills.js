@@ -14,9 +14,10 @@
  * an LPS bill gives it back. An LPS bill earns no surcharge itself.
  */
 import db from '../db/index.js';
-import { newId, genInvoiceNo, computeDueDate, logAudit, buildBillingFamilyRef } from '../util.js';
+import { newId, genInvoiceNo, computeDueDate, logAudit, buildBillingFamilyRef, pushNotification } from '../util.js';
 import { invoiceLpsAsOf } from './invoiceLps.js';
 import { lastCompleteMonth } from './energyRules.js';
+import { draftNote } from './noteDrafts.js';
 
 const err = (status, message) => Object.assign(new Error(message), { status });
 const monthEnd = (p) => { const [y, m] = p.split('-').map(Number); return new Date(Date.UTC(y, m, 0, 18, 29, 59)); };
@@ -84,10 +85,96 @@ export function raiseLpsBills({ period, contractIds = null, user, req = null }) 
   return { period, raised, skipped };
 }
 
+/** The surcharge lines of an LPS bill, one per source bill. */
+function lpsLines(inv) {
+  try { return JSON.parse(inv.invoice_breakdown_json || '[]').filter((l) => l.code === 'LPS' && l.source_invoice_id); } catch { return []; }
+}
+
+/** LPS relief notes (below) on `lpsBillId` for `sourceId`, in the given statuses. */
+function reliefOn(lpsBillId, sourceId, statuses) {
+  return db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) s FROM debit_credit_notes
+    WHERE source_kind = 'LPS_RELIEF' AND invoice_id = ? AND source_ref LIKE ? AND status IN (${statuses.map(() => '?').join(',')})
+  `).get(lpsBillId, `${sourceId}:%`, ...statuses).s;
+}
+
 /** Cancelling an LPS bill gives its surcharge back to the bills it was on. */
 export function releaseLpsBill(inv) {
   if (!String(inv?.invoice_no || '').startsWith('LPS-')) return;
-  let lines = [];
-  try { lines = JSON.parse(inv.invoice_breakdown_json || '[]').filter((l) => l.code === 'LPS' && l.source_invoice_id); } catch { /* nothing to give back */ }
-  for (const l of lines) db.prepare('UPDATE invoices SET lps_invoiced = MAX(0, COALESCE(lps_invoiced, 0) - ?) WHERE id = ?').run(Number(l.value) || 0, l.source_invoice_id);
+  for (const l of lpsLines(inv)) {
+    // What an issued relief note already took back is not given back twice.
+    const back = money((Number(l.value) || 0) - reliefOn(inv.id, l.source_invoice_id, ['ISSUED', 'SETTLED']));
+    if (back > 0) db.prepare('UPDATE invoices SET lps_invoiced = MAX(0, COALESCE(lps_invoiced, 0) - ?) WHERE id = ?').run(back, l.source_invoice_id);
+  }
+  db.prepare(`UPDATE debit_credit_notes SET status = 'CANCELLED', cancel_reason = ?, updated_at = datetime('now')
+    WHERE source_kind = 'LPS_RELIEF' AND invoice_id = ? AND status = 'DRAFT'`).run(`${inv.invoice_no} was cancelled`, inv.id);
+}
+
+// An LPS bill a credit note can be raised on: one that has gone to the buyer.
+const LPS_BILL_ISSUED = ['APPROVED', 'SENT', 'PARTIALLY_PAID', 'PAID', 'DISPUTED'];
+
+/**
+ * Surcharge an LPS bill demanded that a later credit shows was never owed
+ * (17-Nov-2026).
+ *
+ * A credit that counts from the due date (a revised REA, a dispute the buyer
+ * won) lowers what a bill has earned back to its due date. The surcharge kept
+ * on the bill itself is worked again (rerollFrozenLps); the part already
+ * demanded on a separate LPS bill is not the bill's to change, since an issued
+ * bill is corrected only by a note (CGST s.34). So the platform works out how
+ * much the LPS bills over-demanded and drafts a credit note on them, newest
+ * first, for a checker to approve. It never takes back more than those bills
+ * charged for this bill, and a second credit drafts only what the first did not.
+ *
+ * The note's source_ref is "<source bill id>:<the note that caused it>".
+ * Approving it lowers the source bill's lps_invoiced (routes/notes.js), so the
+ * next month's LPS bill reckons from what is really still demanded.
+ */
+export function draftLpsRelief(sourceInvoiceId, { trigger = null } = {}) {
+  const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(sourceInvoiceId);
+  const apart = Number(inv?.lps_invoiced) || 0;
+  if (!(apart > 0)) return [];
+  const bills = db.prepare(`
+    SELECT * FROM invoices WHERE contract_id = ? AND invoice_no LIKE 'LPS-%' AND status <> 'CANCELLED'
+    ORDER BY billing_period DESC, created_at DESC
+  `).all(inv.contract_id).map((b) => ({
+    ...b, line: money(lpsLines(b).filter((l) => l.source_invoice_id === inv.id).reduce((t, l) => t + (Number(l.value) || 0), 0)),
+  })).filter((b) => b.line > 0);
+  if (!bills.length) return [];
+
+  // What the surcharge comes to, worked again, as of the last day anything was
+  // demanded on it: the latest LPS bill's month end, or the bill's last payment.
+  const lastPaid = db.prepare(`SELECT MAX(payment_date) d FROM payments WHERE invoice_id = ? AND COALESCE(mode, '') <> 'CREDIT_NOTE'`).get(inv.id).d;
+  const asOf = new Date(Math.max(...bills.map((b) => monthEnd(b.billing_period).getTime()), lastPaid ? Date.parse(`${lastPaid}T18:29:59Z`) : 0));
+  const worked = invoiceLpsAsOf(inv, asOf);
+  const owed = Number(worked.lps_accrued_total ?? worked.lps) || 0;
+  // Relief already drafted and waiting has not yet come off lps_invoiced.
+  const waiting = bills.reduce((t, b) => t + reliefOn(b.id, inv.id, ['DRAFT']), 0);
+  let excess = money(Math.min(apart - waiting, (Number(inv.lps) || 0) + apart - waiting - owed));
+  if (excess < 1) return [];
+
+  const drafted = [];
+  for (const b of bills) {
+    if (excess < 1) break;
+    const room = money(b.line - reliefOn(b.id, inv.id, ['DRAFT', 'ISSUED', 'SETTLED']));
+    if (!LPS_BILL_ISSUED.includes(b.status) || room < 1) continue;
+    const take = money(Math.min(excess, room));
+    drafted.push(draftNote({
+      noteType: 'CREDIT', invoice: b, amount: take, reasonCode: 'LPS', user: { name: 'system' },
+      sourceKind: 'LPS_RELIEF', sourceRef: `${inv.id}:${trigger?.id || ''}`,
+      reason: `Surcharge on ${inv.invoice_no} that ${trigger?.note_no || 'a credit'} shows was never owed — ${b.invoice_no} demanded it to ${asOf.toISOString().slice(0, 10)}`,
+    }));
+    excess = money(excess - take);
+  }
+  // An LPS bill still in approval is corrected by rejecting it and raising it again.
+  if (excess >= 1) {
+    const held = bills.filter((b) => !LPS_BILL_ISSUED.includes(b.status)).map((b) => b.invoice_no);
+    if (held.length) {
+      pushNotification({
+        role: 'FINANCE_USER', type: 'LPS_BILL_OVERSTATED',
+        message: `${held.join(', ')} demands ₹${excess.toLocaleString('en-IN')} of surcharge on ${inv.invoice_no} that is no longer owed. Reject it and raise the month's LPS bill again.`,
+      });
+    }
+  }
+  return drafted;
 }

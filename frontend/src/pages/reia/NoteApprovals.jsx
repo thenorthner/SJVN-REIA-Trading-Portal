@@ -8,7 +8,13 @@ import { actsAs } from '../../lib/rolePages.js';
 // D3: Finance's queue of draft debit / credit notes. A note a dispute asked
 // for shows the dispute, its evidence and the resolver's reasoning beside the
 // Approve button.
-const SOURCE = { DISPUTE: 'Dispute resolution', RECONCILIATION: 'Reconciliation exception', CUF_TRUE_UP: 'CUF true-up', DIVERSION: 'Power diversion', DESK: 'Raised on the desk' };
+// The server names a drafted note's source by its source_kind (noteEngine.js),
+// so those names are here as well as the older ones.
+const SOURCE = {
+  DISPUTE: 'Dispute resolution', RECONCILIATION: 'Reconciliation exception', RECON_EXCEPTION: 'Reconciliation exception',
+  CUF_TRUE_UP: 'CUF true-up', CUF_SHORTFALL: 'CUF true-up', VERIFICATION_LD: 'Liquidated damages', DIVERSION: 'Power diversion',
+  LPS_RELIEF: 'Surcharge no longer owed', DESK: 'Raised on the desk',
+};
 
 function saveBlob(blob, name) {
   const url = URL.createObjectURL(blob);

@@ -761,7 +761,8 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     : '2. Due date of payment = Date of Billing + 45 days (or as per the Payment Terms of the PPA / PSA).';
   const lpsNote = has(c.lps_annual_pct)
     ? `3. Late payment surcharge shall be payable at ${c.lps_annual_pct}% per annum on the outstanding amount`
-      + `${has(c.lps_grace_days) ? `, after a grace period of ${c.lps_grace_days} days from the due date` : ' from the due date'}, as per the PPA / PSA.`
+      + ' from the due date'
+      + `${has(c.lps_grace_days) ? `; none is charged if the bill is paid within ${c.lps_grace_days} days of the due date` : ''}, as per the PPA / PSA.`
     : '3. Late payment surcharge shall be payable at the base rate of Late Payment Surcharge applicable for the month plus 0.5% as per the PPA / PSA / MoP LPS Rules.';
   const rebateNote = has(c.rebate_pct)
     ? `4. Rebate of ${c.rebate_pct}% shall be allowed for payment made within ${c.rebate_days || 0} days of the `
@@ -772,7 +773,8 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     dueNote,
     lpsNote,
     rebateNote,
-    '5. No rebate shall be applicable on taxes, duties, levies or change-in-law amounts, if any.',
+    // One line: the notes sit at the foot of the page, and a second line here tips the bill onto another page.
+    '5. No rebate on taxes, duties, levies, pass-through charges, surcharge or change in law.',
   ];
   notes.forEach((n) => {
     doc.text(n, MARGIN, ny, { width: noteW, align: 'left' });

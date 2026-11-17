@@ -3,6 +3,7 @@ import request from 'supertest';
 import { app } from '../src/server.js';
 import db from '../src/db/index.js';
 import { tokenFor, auth } from './helpers/reia.js';
+import { getClearance } from '../src/services/standingClearance.js';
 
 // The NOC Updation screen writes a standing clearance and the blocks it clears.
 
@@ -165,6 +166,36 @@ describe('NOC Updation', () => {
   it('leaves a later clearance typed on the client master alone', async () => {
     db.prepare("UPDATE trading_clients SET noc_valid_till = '2027-03-31', standing_clearance_no = 'TYPED-ON-MASTER' WHERE id = ?").run(HEADER.client_id);
     await create({ ...HEADER, orders: [LINE] });
+    const c = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(HEADER.client_id);
+    expect(c.noc_valid_till).toBe('2027-03-31');
+    expect(c.standing_clearance_no).toBe('TYPED-ON-MASTER');
+  });
+
+  it('keeps a renewal filed ahead off the client master until its first day', async () => {
+    db.prepare("UPDATE trading_clients SET noc_valid_till = '2027-03-31', standing_clearance_no = 'TYPED-ON-MASTER' WHERE id = ?").run(HEADER.client_id);
+    const ahead = await create({
+      ...HEADER, noc_reference_no: 'NRLDC/NOC/2098/0001', noc_valid_from: '2098-04-01', noc_valid_to: '2099-03-31',
+      orders: [{ ...LINE, valid_from: '2098-04-01', valid_to: '2099-03-31' }],
+    });
+    expect(ahead.status).toBe(201);
+    let c = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(HEADER.client_id);
+    expect(c.noc_valid_till).toBe('2027-03-31');
+    expect(c.standing_clearance_no).toBe('TYPED-ON-MASTER');
+
+    // Its first day has come: reading the clearance moves the master on to it.
+    db.prepare("UPDATE noc_updations SET noc_valid_from = '2026-04-01' WHERE id = ?").run(ahead.body.id);
+    expect(getClearance(HEADER.client_id).standing_clearance_no).toBe('NRLDC/NOC/2098/0001');
+    c = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(HEADER.client_id);
+    expect(c.noc_valid_till).toBe('2099-03-31');
+  });
+
+  it('does not wipe the running clearance when a renewal filed ahead is cancelled', async () => {
+    db.prepare("UPDATE trading_clients SET noc_valid_till = '2027-03-31', standing_clearance_no = 'TYPED-ON-MASTER' WHERE id = ?").run(HEADER.client_id);
+    const ahead = await create({
+      ...HEADER, noc_reference_no: 'NRLDC/NOC/2098/0001', noc_valid_from: '2098-04-01', noc_valid_to: '2099-03-31',
+      orders: [{ ...LINE, valid_from: '2098-04-01', valid_to: '2099-03-31' }],
+    });
+    await request(app).patch(`/api/noc-updation/${ahead.body.id}/cancel`).set(auth(trader)).send({ reason: 'entered in error' });
     const c = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(HEADER.client_id);
     expect(c.noc_valid_till).toBe('2027-03-31');
     expect(c.standing_clearance_no).toBe('TYPED-ON-MASTER');

@@ -8,7 +8,7 @@ import { requireAuth, requireRole, ROLE_GROUPS, SELLER_ROLES, BUYER_ROLES, count
 import { deskVertical, verticalOfContract } from '../services/stationScope.js';
 import { newId, logAudit, pushNotification, genInvoiceNo, buildBillingFamilyRef, directionForContract, computeDueDate, resolvePaymentTermsDays, contractRebatePct, billableCapacityMw, invalidDecision } from '../util.js';
 import { payableNow, lpsBaseAmount, tieredRebatePctOn } from '../disputesConstants.js';
-import { isSurchargeBill, isChangeInLawBill } from '../services/billReason.js';
+import { isSurchargeBill, isChangeInLawBill, isPassThroughBill } from '../services/billReason.js';
 import { invoiceLpsAsOf, lpsTermsFor, invoiceBalance } from '../services/invoiceLps.js';
 import { payerStateForInvoice } from '../services/workingCalendar.js';
 import { getParamNumber, getParam } from '../mastersService.js';
@@ -1636,8 +1636,8 @@ router.post('/arrear', requireRole(...ROLE_GROUPS.REIA_MAKE), (req, res) => {
     amt = Number(amount);
     if (!Number.isFinite(amt) || amt === 0) return res.status(400).json({ error: 'A non-zero arrear amount is required' });
     // An arrear recovers money; it took −100 and raised a negative bill. Money
-    // owed back to the counterparty is a credit note or a negative supplementary.
-    if (amt < 0) return res.status(400).json({ error: 'An arrear bill recovers an amount, so it cannot be negative. For money owed back, raise a credit note or a negative Supplementary.' });
+    // owed back to the counterparty is a credit note.
+    if (amt < 0) return res.status(400).json({ error: 'An arrear bill recovers an amount, so it cannot be negative. For money owed back, raise a credit note on the bill for that month.' });
     line = { code: 'ARR', label: `Arrear recovery for ${arrear_period} — ${reason.trim()}`, value: Math.round(amt) };
   }
   const total = Math.round(amt + taxAmt);
@@ -1828,6 +1828,14 @@ router.post('/supplementary', requireRole(...ROLE_GROUPS.REIA_MAKE), (req, res) 
   const amt = Number(amount);
   if (!Number.isFinite(amt) || amt === 0) {
     return res.status(400).json({ error: 'A non-zero adjustment amount is required' });
+  }
+  // A supplementary bill demands money. One raised for a negative amount was a
+  // bill nobody owed and nothing set off: the counterparty's other bills stayed
+  // as they were, surcharge and all (17-Nov-2026). Money owed back is a credit
+  // note on the month's bill, which is set against that bill and, where more is
+  // left, against the contract's other open bills.
+  if (amt < 0 || Number(taxes) < 0 || Number(transmission_charges) < 0) {
+    return res.status(400).json({ error: 'A supplementary bill recovers an amount, so it cannot be negative. For money owed back, raise a credit note on the bill for that month: it is set off against that bill, and what is left over against the contract\'s other open bills.' });
   }
   const code = reason_code || 'OTHER';
   if (!SUPP_REASONS.includes(code)) {
@@ -3148,6 +3156,9 @@ export function rebateRateOn(inv, payDate) {
   // change-in-law amount (note 5 on every bill): the month's LPS bill and a
   // supplementary or debit note raised for either were earning 1.5% (31-Oct-2026).
   if (isSurchargeBill(inv) || isChangeInLawBill(inv)) return 0;
+  // Nor does a bill raised to pass transmission charges on: SJVN pays them over
+  // at cost, so a rebate on them would come out of its own margin (17-Nov-2026).
+  if (isPassThroughBill(inv)) return 0;
   const rebateTerms = db.prepare('SELECT rebate_pct, rebate_days, rebate_basis FROM contracts WHERE id = ?').get(inv.contract_id);
   const buyerRebate = inv.direction === 'SJVN_TO_BUYER' && Number(rebateTerms?.rebate_pct) > 0;
   if (inv.direction !== 'SELLER_TO_SJVN' && !buyerRebate) return 0;
@@ -3171,7 +3182,10 @@ export function rebateRateOn(inv, payDate) {
   if (!(pct > 0)) return 0;
   const gross = Number(inv.total_amount) || 0;
   // Rebate-eligible base excludes pass-through charges, taxes and LPS (PSA Art. 6.4).
-  const base = Math.max(0, gross - otherChargesSum(inv) - (Number(inv.taxes) || 0) - (Number(inv.lps) || 0));
+  // Transmission charges and RLDC fees are pass-through whichever column holds
+  // them: the bill's own transmission line was left in the base (17-Nov-2026).
+  const passThrough = otherChargesSum(inv) + (Number(inv.transmission_charges) || 0) + (Number(inv.nrldc_fees) || 0);
+  const base = Math.max(0, gross - passThrough - (Number(inv.taxes) || 0) - (Number(inv.lps) || 0));
   return gross > 0 ? (pct / 100) * (base / gross) : 0;
 }
 

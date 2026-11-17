@@ -24,6 +24,16 @@ import { requireAuth, requireRole, ROLE_GROUPS, SELLER_ROLES, BUYER_ROLES, count
 import { contractVisibleTo } from '../services/counterpartyScope.js';
 import { newId, logAudit, pushNotification, nextSeriesNo, computeDueDate } from '../util.js';
 import { payableNow } from '../disputesConstants.js';
+import { rerollFrozenLps } from '../services/invoiceLps.js';
+import { draftLpsRelief } from '../services/lpsBills.js';
+
+// An LPS relief note (services/lpsBills.js) takes back surcharge demanded on
+// its source bill; issuing it lowers what that bill records as demanded.
+const reliefSource = (n) => (n.source_kind === 'LPS_RELIEF' ? String(n.source_ref || '').split(':')[0] || null : null);
+function moveLpsInvoiced(n, sign) {
+  const src = reliefSource(n);
+  if (src) db.prepare('UPDATE invoices SET lps_invoiced = MAX(0, COALESCE(lps_invoiced, 0) + ?) WHERE id = ?').run(sign * (Number(n.amount) || 0), src);
+}
 import { notifyCounterparty } from '../paymentSecurityEngine.js';
 import { onResolutionNoteDecided, setInvoiceOpenDispute } from './disputes.js';
 import { trueUpPosition, raiseTrueUp } from '../services/cufTrueUp.js';
@@ -156,6 +166,13 @@ function applyCredit(note, inv, onDate, amount) {
     VALUES (?, ?, 0, ?, 'CREDIT_NOTE', ?, ?, ?)
   `).run(newId('PAY'), inv.id, onDate, note.note_no, take, `Credit note ${note.note_no}`);
   db.prepare(`UPDATE debit_credit_notes SET applied_amount = applied_amount + ?, updated_at = datetime('now') WHERE id = ?`).run(take, note.id);
+  // A credit that counts from the due date (a dispute won, a revised REA)
+  // lowers the surcharge already frozen on its own bill, and drafts a credit
+  // note on any LPS bill that demanded surcharge on it.
+  if (inv.id === note.invoice_id) {
+    rerollFrozenLps(inv.id);
+    draftLpsRelief(inv.id, { trigger: note });
+  }
   resettle(inv.id);
   return take;
 }
@@ -440,6 +457,7 @@ router.post('/:id/approve', requireRole(...CHECK), (req, res) => {
           target = db.prepare('SELECT * FROM invoices WHERE id = ?').get(inv.id);
         }
         applied = applyCredit(issuedNote, target, issued, note.amount);
+        moveLpsInvoiced(issuedNote, -1);
       }
     })();
 
@@ -521,9 +539,13 @@ router.post('/:id/cancel', requireRole(...CHECK), (req, res) => {
           db.prepare(`DELETE FROM payments WHERE mode = 'CREDIT_NOTE' AND reference = ?`).run(note.note_no);
           for (const r of rows) resettle(r.invoice_id);
           db.prepare('UPDATE debit_credit_notes SET applied_amount = 0 WHERE id = ?').run(note.id);
+          moveLpsInvoiced(note, 1);
         }
       }
       db.prepare("UPDATE debit_credit_notes SET status='CANCELLED', cancel_reason = ?, updated_at=datetime('now') WHERE id=?").run(reason, note.id);
+      // The relief it drafted on an LPS bill has nothing to rest on now.
+      db.prepare(`UPDATE debit_credit_notes SET status = 'CANCELLED', cancel_reason = ?, updated_at = datetime('now')
+        WHERE source_kind = 'LPS_RELIEF' AND status = 'DRAFT' AND source_ref LIKE ?`).run(`${note.note_no} was cancelled`, `%:${note.id}`);
     })();
     logAudit({ req, user: req.user, action: 'CANCEL_NOTE', module: 'REIA', entityType: 'debit_credit_note', entityId: note.id, details: { reason } });
     // A credit that settled a dispute, taken back, unsettles it: the dispute

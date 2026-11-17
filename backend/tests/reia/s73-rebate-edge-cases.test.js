@@ -14,7 +14,8 @@ import { isWorkingDay } from '../../src/services/workingCalendar.js';
 // developer's bill to SJVN; a buyer gets one only where its PSA grants it
 // (decided 17-Oct-2026). A window that ends on the payer's closed day runs on
 // to its next working day. The bill's own terms (note 5) give no rebate on
-// taxes, duties, levies or change-in-law amounts, and the engine none on surcharge.
+// taxes, duties, levies, pass-through charges or change-in-law amounts, and the
+// engine none on surcharge.
 
 const row = (id) => db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
 const setParam = (key, value) => {
@@ -111,6 +112,16 @@ describe('what the rebate is earned on', () => {
     expect(after).toMatchObject({ rebate: 1500, status: 'PAID' });
   });
 
+  // Transmission charges and RLDC fees are passed on at cost. The bill's own
+  // transmission line sat in the base, so SJVN gave 1.5% on money it only
+  // hands over (17-Nov-2026).
+  it('leaves transmission charges and RLDC fees out of the base', () => {
+    const inv = sellerBill({ total_amount: 130000, transmission_charges: 20000, nrldc_fees: 10000 });
+    expect(rebateRateOn(inv, on('2026-03-04'))).toBeCloseTo(0.015 * (100000 / 130000), 10);
+    const after = applyInvoicePayment(inv, { amount: 128500, payment_date: '2026-03-04', mode: 'NEFT' }, null);
+    expect(after).toMatchObject({ rebate: 1500, status: 'PAID' });
+  });
+
   it('earns on the early part only when the rest comes late', () => {
     const inv = sellerBill();
     applyInvoicePayment(inv, { amount: 49250, payment_date: '2026-03-04', mode: 'NEFT' }, null); // settles 50,000 at 1.5%
@@ -154,6 +165,20 @@ describe('bills that earn no rebate', () => {
       expect(r.status).toBe(201);
       expect(rebateRateOn(presentNow(r.body.id), new Date())).toBe(0);
     }
+  });
+
+  it('gives none on a supplementary or a debit note raised to pass transmission charges on', async () => {
+    const r = await supplementary(ppa, 'TRANSMISSION_CHARGES');
+    expect(r.status).toBe(201);
+    expect(rebateRateOn(presentNow(r.body.id), new Date())).toBe(0);
+
+    const psa = rebatePsa();
+    const parent = makeInvoice({ contract_id: psa.id, direction: 'SJVN_TO_BUYER', status: 'SENT', total_amount: 100000, due_date: '2026-06-01' });
+    const dn = await request(app).post('/api/notes').set(auth(tokenFor('REIA_MAKER')))
+      .send({ invoice_id: parent.id, note_type: 'DEBIT', reason_code: 'TRANSMISSION_CHARGES', amount: 40000, reason: 'CTUIL bill for May 2026' });
+    const ok = await request(app).post(`/api/notes/${dn.body.id}/approve`).set(auth(tokenFor('REIA_CHECKER'))).send({});
+    expect(ok.status).toBe(200);
+    expect(rebateRateOn(row(ok.body.supp_invoice_id), new Date())).toBe(0);
   });
 
   it('still gives the tiers on a supplementary that trues up energy', async () => {

@@ -988,7 +988,7 @@ export default function Invoices() {
           <Field label="Reason for arrear">
             <textarea required rows={2} value={arrearForm.reason} placeholder="e.g. Retrospective tariff revision per CERC order dated…" onChange={(e) => setArrearForm({ ...arrearForm, reason: e.target.value })} style={{ width: '100%', resize: 'vertical' }} />
           </Field>
-          <p className="inline-note">An arrear bill recovers charges missed or under-billed in a past period, so it is always a positive amount — for money owed back, raise a credit note or a negative Supplementary. It routes through the normal approval workflow.</p>
+          <p className="inline-note">An arrear bill recovers charges missed or under-billed in a past period, so it is always a positive amount — for money owed back, raise a credit note on the bill for that month. It routes through the normal approval workflow.</p>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowArrear(false)}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy === 'arrear'}>{busy === 'arrear' ? 'Raising…' : 'Raise Arrear'}</button>
@@ -1027,15 +1027,15 @@ export default function Invoices() {
           )}
           <div className="form-grid">
             <Field label="Adjustment Amount (₹)">
-              <input required type="number" step="0.01" value={suppForm.amount} placeholder="positive debit / negative credit" onChange={(e) => setSuppForm({ ...suppForm, amount: e.target.value })} />
+              <input required type="number" step="0.01" min="0.01" value={suppForm.amount} placeholder="amount to recover" onChange={(e) => setSuppForm({ ...suppForm, amount: e.target.value })} />
             </Field>
             <Field label="Taxes / GST (₹)">
-              <input type="number" step="0.01" value={suppForm.taxes} placeholder="0" onChange={(e) => setSuppForm({ ...suppForm, taxes: e.target.value })} />
+              <input type="number" step="0.01" min="0" value={suppForm.taxes} placeholder="0" onChange={(e) => setSuppForm({ ...suppForm, taxes: e.target.value })} />
             </Field>
           </div>
           <div className="form-grid">
             <Field label="Transmission (₹)">
-              <input type="number" step="0.01" value={suppForm.transmission_charges} placeholder="0" onChange={(e) => setSuppForm({ ...suppForm, transmission_charges: e.target.value })} />
+              <input type="number" step="0.01" min="0" value={suppForm.transmission_charges} placeholder="0" onChange={(e) => setSuppForm({ ...suppForm, transmission_charges: e.target.value })} />
             </Field>
             <Field label="Total">
               <input disabled value={`₹${((Number(suppForm.amount) || 0) + (Number(suppForm.taxes) || 0) + (Number(suppForm.transmission_charges) || 0)).toLocaleString('en-IN')}`} />
@@ -1052,7 +1052,7 @@ export default function Invoices() {
           <Field label="Reason / Reference">
             <textarea required rows={2} value={suppForm.reason} placeholder="e.g. CERC tariff revision order dated… / Change-in-law claim per clause…" onChange={(e) => setSuppForm({ ...suppForm, reason: e.target.value })} style={{ width: '100%', resize: 'vertical' }} />
           </Field>
-          <p className="inline-note">Creates a SUPPLEMENTARY draft with billing family ref. Dispute auto-credits are unchanged — use this for tariff / change-in-law / energy / LPS adjustments.</p>
+          <p className="inline-note">Creates a SUPPLEMENTARY draft with billing family ref. Dispute auto-credits are unchanged — use this for tariff / change-in-law / energy / LPS adjustments. A supplementary bill recovers an amount: for money owed back, raise a credit note on the bill for that month.</p>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowSupp(false)}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy === 'supp'}>{busy === 'supp' ? 'Creating…' : 'Create Supplementary'}</button>

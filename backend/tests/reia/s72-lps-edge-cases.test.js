@@ -246,3 +246,151 @@ describe('disputes and surcharge', () => {
     expect(row(inv.id).status).toBe('PARTIALLY_PAID');
   });
 });
+
+// A credit for a revised REA says the energy was never supplied, so that part of
+// the bill was never owed. Dated the day the note was approved, it left the
+// buyer surcharged on it from the due date to whenever NRPC revised the account
+// (17-Nov-2026). It counts from the bill's due date on its own bill only.
+describe('a credit note for a revised REA', () => {
+  const note = (body) => request(app).post('/api/notes').set(auth(tokenFor('REIA_MAKER'))).send(body);
+  const approve = (id, issued_date) => request(app).post(`/api/notes/${id}/approve`).set(auth(tokenFor('REIA_CHECKER'))).send({ issued_date });
+  const credit = async (inv, reason_code, amount, issued_date) => {
+    const cn = await note({ invoice_id: inv.id, note_type: 'CREDIT', reason_code, amount, reason: 'Final REA for the month, issued by NRPC' });
+    expect(cn.status).toBe(201);
+    const ok = await approve(cn.body.id, issued_date);
+    expect(ok.status).toBe(200);
+    return ok.body;
+  };
+
+  it('is not surcharged on the part the revised account took away', async () => {
+    const inv = buyerBill();
+    await credit(inv, 'REVISED_REA', 30000, '2026-08-01');
+    // 70,000 was owed from 1 June; the 30,000 never was.
+    expect(invoiceLpsAsOf(row(inv.id), new Date('2026-08-30')).lps).toBe(Math.round(stepped(70000, 90)));
+  });
+
+  it('still counts any other credit from the day it is applied', async () => {
+    const inv = buyerBill();
+    await credit(inv, 'COMPENSATION_EVENT', 30000, '2026-07-01');
+    // 100,000 for the 30 days to 1 July, then 70,000.
+    const want = stepped(100000, 30) + (stepped(70000, 90) - stepped(70000, 30));
+    expect(invoiceLpsAsOf(row(inv.id), new Date('2026-08-30')).lps).toBe(Math.round(want));
+  });
+
+  it('brings down the surcharge already frozen on the bill at its last payment', async () => {
+    const inv = buyerBill();
+    expect((await pay(inv.id, 50000, '2026-07-01')).status).toBe(201);
+    expect(row(inv.id).lps).toBe(Math.round(stepped(100000, 30)));
+    await credit(inv, 'REVISED_REA', 30000, '2026-08-01');
+    // Worked again as of that payment: 70,000 was owed for those 30 days.
+    expect(row(inv.id).lps).toBe(Math.round(stepped(70000, 30)));
+  });
+
+  it('is a payment made that day where its leftover is set against another bill', async () => {
+    const paid = buyerBill({ billing_period: '2026-04' });
+    expect((await pay(paid.id, 80000, '2026-06-01')).status).toBe(201);
+    const other = buyerBill({ billing_period: '2026-05' });
+    const cn = await credit(paid, 'REVISED_REA', 50000, '2026-07-01'); // 20,000 on its own bill, 30,000 left over
+    const applied = await request(app).post(`/api/notes/${cn.id}/apply`).set(auth(tokenFor('REIA_MAKER'))).send({ invoice_id: other.id });
+    expect(applied.status).toBe(200);
+    const on = db.prepare(`SELECT payment_date FROM payments WHERE invoice_id = ? AND mode = 'CREDIT_NOTE'`).get(other.id).payment_date;
+    // The other bill was owed in full until the credit reached it.
+    const days = Math.round((new Date(`${on}T00:00:00Z`) - new Date('2026-06-01T00:00:00Z')) / 86400000);
+    const asOf = new Date(new Date(`${on}T00:00:00Z`).getTime() + 10 * 86400000);
+    const got = invoiceLpsAsOf(row(other.id), asOf).lps;
+    expect(got).toBeGreaterThan(Math.round(stepped(70000, days + 10)));
+    expect(got).toBeLessThan(Math.round(stepped(100000, days + 10)));
+  });
+});
+
+describe('a credit that lowers surcharge already demanded on an LPS bill (17-Nov-2026)', () => {
+  const note = (body) => request(app).post('/api/notes').set(auth(tokenFor('REIA_MAKER'))).send(body);
+  const approve = (id, issued_date) => request(app).post(`/api/notes/${id}/approve`).set(auth(tokenFor('REIA_CHECKER'))).send({ issued_date });
+  const credit = async (inv, reason_code, amount, issued_date) => {
+    const cn = await note({ invoice_id: inv.id, note_type: 'CREDIT', reason_code, amount, reason: 'Final REA for the month, issued by NRPC' });
+    expect(cn.status).toBe(201);
+    const ok = await approve(cn.body.id, issued_date);
+    expect(ok.status).toBe(200);
+    return ok.body;
+  };
+  const relief = () => db.prepare(`SELECT * FROM debit_credit_notes WHERE source_kind = 'LPS_RELIEF' AND contract_id = ? ORDER BY created_at, rowid`).all(contract.id);
+  // June, July and August: 91 days late on 31 August.
+  const augustLpsBill = (inv, status = 'SENT') => {
+    const { raised } = raiseLpsBills({ period: '2026-08', user: { name: 'maker' } });
+    db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(status, raised[0].invoice_id);
+    expect(row(inv.id).lps_invoiced).toBe(raised[0].total);
+    return row(raised[0].invoice_id);
+  };
+
+  it('drafts a credit note on the LPS bill for what the revised REA took away', async () => {
+    const inv = buyerBill();
+    const lpsBill = augustLpsBill(inv);
+    expect(lpsBill.total_amount).toBe(Math.round(stepped(100000, 91)));
+    const cn = await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    const [r] = relief();
+    expect(r).toMatchObject({ invoice_id: lpsBill.id, note_type: 'CREDIT', status: 'DRAFT', reason_code: 'LPS', source_ref: `${inv.id}:${cn.id}` });
+    // 100,000 was surcharged to 31 August; only 70,000 was ever owed.
+    expect(r.amount).toBeCloseTo(stepped(100000, 91) - stepped(70000, 91), -1);
+  });
+
+  it('once approved, takes it off the LPS bill and off what the bill records as demanded', async () => {
+    const inv = buyerBill();
+    const lpsBill = augustLpsBill(inv);
+    await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    const [r] = relief();
+    const ok = await approve(r.id, '2026-09-11');
+    expect(ok.body.error).toBeUndefined();
+    expect(row(inv.id).lps_invoiced).toBeCloseTo(lpsBill.total_amount - r.amount, 2);
+    const applied = db.prepare(`SELECT COALESCE(SUM(deduction), 0) s FROM payments WHERE invoice_id = ? AND mode = 'CREDIT_NOTE'`).get(lpsBill.id).s;
+    expect(applied).toBeCloseTo(r.amount, 2);
+    // September's LPS bill then charges the 70,000 for September alone.
+    const sep = lpsBillPreview('2026-09').rows.find((x) => x.contract_id === contract.id);
+    expect(sep.total).toBeCloseTo(stepped(70000, 121) - stepped(70000, 91), -1);
+  });
+
+  it('drafts nothing for a credit that counts only from the day it is applied', async () => {
+    const inv = buyerBill();
+    augustLpsBill(inv);
+    await credit(inv, 'COMPENSATION_EVENT', 30000, '2026-09-10');
+    expect(relief()).toHaveLength(0);
+  });
+
+  it('drafts only the extra when a second revision takes more away', async () => {
+    const inv = buyerBill();
+    augustLpsBill(inv);
+    await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    await credit(inv, 'REVISED_REA', 20000, '2026-09-12');
+    const notes = relief();
+    expect(notes).toHaveLength(2);
+    expect(notes[0].amount + notes[1].amount).toBeCloseTo(stepped(100000, 91) - stepped(50000, 91), -1);
+  });
+
+  it('cancels the draft when the credit that caused it is cancelled', async () => {
+    const inv = buyerBill();
+    augustLpsBill(inv);
+    const cn = await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    const back = await request(app).post(`/api/notes/${cn.id}/cancel`).set(auth(tokenFor('REIA_CHECKER'))).send({ reason: 'NRPC withdrew the revision' });
+    expect(back.status).toBe(200);
+    expect(relief()[0].status).toBe('CANCELLED');
+  });
+
+  it('gives the surcharge back when an issued relief note is cancelled', async () => {
+    const inv = buyerBill();
+    const lpsBill = augustLpsBill(inv);
+    await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    const [r] = relief();
+    await approve(r.id, '2026-09-11');
+    const back = await request(app).post(`/api/notes/${r.id}/cancel`).set(auth(tokenFor('REIA_CHECKER'))).send({ reason: 'Raised in error' });
+    expect(back.status).toBe(200);
+    expect(row(inv.id).lps_invoiced).toBeCloseTo(lpsBill.total_amount, 2);
+  });
+
+  it('does not note an LPS bill still in approval, and tells Finance to raise it again', async () => {
+    const inv = buyerBill();
+    const lpsBill = augustLpsBill(inv, 'DRAFT');
+    await credit(inv, 'REVISED_REA', 30000, '2026-09-10');
+    expect(relief()).toHaveLength(0);
+    const told = db.prepare(`SELECT message FROM notifications WHERE type = 'LPS_BILL_OVERSTATED' ORDER BY created_at DESC LIMIT 1`).get();
+    expect(told?.message).toContain(lpsBill.invoice_no);
+  });
+});

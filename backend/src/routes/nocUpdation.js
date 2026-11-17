@@ -2,6 +2,7 @@ import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId, logAudit, isCalendarDate } from '../util.js';
+import { AUTHORITY_NAMES, syncClientClearance } from '../services/standingClearance.js';
 
 // NOC Updation (ERP).
 //
@@ -20,17 +21,7 @@ const WRITE = [...ROLE_GROUPS.TRADING_WRITE];
 const DIRECTIONS = ['INJECTION', 'DRAWAL'];
 const SOURCES = ['CONVENTIONAL', 'RENEWABLE', 'HYDRO', 'SOLAR', 'WIND'];
 
-// The five RLDCs and the state SLDCs. The codes already stored are kept as
-// they are; GJ is Gujarat's state code, so GSLDC is read as Goa.
-export const AUTHORITY_NAMES = {
-  NRLDC: 'Northern RLDC', WRLDC: 'Western RLDC', SRLDC: 'Southern RLDC', ERLDC: 'Eastern RLDC', NERLDC: 'North-Eastern RLDC',
-  HPSLDC: 'Himachal Pradesh SLDC', PSLDC: 'Punjab SLDC', HSLDC: 'Haryana SLDC', RSLDC: 'Rajasthan SLDC',
-  UPSLDC: 'Uttar Pradesh SLDC', UKSLDC: 'Uttarakhand SLDC', DSLDC: 'Delhi SLDC', JKSLDC: 'Jammu & Kashmir SLDC',
-  GJSLDC: 'Gujarat SLDC', MSLDC: 'Maharashtra SLDC', MPSLDC: 'Madhya Pradesh SLDC', CSLDC: 'Chhattisgarh SLDC', GSLDC: 'Goa SLDC',
-  WBSLDC: 'West Bengal SLDC', SKSLDC: 'Sikkim SLDC', BSLDC: 'Bihar SLDC', JHSLDC: 'Jharkhand SLDC', OSLDC: 'Odisha SLDC',
-  APSLDC: 'Andhra Pradesh SLDC', TGSLDC: 'Telangana SLDC', KASLDC: 'Karnataka SLDC', KLSLDC: 'Kerala SLDC', TNSLDC: 'Tamil Nadu SLDC',
-  ASLDC: 'Assam SLDC', MESLDC: 'Meghalaya SLDC', TRSLDC: 'Tripura SLDC',
-};
+export { AUTHORITY_NAMES };
 export const ISSUING_AUTHORITIES = Object.keys(AUTHORITY_NAMES);
 
 // Clearances run in 15-minute blocks: a From hour is a block start, a To hour a block end.
@@ -38,38 +29,6 @@ const BLOCK_STARTS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i
 const BLOCK_ENDS = [...BLOCK_STARTS, '24:00'];
 const MW = /^\d+(\.\d{1,2})?$/;
 const text = (v) => (typeof v === 'string' ? v.trim() : '');
-
-/**
- * The bid checks read a client's standing clearance from the client master.
- * The clearance on record that runs latest is the one in force, so the master
- * follows it whenever one is recorded or cancelled.
- */
-function syncClientClearance(clientId) {
-  const client = db.prepare('SELECT id, standing_clearance_no, noc_valid_till FROM trading_clients WHERE id = ?').get(clientId);
-  if (!client) return;
-  const latest = db.prepare(`
-    SELECT * FROM noc_updations WHERE client_id = ? AND status = 'ACTIVE'
-    ORDER BY noc_valid_to DESC, created_at DESC LIMIT 1
-  `).get(clientId);
-  // Whether the clearance the master holds now was put there from this register.
-  const fromRegister = !!db.prepare('SELECT 1 FROM noc_updations WHERE client_id = ? AND noc_reference_no = ?')
-    .get(clientId, client.standing_clearance_no || '');
-  if (latest) {
-    // A later clearance entered on the client master itself is not overwritten by an older one here.
-    if (!fromRegister && client.noc_valid_till && client.noc_valid_till > latest.noc_valid_to) return;
-    db.prepare(`
-      UPDATE trading_clients
-      SET noc_valid_till = ?, sldc_name = ?, standing_clearance_no = ?, noar_id = COALESCE(NULLIF(noar_id, ''), ?)
-      WHERE id = ?
-    `).run(latest.noc_valid_to, AUTHORITY_NAMES[latest.issuing_authority] || latest.issuing_authority, latest.noc_reference_no, latest.noar_id, clientId);
-    return;
-  }
-  // The last clearance this register put on the master was cancelled: the master
-  // no longer has a clearance behind it.
-  if (fromRegister) {
-    db.prepare('UPDATE trading_clients SET noc_valid_till = NULL, standing_clearance_no = NULL WHERE id = ?').run(clientId);
-  }
-}
 
 /** Reference data the form needs: the authority list and the clients to pick from. */
 router.get('/meta', requireRole(...READ), (req, res) => {
