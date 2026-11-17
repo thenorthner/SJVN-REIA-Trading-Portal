@@ -64,6 +64,23 @@ describe('invoice detail', () => {
     expect(host.textContent).not.toMatch(/GSTIN|Mini Ratna|CIN:/);
   });
 
+  it('reads the lines the register stores, with the GST, receipts and what is outstanding', async () => {
+    // As raiseInvoice writes it: line_items before tax, GST on the invoice.
+    state.invoice = {
+      ...INVOICE,
+      breakup_json: JSON.stringify({ line_items: [{ description: 'Open access charges (IEX-DAM)', basis: 'Rs/MWh', quantity: 240.5, rate: 415.8, amount: 100000 }], warnings: ['Billed on the scheduled quantum'] }),
+      payments: [{ id: 'VBP-1', payment_date: '2026-09-20', amount: 60000, tds_deducted: 200, bank_name: 'SBI', reference: 'UTR1', created_by: 'Shreya' }],
+      standing: { billed: 118000, received: 60000, tds: 200, outstanding: 57800 },
+    };
+    await render();
+    expect(host.textContent).not.toMatch(/carries no itemised breakup/);
+    expect(host.textContent).toMatch(/Open access charges \(IEX-DAM\)/);
+    expect(host.textContent).toMatch(/Value of supply.*₹1,00,000/);
+    expect(host.textContent).toMatch(/Billed on the scheduled quantum/);
+    expect(host.textContent).toMatch(/UTR1/);
+    expect(host.textContent).toMatch(/Outstanding.*₹57,800/);
+  });
+
   it('says a hand-entered invoice has no breakup instead of inventing one', async () => {
     state.invoice = { ...INVOICE, breakup_json: null };
     await render();

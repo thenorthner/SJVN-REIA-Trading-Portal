@@ -26,9 +26,11 @@ const LEDGER_PATH = {
   BILATERAL_OA: '/invoices/bilateral-open-access',
 };
 
+// A short table of facts reads in full: the shared .table-wrap caps its height
+// for long registers, which here hid the lower rows behind a scroll box.
 function Facts({ rows }) {
   return (
-    <div className="table-wrap">
+    <div className="table-wrap" style={{ maxHeight: 'none' }}>
       <table className="data-table">
         <tbody>
           {rows.map(([label, value]) => (
@@ -43,14 +45,22 @@ function Facts({ rows }) {
   );
 }
 
-/** The itemised lines a generated bill carries, if it was generated. */
-function breakupLines(invoice) {
-  if (!invoice?.breakup_json) return [];
+/**
+ * The itemised lines a generated bill carries, if it was generated. The
+ * register stores them as `line_items`; this page used to look for `lines`, so
+ * every generated bill said it had been entered by hand.
+ */
+function breakupOf(invoice) {
+  if (!invoice?.breakup_json) return { lines: [], warnings: [] };
   try {
     const parsed = JSON.parse(invoice.breakup_json);
-    return Array.isArray(parsed) ? parsed : parsed?.lines || [];
+    if (Array.isArray(parsed)) return { lines: parsed, warnings: [] };
+    return {
+      lines: parsed?.line_items || parsed?.lines || [],
+      warnings: Array.isArray(parsed?.warnings) ? parsed.warnings : [],
+    };
   } catch {
-    return [];
+    return { lines: [], warnings: [] };
   }
 }
 
@@ -104,12 +114,16 @@ export default function ViewBillInvoiceDetail() {
     }
   }
 
-  const lines = breakupLines(invoice);
+  const { lines, warnings } = breakupOf(invoice);
+  const subtotal = lines.reduce((t, l) => t + Number(l.amount || 0), 0);
+  const payments = Array.isArray(invoice?.payments) ? invoice.payments : [];
+  const standing = invoice?.standing;
 
   return (
     <div className="page">
       <PageHeader
-        title={invoice?.invoice_no || 'Invoice'}
+        // An invoice number is one long word; let it wrap at any slash rather than run under the buttons.
+        title={<span style={{ overflowWrap: 'anywhere' }}>{invoice?.invoice_no || 'Invoice'}</span>}
         subtitle="As the View Bills register holds it"
         actions={(
           <div style={{ display: 'flex', gap: 8 }}>
@@ -187,23 +201,78 @@ export default function ViewBillInvoiceDetail() {
                         <td className="num">{money(l.amount)}</td>
                       </tr>
                     ))}
+                    {/* GST is shown on its own when the lines are before tax (an older breakup carried it as a line). */}
+                    {Number(invoice.gst_amount) !== 0 && Math.abs(subtotal - Number(invoice.invoice_amount)) > 0.005 && (
+                      <>
+                        <tr>
+                          <td colSpan={4}>Value of supply</td>
+                          <td className="num">{money(subtotal)}</td>
+                        </tr>
+                        <tr>
+                          <td colSpan={4}>GST</td>
+                          <td className="num">{money(invoice.gst_amount)}</td>
+                        </tr>
+                      </>
+                    )}
                     <tr className="totals-row">
                       <td colSpan={4}>Invoice amount</td>
                       <td className="num">{money(invoice.invoice_amount)}</td>
                     </tr>
+                    {Number(invoice.tds_deducted) > 0 && payments.length === 0 && (
+                      <tr>
+                        <td colSpan={4}>TDS the client is to deduct{invoice.tds_rate != null ? ` @ ${fmtNumber(invoice.tds_rate, 2)}%` : ''}; net receivable {money(Number(invoice.invoice_amount) - Number(invoice.tds_deducted))}</td>
+                        <td className="num">{money(invoice.tds_deducted)}</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
             )}
+            {warnings.length > 0 && (
+              <ul style={{ margin: '12px 0 0', paddingLeft: 18, color: 'var(--slate-600)' }}>
+                {warnings.map((w) => <li key={w}>{w}</li>)}
+              </ul>
+            )}
           </Card>
 
-          {invoice.received_amount != null && (
-            <Card title="Payment received">
+          {payments.length > 0 && (
+            <Card title="Payments received">
+              <div className="report-table-wrap">
+                <table className="report-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col" className="num">Received (Rs.)</th>
+                      <th scope="col" className="num">TDS (Rs.)</th>
+                      <th scope="col">Bank</th>
+                      <th scope="col">Reference</th>
+                      <th scope="col">Recorded by</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payments.map((p) => (
+                      <tr key={p.id}>
+                        <td>{fmtDate(p.payment_date)}</td>
+                        <td className="num">{money(p.amount)}</td>
+                        <td className="num">{money(p.tds_deducted)}{p.tds_rate != null ? ` @ ${fmtNumber(p.tds_rate, 2)}%` : ''}</td>
+                        <td>{p.bank_name || '—'}</td>
+                        <td>{p.reference || '—'}</td>
+                        <td>{p.created_by || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+
+          {standing && invoice.status !== 'CANCELLED' && (
+            <Card title="Where it stands">
               <Facts rows={[
-                ['Received', money(invoice.received_amount)],
-                ['Date of Payment', invoice.payment_date ? fmtDate(invoice.payment_date) : null],
-                ['TDS', invoice.tds_rate != null ? `${fmtNumber(invoice.tds_rate, 2)}% · ${money(invoice.tds_deducted)}` : null],
-                ['Bank', invoice.bank_name],
+                ['Billed, with approved notes', money(standing.billed)],
+                ['Received', money(standing.received)],
+                ['TDS deducted by the client', money(standing.tds)],
+                ['Outstanding', <strong>{money(standing.outstanding)}</strong>],
               ]} />
             </Card>
           )}

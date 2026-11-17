@@ -1053,8 +1053,8 @@ function migrateStationBetaSchema() {
         normative_aux, free_energy_home_state, capacity_charges_total
       ) VALUES (
         ?, 'PPA/SJVN/NJHPS/001', 'PPA', ?, 'Hydro', 1500, 1500,
-        '2004-05-06', 'TWO_PART', 1.25, '2004-05-06', '2039-05-05', 'MONTHLY', 'Net 45 days', 'ACTIVE',
-        1.2, 12, 85000000
+        '2004-05-06', 'TWO_PART', 1.345, '2004-05-06', '2039-05-05', 'MONTHLY', 'Net 45 days', 'ACTIVE',
+        1.2, 12, 1289131583
       )
     `).run(cid, sid);
 
@@ -1063,7 +1063,7 @@ function migrateStationBetaSchema() {
       db.prepare(`
         UPDATE contracts SET normative_aux = COALESCE(normative_aux, 1.2),
           free_energy_home_state = COALESCE(free_energy_home_state, 12),
-          capacity_charges_total = COALESCE(capacity_charges_total, 85000000)
+          capacity_charges_total = COALESCE(capacity_charges_total, 1289131583)
         WHERE id = ?
       `).run(con.id);
 
@@ -1110,7 +1110,7 @@ function migrateStationBetaSchema() {
       ) VALUES (
         ?, 'PPA/SJVN/RHPS/001', 'PPA', ?, 'Hydro', 412, 412,
         '2014-05-13', 'TWO_PART', 2.425, '2014-05-13', '2049-05-12', 'MONTHLY', 'Net 45 days', 'ACTIVE',
-        1.0, 13, 36000000, 7846038000, 1878080, 83
+        1.0, 13, 653836500, 7846038000, 1878080, 83
       )
     `).run(rhpsCid, rhpsSid);
   } catch (e) {
@@ -1197,22 +1197,30 @@ function migrateCercHydroContractSchema() {
   add('annual_design_energy_mwh', 'ALTER TABLE contracts ADD COLUMN annual_design_energy_mwh REAL');
   add('napaf_percent', 'ALTER TABLE contracts ADD COLUMN napaf_percent REAL');
   // Rs/kWh for energy beyond the annual saleable design energy (A13 on the
-  // bill). NJHPS prices it at the same rate as A12; Rampur does not, so it
-  // cannot be assumed equal.
+  // bill). It comes off the tariff order, not out of the AFC, and both stations
+  // print a flat 1.300 against an A12 of 1.479 (NJHPS) and 2.425 (Rampur) — so
+  // it is carried here and never assumed equal to A12.
   add('ecr_excess_rate', 'ALTER TABLE contracts ADD COLUMN ecr_excess_rate REAL');
   add('transmission_charge_per_mwh', 'ALTER TABLE contracts ADD COLUMN transmission_charge_per_mwh REAL');
 
   // Soft-upgrade NJHPS demo contract to real CERC parameters (idempotent).
+  //
+  // The contract carries the AFC the station was billing on before the latest
+  // revision — 1546.9579 crore, the "as already billed" basis of the Apr–Aug
+  // 2026 arrear pack. The revised figure belongs to a financial year rather
+  // than to the contract, so it sits in hydro_station_tariffs and overrides
+  // this for the months of that year.
   const njhps = db.prepare(`SELECT id FROM contracts WHERE contract_no = 'PPA/SJVN/NJHPS/001'`).get();
   if (njhps) {
     db.prepare(`
       UPDATE contracts SET
-        annual_afc = COALESCE(annual_afc, 14615741000),
+        annual_afc = COALESCE(annual_afc, 15469579000),
         annual_design_energy_mwh = COALESCE(annual_design_energy_mwh, 6612000),
         napaf_percent = COALESCE(napaf_percent, 87),
+        ecr_excess_rate = COALESCE(ecr_excess_rate, 1.300),
         normative_aux = COALESCE(normative_aux, 1.2),
         free_energy_home_state = COALESCE(free_energy_home_state, 12),
-        capacity_charges_total = COALESCE(capacity_charges_total, ROUND(14615741000.0 / 12)),
+        capacity_charges_total = COALESCE(capacity_charges_total, ROUND(15469579000.0 / 12)),
         tariff_type = 'TWO_PART'
       WHERE id = ?
     `).run(njhps.id);
@@ -1237,8 +1245,11 @@ function migrateCercHydroContractSchema() {
  * 2026 bill reproduces that bill to the paisa.
  *
  * Rampur also prices energy beyond the annual design energy at 1.300 Rs/kWh
- * where the rate up to it is 2.425 — unlike NJHPS, where the two are equal — so
- * the excess rate is carried on the contract rather than assumed.
+ * where the rate up to it is 2.425, so the excess rate is carried on the
+ * contract rather than assumed. NJHPS is no different: its September 2026 bill
+ * prints A12 1.479 and A13 1.300, and every month of the Apr–Aug arrear pack
+ * prints A12 1.345 and A13 1.300. The excess rate comes off the tariff order
+ * and is 1.300 on both stations, so it is never derived from A12.
  *
  * The seed only INSERTs OR IGNOREs, so a database that already has the row
  * keeps the placeholders unless they are corrected here.
@@ -1266,6 +1277,154 @@ function migrateRampurTariffConstants() {
     db.prepare('UPDATE contracts SET ecr_excess_rate = 1.300 WHERE id = ?').run(row.id);
   }
   db.prepare(`INSERT INTO platform_meta (key, value) VALUES (?, '1')`).run(MARKER);
+}
+
+/**
+ * Nathpa Jhakri's tariff constants, from the station's own bills.
+ *
+ * The demo seed carried an AFC of 14,615,741,000 that appears on no bill SJVN
+ * has ever raised: it prices energy at 1.271 Rs/kWh where the station's own
+ * September 2026 bill prints 1.479 and every month of the Apr–Aug 2026 arrear
+ * pack prints 1.345. Billing a month on it understates the capacity charge by
+ * about 14% and the energy charge by the same.
+ *
+ * What is real is 15,469,579,000 for 2026-27 as first billed, revised to
+ * 17,008,363,000 by the CERC order of 25.08.2026 in Petition 699/GT/2025. The
+ * year's figure goes to hydro_station_tariffs, which overrides the contract for
+ * the months of that year, and the contract keeps the earlier basis so the
+ * arrear pack still has an "already billed" column to compute against.
+ *
+ * capacity_charges_total is corrected along with it. Nothing on a hydro bill
+ * uses it — the monthly capacity charge is derived from the AFC, not a twelfth
+ * of it — but it is what resolveAnnualAfc() falls back to when the AFC is
+ * missing, and at the seeded 85,000,000 that fallback bills 0.06% of the real
+ * annual charge rather than failing.
+ */
+function migrateNjhpsTariffConstants() {
+  // Runs once, for the same reason as Rampur's above: a figure the desk has
+  // since corrected by hand must not be written back on every boot.
+  const MARKER = 'migration.njhps_tariff_constants';
+  if (db.prepare('SELECT 1 FROM platform_meta WHERE key = ?').get(MARKER)) return;
+
+  const row = db.prepare(
+    `SELECT id, annual_afc, ecr_excess_rate FROM contracts WHERE contract_no = 'PPA/SJVN/NJHPS/001'`,
+  ).get();
+  if (row) {
+    // Only the known-placeholder AFC is replaced; a desk that has entered its
+    // own figure keeps it.
+    if (Number(row.annual_afc) === 14615741000) {
+      db.prepare(`
+        UPDATE contracts SET annual_afc = 15469579000, annual_design_energy_mwh = 6612000,
+          normative_aux = 1.2, free_energy_home_state = 12, napaf_percent = 87,
+          tariff_per_unit = 1.345, ecr_excess_rate = 1.300,
+          capacity_charges_total = ROUND(15469579000.0 / 12)
+        WHERE id = ?
+      `).run(row.id);
+    } else if (row.ecr_excess_rate == null) {
+      db.prepare('UPDATE contracts SET ecr_excess_rate = 1.300 WHERE id = ?').run(row.id);
+    }
+  }
+
+  // The year's figures for both stations. Rampur's AFC did not change in
+  // 2026-27, but the row is still written so the year is explicit rather than
+  // left to fall through to the contract.
+  const tariff = db.prepare(`
+    INSERT OR IGNORE INTO hydro_station_tariffs (
+      id, contract_id, financial_year, annual_afc, ecr_excess_rate, napaf_percent,
+      annual_design_energy_mwh, normative_aux, order_ref, updated_by
+    ) VALUES (?, ?, '2026-2027', ?, 1.300, ?, ?, ?, ?, 'SYSTEM')
+  `);
+  const njhpsId = row?.id;
+  if (njhpsId) {
+    tariff.run(
+      'HST-NJHPS-2627', njhpsId, 17008363000, 87, 6612000, 1.2,
+      'CERC order dated 25.08.2026 in Petition 699/GT/2025, tariff period 2024-29',
+    );
+  }
+  const rhps = db.prepare(
+    `SELECT id FROM contracts WHERE contract_no = 'PPA/SJVN/RHPS/001'`,
+  ).get();
+  if (rhps) {
+    tariff.run(
+      'HST-RHPS-2627', rhps.id, 7846038000, 83, 1878080, 1.0,
+      'Rampur HPS provisional bill, FY 2026-2027',
+    );
+  }
+
+  db.prepare(`INSERT INTO platform_meta (key, value) VALUES (?, '1')`).run(MARKER);
+}
+
+/**
+ * Which beneficiary carries the rounding residue on an allocation sheet.
+ *
+ * A station's capacity charge, energy charge and NRLDC fee are each a whole
+ * rupee, and so is every beneficiary's share, so the shares almost never add
+ * back to the station total — the printed column total is the station figure
+ * and the difference is a rupee or two. SJVN puts that difference on J & K, in
+ * all three tables of every bill in hand, and the proportionate column (D)
+ * balances on the same row: J & K's D is 100 less the others rather than its
+ * own C ÷ 0.88, which differs by 1e-6 in three of the seven months seen.
+ *
+ * Guessing the row from the largest share gets it wrong — in the NJHPS
+ * September bill the largest energy share is Uttar Pradesh and the residue
+ * still lands on J & K — so the sheet says which row it is.
+ */
+function migrateHydroAllocationRoundingBalance() {
+  const cols = db.prepare('PRAGMA table_info(hydro_beneficiary_allocations)').all().map((c) => c.name);
+  if (!cols.length) return;
+  if (!cols.includes('pct_proportionate')) {
+    db.exec('ALTER TABLE hydro_beneficiary_allocations ADD COLUMN pct_proportionate REAL');
+  }
+  // Table D2 of the account, held per month so that any draft of the month bills
+  // each beneficiary its own scheduled energy rather than a share of the
+  // station's. Created here as well as in schema.sql, for a database that
+  // predates it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hydro_rea_beneficiary_energy (
+      id TEXT PRIMARY KEY,
+      contract_id TEXT NOT NULL REFERENCES contracts(id),
+      period_month TEXT NOT NULL,
+      beneficiary_name TEXT NOT NULL,
+      scheduled_kwh REAL NOT NULL,
+      source_note TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (contract_id, period_month, beneficiary_name)
+    );
+    CREATE INDEX IF NOT EXISTS idx_hydro_rea_energy_month
+      ON hydro_rea_beneficiary_energy(contract_id, period_month);
+  `);
+  if (!cols.includes('is_rounding_balance')) {
+    db.exec('ALTER TABLE hydro_beneficiary_allocations ADD COLUMN is_rounding_balance INTEGER NOT NULL DEFAULT 0');
+  }
+
+  // Backfill runs once: the flag is a desk-editable choice from here on, and a
+  // sheet whose balancing row has been moved must not have it moved back.
+  const MARKER = 'migration.hydro_alloc_rounding_balance';
+  if (db.prepare('SELECT 1 FROM platform_meta WHERE key = ?').get(MARKER)) return;
+  db.prepare(`
+    UPDATE hydro_beneficiary_allocations SET is_rounding_balance = 1, updated_at = datetime('now')
+    WHERE beneficiary_name = 'J & K'
+      AND contract_id IN (
+        SELECT id FROM contracts WHERE contract_no IN ('PPA/SJVN/NJHPS/001','PPA/SJVN/RHPS/001')
+      )
+  `).run();
+  db.prepare(`INSERT INTO platform_meta (key, value) VALUES (?, '1')`).run(MARKER);
+}
+
+/**
+ * The NRLDC fee differential on an arrear month.
+ *
+ * The arrear pack prints a fee summary for the financial year beside the
+ * capacity and energy ones, month by month, and the fee moves with the REA
+ * rather than with the AFC — so the month has to carry its own figure instead
+ * of having it read out of the two others.
+ */
+function migrateHydroArrearNrldcDifferential() {
+  const cols = db.prepare('PRAGMA table_info(hydro_arrear_months)').all().map((c) => c.name);
+  if (!cols.length || cols.includes('nrldc_differential')) return;
+  db.exec('ALTER TABLE hydro_arrear_months ADD COLUMN nrldc_differential REAL NOT NULL DEFAULT 0');
 }
 
 /**
@@ -1456,6 +1615,18 @@ function migrateHydroBillLifecycle() {
     db.exec('ALTER TABLE hydro_station_bills ADD COLUMN final_approver_id TEXT');
     db.exec('ALTER TABLE hydro_station_bills ADD COLUMN final_approver_name TEXT');
   }
+  // AE1 and IN1 of the individual claim invoice, held per beneficiary line.
+  if (lineCols.length && !lineCols.includes('adjustment_amount')) {
+    db.exec('ALTER TABLE hydro_bill_lines ADD COLUMN adjustment_amount REAL NOT NULL DEFAULT 0');
+    db.exec('ALTER TABLE hydro_bill_lines ADD COLUMN interest_amount REAL NOT NULL DEFAULT 0');
+  }
+  // The date the document itself carries. An arrear, a claim invoice or a note
+  // is dated the day the desk raises it with the beneficiary — the real
+  // September claim invoices are all dated 11.09.2026 — which is not the day
+  // the row happened to be created, so the two are kept apart.
+  if (!cols.includes('bill_date')) {
+    db.exec('ALTER TABLE hydro_station_bills ADD COLUMN bill_date TEXT');
+  }
 }
 
 try {
@@ -1474,6 +1645,19 @@ try {
   migrateRampurTariffConstants();
 } catch (e) {
   console.error('Rampur tariff constants migration failed:', e.message);
+}
+
+try {
+  migrateNjhpsTariffConstants();
+} catch (e) {
+  console.error('NJHPS tariff constants migration failed:', e.message);
+}
+
+try {
+  migrateHydroAllocationRoundingBalance();
+  migrateHydroArrearNrldcDifferential();
+} catch (e) {
+  console.error('Hydro allocation/arrear column migration failed:', e.message);
 }
 
 function migrateInvoiceDeliveriesSchema() {
@@ -1854,6 +2038,109 @@ try {
   migrateBillOfSupplyCancel();
 } catch (e) {
   console.error('Bill of supply migration failed:', e.message);
+}
+
+/**
+ * A View Bills invoice is paid in parts as often as in one go, so each receipt
+ * is a row of its own; the ledger's received / TDS / date / bank columns are
+ * the receipts added up. Before this table a second receipt overwrote the
+ * first, so a receipt recorded earlier is carried over as the first row.
+ */
+function migrateViewBillPayments() {
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name);
+  if (!tables.includes('view_bill_invoices')) return;
+  const cols = db.prepare('PRAGMA table_info(view_bill_invoices)').all().map((c) => c.name);
+  for (const name of ['cancelled_by', 'cancelled_at']) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE view_bill_invoices ADD COLUMN ${name} TEXT;`);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS view_bill_payments (
+      id TEXT PRIMARY KEY,
+      view_bill_invoice_id TEXT NOT NULL REFERENCES view_bill_invoices(id),
+      amount REAL NOT NULL,
+      tds_rate REAL,
+      tds_deducted REAL NOT NULL DEFAULT 0,
+      payment_date TEXT NOT NULL,
+      bank_name TEXT,
+      reference TEXT,
+      remarks TEXT,
+      created_by TEXT,
+      created_by_id TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_view_bill_payments_invoice ON view_bill_payments(view_bill_invoice_id);
+  `);
+  db.exec(`
+    INSERT INTO view_bill_payments (id, view_bill_invoice_id, amount, tds_rate, tds_deducted, payment_date, bank_name, remarks, created_by)
+    SELECT 'VBP-' || lower(hex(randomblob(8))), v.id, v.received_amount, v.tds_rate, IFNULL(v.tds_deducted, 0),
+           IFNULL(v.payment_date, v.invoice_date), v.bank_name, 'Recorded before receipts were kept one by one', 'ISET ledger'
+    FROM view_bill_invoices v
+    WHERE v.received_amount IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM view_bill_payments p WHERE p.view_bill_invoice_id = v.id);
+  `);
+}
+
+try {
+  migrateViewBillPayments();
+} catch (e) {
+  console.error('View Bills payments migration failed:', e.message);
+}
+
+/**
+ * CSV File Uploader: the rows a file carries, kept where the reports read them.
+ * The uploaders used to keep a file's name and the row count the browser
+ * claimed, and drop the file. Each loaded row now says which upload brought it
+ * (`upload_id`), so a later file for the same key replaces it and the desk can
+ * see where a figure came from. The exchange charges a Charges file carries have
+ * no other home on the platform, so they get one. The refund register's dates
+ * were stored as typed in ISET ("01-Nov-2024"), which sorts as text; they are
+ * kept as ISO dates from here, like every other date on the platform.
+ */
+function migrateCsvUploadRows() {
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name);
+  if (!tables.includes('csv_uploads')) return;
+  const addCols = (table, defs) => {
+    if (!tables.includes(table)) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    for (const [name, type] of defs) {
+      if (!cols.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type};`);
+    }
+  };
+  addCols('csv_uploads', [['rows_replaced', 'INTEGER NOT NULL DEFAULT 0'], ['created_by_name', 'TEXT']]);
+  addCols('implemented_schedule_blocks', [['upload_id', 'TEXT'], ['revision_no', 'INTEGER']]);
+  addCols('nrldc_refunds', [['upload_id', 'TEXT']]);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS exchange_charge_lines (
+      id TEXT PRIMARY KEY,
+      upload_id TEXT NOT NULL REFERENCES csv_uploads(id),
+      charge_date TEXT NOT NULL,
+      portfolio_id TEXT NOT NULL COLLATE NOCASE,
+      charge_head TEXT NOT NULL,
+      amount_inr REAL NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_exchange_charge_lines_key ON exchange_charge_lines(charge_date, portfolio_id, charge_head);
+    CREATE INDEX IF NOT EXISTS idx_impl_sched_blocks_upload ON implemented_schedule_blocks(reading_date, approval_no, upload_id);
+  `);
+  if (tables.includes('nrldc_refunds')) {
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const iso = (v) => {
+      const m = String(v || '').match(/^(\d{1,2})-([A-Za-z]{3})-(\d{4})$/);
+      const mi = m ? MONTHS.findIndex((x) => x.toLowerCase() === m[2].toLowerCase()) : -1;
+      return mi >= 0 ? `${m[3]}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+    };
+    const rows = db.prepare(`SELECT id, from_date, to_date FROM nrldc_refunds WHERE from_date LIKE '%-___-%' OR to_date LIKE '%-___-%'`).all();
+    const upd = db.prepare('UPDATE nrldc_refunds SET from_date = ?, to_date = ? WHERE id = ?');
+    db.transaction(() => {
+      for (const r of rows) upd.run(iso(r.from_date) || r.from_date, iso(r.to_date) || r.to_date, r.id);
+    })();
+  }
+}
+
+try {
+  migrateCsvUploadRows();
+} catch (e) {
+  console.error('CSV upload rows migration failed:', e.message);
 }
 
 /**

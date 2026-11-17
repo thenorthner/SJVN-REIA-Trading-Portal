@@ -1,14 +1,33 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, StatCard, Field, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
-import { showAlert } from '../../lib/dialogs.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { PageHeader, Card, Table, Badge, StatCard, Field, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate, fmtDateTime } from '../../datetime.js';
 
 const EMPTY = {
-  quantum_mwh: '', days: '1', on_date: '', injection_state: '', drawal_state: '',
+  quantum_mwh: '', days: '1', on_date: '', region: '', injection_state: '', drawal_state: '',
   ists_rate: '', include_ists: true, bilateral_id: '',
 };
 
+const REGION_LABEL = { ALL: 'All-India rate', NR: 'Northern', WR: 'Western', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
+
+/** Every problem with the inputs at once — the server applies the same rules. */
+function inputProblems(form) {
+  const found = [];
+  const qty = Number(form.quantum_mwh);
+  if (form.quantum_mwh === '' || !Number.isFinite(qty) || qty <= 0) found.push('Enter the quantum, more than 0 MWh.');
+  else if (!/^\d+(\.\d{1,3})?$/.test(String(form.quantum_mwh).trim())) found.push('The quantum can have at most three decimal places.');
+  if (!/^\d+$/.test(String(form.days).trim()) || Number(form.days) < 1 || Number(form.days) > 366) found.push('Days must be a whole number from 1 to 366.');
+  if (form.ists_rate !== '' && !(Number(form.ists_rate) >= 0)) found.push('The ISTS rate override must be a number, not below zero.');
+  return found;
+}
+
 export default function OAChargeCalculator() {
+  const { user } = useAuth() || {};
+  const canSave = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const [popup, setPopup] = useState(null);
+  const [corridors, setCorridors] = useState([]);
   const [form, setForm] = useState(EMPTY);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -18,10 +37,10 @@ export default function OAChargeCalculator() {
 
   useEffect(() => {
     api.bilateral.list().then(setBilaterals).catch(() => {});
-    // State options come from the STU charges actually configured in the master,
-    // so the calculator can only be pointed at a state it can price.
-    api.rateMaster.list({ category: 'STU' })
-      .then(rows => setStates([...new Set(rows.map(r => r.charge_name.replace(/ STU$/, '')))].sort()))
+    // States and corridors come from the rates actually held in the master, so
+    // the calculator can only be pointed at something it can price.
+    api.oaCharges.meta()
+      .then((m) => { setStates(m.states || []); setCorridors(m.corridors || []); })
       .catch(() => {});
   }, []);
 
@@ -32,33 +51,55 @@ export default function OAChargeCalculator() {
       include_ists: form.include_ists,
     };
     if (form.on_date) b.on_date = form.on_date;
+    if (form.region) b.region = form.region;
     if (form.injection_state) b.injection_state = `${form.injection_state}`;
     if (form.drawal_state) b.drawal_state = `${form.drawal_state}`;
     if (form.ists_rate !== '') b.ists_rate = Number(form.ists_rate);
     return b;
   }
 
+  function fail(title, err) {
+    const data = err.response?.data || {};
+    setPopup({ title, message: data.problems ? undefined : (data.error || err.message || 'Something went wrong.'), items: data.problems });
+  }
+
   async function calculate(e) {
     e.preventDefault();
+    const found = inputProblems(form);
+    if (found.length) {
+      setPopup({ title: 'Before this can be priced', items: found });
+      return;
+    }
     setBusy(true);
     try {
       setResult(await api.oaCharges.estimate(payload()));
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to calculate');
+      setResult(null);
+      fail('Not priced', err);
     } finally {
       setBusy(false);
     }
   }
 
+  // What is saved is what is on screen: the inputs are priced again as they stand.
   async function save() {
-    if (!form.bilateral_id) return showAlert('Pick the deal to save this estimate against.');
+    if (!form.bilateral_id) {
+      setPopup({ title: 'Not saved', message: 'Choose the deal to save this estimate against.' });
+      return;
+    }
+    const found = inputProblems(form);
+    if (found.length) {
+      setPopup({ title: 'Before this can be saved', items: found });
+      return;
+    }
     setBusy(true);
     try {
-      await api.oaCharges.save({ ...payload(), bilateral_id: form.bilateral_id });
+      const saved = await api.oaCharges.save({ ...payload(), bilateral_id: form.bilateral_id });
+      setResult(saved);
       await loadSaved(form.bilateral_id);
-      showAlert('Estimate saved against the deal.');
+      setPopup({ tone: 'success', title: 'Estimate saved', message: `${fmtCurrency(saved.total)} saved against the deal.` });
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to save estimate');
+      fail('Not saved', err);
     } finally {
       setBusy(false);
     }
@@ -93,8 +134,10 @@ export default function OAChargeCalculator() {
   ];
 
   const savedColumns = [
-    { key: 'created_at', label: 'Saved' },
-    { key: 'on_date', label: 'Priced on' },
+    { key: 'created_at', label: 'Saved', render: r => (
+      <span>{fmtDateTime(r.created_at)}{r.created_by ? <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>{r.created_by}</div> : null}</span>
+    ) },
+    { key: 'on_date', label: 'Priced on', render: r => fmtDate(r.on_date) },
     { key: 'quantum_mwh', label: 'MWh', render: r => fmtNumber(r.quantum_mwh, 3) },
     { key: 'seller_total', label: 'Seller', render: r => fmtCurrency(r.seller_total) },
     { key: 'buyer_total', label: 'Buyer', render: r => fmtCurrency(r.buyer_total) },
@@ -108,17 +151,25 @@ export default function OAChargeCalculator() {
         subtitle="Prices ISTS, STU, RLDC/SLDC and NOAR charges from the effective-dated rate master, split by who bears them"
       />
 
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
       <Card title="Application details">
-        <form onSubmit={calculate}>
+        <form onSubmit={calculate} noValidate>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 15 }}>
             <Field label="Quantum (MWh)" required>
-              <input type="number" step="0.001" className="input" value={form.quantum_mwh} onChange={e => setForm({ ...form, quantum_mwh: e.target.value })} required />
+              <input type="number" step="0.001" min="0.001" className="input" value={form.quantum_mwh} onChange={e => setForm({ ...form, quantum_mwh: e.target.value })} required />
             </Field>
-            <Field label="Days">
-              <input type="number" min="1" className="input" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })} />
+            <Field label="Days" required>
+              <input type="number" min="1" max="366" step="1" className="input" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })} />
             </Field>
             <Field label="Priced on">
               <input type="date" className="input" value={form.on_date} onChange={e => setForm({ ...form, on_date: e.target.value })} />
+            </Field>
+            <Field label="ISTS corridor">
+              <select className="input" value={form.region} onChange={e => setForm({ ...form, region: e.target.value })}>
+                <option value="">All-India rate</option>
+                {corridors.filter(c => c !== 'ALL').map(c => <option key={c} value={c}>{REGION_LABEL[c] ? `${c} — ${REGION_LABEL[c]}` : c}</option>)}
+              </select>
             </Field>
             <Field label="Injection state (seller side)">
               <select className="input" value={form.injection_state} onChange={e => setForm({ ...form, injection_state: e.target.value })}>
@@ -152,12 +203,12 @@ export default function OAChargeCalculator() {
             <StatCard label="Total OA charges" value={fmtCurrency(result.total)} />
             <StatCard label="Borne by seller" value={fmtCurrency(result.by_bearer.SELLER)} tone="warning" />
             <StatCard label="Borne by buyer" value={fmtCurrency(result.by_bearer.BUYER)} tone="success" />
-            <StatCard label="Priced on" value={result.on_date} hint={`${fmtNumber(result.quantum_mwh, 3)} MWh over ${result.days} day(s)`} />
+            <StatCard label="Priced on" value={fmtDate(result.on_date)} hint={`${fmtNumber(result.quantum_mwh, 3)} MWh over ${result.days} day(s)${result.region ? ` · ISTS ${result.region}` : ''}`} />
           </div>
 
           {result.warnings?.length > 0 && (
             <Card title="Warnings">
-              <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--danger, #b91c1c)', fontSize: 15.5 }}>
+              <ul style={{ margin: 0, paddingLeft: 18, color: 'var(--on-red)', fontSize: 15.5 }}>
                 {result.warnings.map((w, i) => <li key={i}>{w}</li>)}
               </ul>
             </Card>
@@ -165,13 +216,13 @@ export default function OAChargeCalculator() {
 
           <Card
             title="Charge breakdown"
-            actions={(
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            actions={canSave && (
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <select
                   className="input"
                   value={form.bilateral_id}
                   onChange={e => { setForm({ ...form, bilateral_id: e.target.value }); loadSaved(e.target.value); }}
-                  style={{ width: 260 }}
+                  style={{ width: 260, maxWidth: '100%' }}
                 >
                   <option value="">Save against deal…</option>
                   {bilaterals.map(b => <option key={b.id} value={b.id}>{b.client_name || b.counterparty} — {b.id}</option>)}

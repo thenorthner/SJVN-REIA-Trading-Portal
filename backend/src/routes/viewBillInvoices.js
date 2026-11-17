@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId } from '../util.js';
+import { newId, isCalendarDate } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
@@ -88,13 +88,58 @@ export function seedViewBillInvoices() {
   tx();
 }
 
+// A receipt is the desk's or Finance's to record; editing and cancelling a
+// bill stay with the desk.
+const PAYMENT_ROLES = [...new Set([...ROLE_GROUPS.TRADING_WRITE, 'FINANCE_USER'])];
+const STATUSES = ['ACTIVE', 'CANCELLED', 'ALL'];
+// The highest TDS rate the Act sets (s.206AA, no PAN) is 20%.
+const MAX_TDS_RATE = 20;
+// Notes that change what the client owes: approved ones. A draft changes nothing yet.
+const OWED_NOTE = "('ISSUED','SETTLED')";
+const LIVE_NOTE = "('DRAFT','ISSUED','SETTLED')";
+
+const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const inr = (n) => r2(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const actorName = (req) => req.user?.name || req.user?.email || req.user?.id || null;
+
+/** Raised from a settlement (its lines priced by the platform) rather than typed in. */
+const isGenerated = (row) => row.generated_from === 'SETTLEMENT' || !!row.breakup_json;
+
+/**
+ * What an invoice comes to now: its amount, moved by approved debit and credit
+ * notes, less what has been received and the TDS the client deducted.
+ */
+function standing(row) {
+  const pay = db.prepare(`
+    SELECT COALESCE(SUM(amount), 0) AS received, COALESCE(SUM(tds_deducted), 0) AS tds
+    FROM view_bill_payments WHERE view_bill_invoice_id = ?
+  `).get(row.id);
+  const notes = db.prepare(`
+    SELECT COALESCE(SUM(CASE WHEN note_type = 'DEBIT' THEN amount ELSE -amount END), 0) AS net
+    FROM trading_debit_credit_notes WHERE view_bill_invoice_id = ? AND status IN ${OWED_NOTE}
+  `).get(row.id);
+  const billed = r2(Number(row.invoice_amount) + notes.net);
+  const outstanding = row.status === 'CANCELLED' ? 0 : r2(billed - pay.received - pay.tds);
+  return { billed, received: r2(pay.received), tds: r2(pay.tds), outstanding };
+}
+
+const findRow = (id) => db.prepare('SELECT * FROM view_bill_invoices WHERE id = ? OR invoice_no = ?').get(id, id);
+
 router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
-  const { bill_type, q, status, product } = req.query;
-  let sql = 'SELECT * FROM view_bill_invoices WHERE 1=1';
+  const { bill_type, q, product } = req.query;
+  const status = String(req.query.status || 'ACTIVE').toUpperCase();
+  if (!STATUSES.includes(status)) return res.status(400).json({ error: `status must be one of ${STATUSES.join(', ')}` });
+  let sql = `
+    SELECT v.*,
+      (SELECT COALESCE(SUM(p.amount + p.tds_deducted), 0) FROM view_bill_payments p WHERE p.view_bill_invoice_id = v.id) AS settled_amount,
+      (SELECT COALESCE(SUM(CASE WHEN n.note_type = 'DEBIT' THEN n.amount ELSE -n.amount END), 0)
+         FROM trading_debit_credit_notes n WHERE n.view_bill_invoice_id = v.id AND n.status IN ${OWED_NOTE}) AS notes_net
+    FROM view_bill_invoices v WHERE 1=1`;
   const params = [];
   if (bill_type) {
     if (!BILL_TYPES.includes(bill_type)) return res.status(400).json({ error: 'Invalid bill_type' });
-    sql += ' AND bill_type = ?';
+    sql += ' AND v.bill_type = ?';
     params.push(bill_type);
   }
   if (product) {
@@ -102,94 +147,177 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     if (!products.length || products.some((p) => !CONTRACT_PRODUCTS.includes(p))) {
       return res.status(400).json({ error: 'Invalid product' });
     }
-    sql += ` AND exchange_contract_id IN (SELECT id FROM exchange_contracts WHERE product IN (${products.map(() => '?').join(',')}))`;
+    sql += ` AND v.exchange_contract_id IN (SELECT id FROM exchange_contracts WHERE product IN (${products.map(() => '?').join(',')}))`;
     params.push(...products);
   }
-  if (status) { sql += ' AND status = ?'; params.push(status); }
-  else { sql += " AND status != 'CANCELLED'"; }
+  if (status !== 'ALL') { sql += ' AND v.status = ?'; params.push(status); }
   if (q) {
-    sql += ' AND (client_name LIKE ? OR invoice_no LIKE ? OR remarks LIKE ?)';
-    const like = `%${q}%`;
+    // Searched as typed: a % or _ in the box is that character, not a wildcard.
+    sql += " AND (v.client_name LIKE ? ESCAPE '\\' OR v.invoice_no LIKE ? ESCAPE '\\' OR v.remarks LIKE ? ESCAPE '\\')";
+    const like = `%${String(q).replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     params.push(like, like, like);
   }
-  sql += ' ORDER BY invoice_date DESC, invoice_no DESC';
-  res.json(db.prepare(sql).all(...params));
+  sql += ' ORDER BY v.invoice_date DESC, v.invoice_no DESC';
+  res.json(db.prepare(sql).all(...params).map((r) => {
+    const billed = r2(Number(r.invoice_amount) + r.notes_net);
+    return { ...r, billed_amount: billed, outstanding: r.status === 'CANCELLED' ? 0 : r2(billed - r.settled_amount) };
+  }));
 });
 
 router.get('/:id', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
-  const row = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ? OR invoice_no = ?').get(req.params.id, req.params.id);
+  const row = findRow(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
-  res.json(row);
+  const payments = db.prepare(`
+    SELECT * FROM view_bill_payments WHERE view_bill_invoice_id = ? ORDER BY payment_date, created_at
+  `).all(row.id);
+  res.json({ ...row, payments, standing: standing(row) });
 });
 
 router.get('/:id/pdf', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
-  const row = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ? OR invoice_no = ?').get(req.params.id, req.params.id);
+  const row = findRow(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
   const notes = db.prepare(`
     SELECT * FROM trading_debit_credit_notes
     WHERE view_bill_invoice_id = ?
     ORDER BY created_at ASC
   `).all(row.id);
+  const payments = db.prepare('SELECT * FROM view_bill_payments WHERE view_bill_invoice_id = ? ORDER BY payment_date, created_at').all(row.id);
   secureLogAudit(req, { action: 'EXPORT_VIEW_BILL_PDF', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id });
-  generateTradingViewBillPdf(row, notes, res);
+  generateTradingViewBillPdf(row, notes, res, { payments, standing: standing(row) });
 });
+
+const EDITABLE = ['client_name', 'invoice_amount', 'invoice_date', 'invoice_due_date', 'supply_from_date', 'supply_to_date'];
+const DATE_FIELDS = ['invoice_date', 'invoice_due_date', 'supply_from_date', 'supply_to_date'];
+const REQUIRED = ['client_name', 'invoice_amount', 'invoice_date'];
 
 router.put('/:id', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   const row = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
-  if (row.status === 'CANCELLED') return res.status(400).json({ error: 'Cancelled invoice cannot be edited' });
+  if (row.status === 'CANCELLED') return res.status(409).json({ error: 'Cancelled invoice cannot be edited' });
   const b = req.body || {};
+
+  // A blank optional date is left as it is; a blank client, amount or invoice
+  // date is a change to nothing, and is refused below. Only a value that
+  // differs counts as a change.
+  const next = { ...row };
+  const changed = [];
+  for (const k of EDITABLE) {
+    if (b[k] == null || (String(b[k]).trim() === '' && !REQUIRED.includes(k))) continue;
+    const v = k === 'invoice_amount' ? Number(String(b[k]).replace(/,/g, '')) : String(b[k]).trim();
+    const same = k === 'invoice_amount' ? r2(v) === r2(row[k]) : v === String(row[k] ?? '');
+    if (!same) { next[k] = v; changed.push(k); }
+  }
+
+  // An invoice the platform raised from a settlement is a tax invoice as
+  // issued: its value, recipient and dates are not typed over (CGST s.34 — a
+  // correction is a debit or credit note). Only its remarks are the desk's.
+  if (isGenerated(row) && changed.length) {
+    return res.status(400).json({
+      error: `${row.invoice_no} was raised from the settlement, so its ${changed.join(', ').replace(/_/g, ' ')} stay as issued. Raise a debit or credit note against it, or cancel it and raise it again.`,
+    });
+  }
+
+  const complaint = (() => {
+    if (!next.client_name) return 'client_name cannot be blank';
+    if (!next.invoice_date) return 'invoice_date cannot be blank';
+    if (!(Number.isFinite(next.invoice_amount) && next.invoice_amount > 0)) return 'invoice_amount must be a number of rupees above zero';
+    for (const k of DATE_FIELDS) {
+      if (next[k] && !isCalendarDate(next[k])) return `${k} must be a real date, YYYY-MM-DD`;
+    }
+    if (next.invoice_due_date && next.invoice_due_date < next.invoice_date) return 'The due date cannot be before the invoice date';
+    if (next.supply_from_date && next.supply_to_date && next.supply_to_date < next.supply_from_date) return 'Supply cannot end before it starts';
+    const st = standing(row);
+    if (next.invoice_amount < st.received + st.tds) return `₹${inr(st.received + st.tds)} has already been received against it; the amount cannot be less than that`;
+    return null;
+  })();
+  if (complaint) return res.status(400).json({ error: complaint });
+
+  const remarks = b.remarks === undefined ? row.remarks : (String(b.remarks).trim() || null);
   db.prepare(`
     UPDATE view_bill_invoices SET
-      client_name = COALESCE(?, client_name),
-      invoice_amount = COALESCE(?, invoice_amount),
-      invoice_date = COALESCE(?, invoice_date),
-      invoice_due_date = COALESCE(?, invoice_due_date),
-      supply_from_date = COALESCE(?, supply_from_date),
-      supply_to_date = COALESCE(?, supply_to_date),
-      remarks = COALESCE(?, remarks)
+      client_name = ?, invoice_amount = ?, invoice_date = ?, invoice_due_date = ?,
+      supply_from_date = ?, supply_to_date = ?, remarks = ?
     WHERE id = ?
-  `).run(
-    b.client_name ?? null,
-    b.invoice_amount != null ? Number(b.invoice_amount) : null,
-    b.invoice_date ?? null,
-    b.invoice_due_date ?? null,
-    b.supply_from_date ?? null,
-    b.supply_to_date ?? null,
-    b.remarks ?? null,
-    row.id,
-  );
-  secureLogAudit(req, { action: 'UPDATE_VIEW_BILL', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id });
+  `).run(next.client_name, next.invoice_amount, next.invoice_date, next.invoice_due_date,
+    next.supply_from_date, next.supply_to_date, remarks, row.id);
+  secureLogAudit(req, {
+    action: 'UPDATE_VIEW_BILL', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id,
+    details: Object.fromEntries(changed.map((k) => [k, { from: row[k], to: next[k] }])),
+  });
   res.json(db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id));
 });
 
-router.post('/:id/payment', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
+// Each receipt is added to what was received before; it no longer replaces it.
+router.post('/:id/payment', requireRole(...PAYMENT_ROLES), (req, res) => {
   const row = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
+  if (row.status === 'CANCELLED') return res.status(409).json({ error: `${row.invoice_no} is cancelled; nothing is owed on it` });
   const b = req.body || {};
-  db.prepare(`
-    UPDATE view_bill_invoices SET
-      received_amount = ?, payment_date = ?, tds_rate = ?, tds_deducted = ?, bank_name = ?, remarks = COALESCE(?, remarks)
-    WHERE id = ?
-  `).run(
-    parseAmt(b.received_amount),
-    b.payment_date || null,
-    b.tds_rate != null && b.tds_rate !== '' ? Number(b.tds_rate) : null,
-    parseAmt(b.tds_deducted),
-    b.bank_name || null,
-    b.remarks ?? null,
-    row.id,
-  );
-  secureLogAudit(req, { action: 'RECORD_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, details: b });
-  res.json(db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id));
+
+  const amount = parseAmt(b.received_amount);
+  const tdsRate = b.tds_rate == null || b.tds_rate === '' ? null : Number(b.tds_rate);
+  const tds = parseAmt(b.tds_deducted) ?? 0;
+  const date = String(b.payment_date || '').trim();
+  const complaint = (() => {
+    if (!(amount > 0)) return 'received_amount must be a number of rupees above zero';
+    if (!isCalendarDate(date)) return 'payment_date must be a real date, YYYY-MM-DD';
+    if (row.invoice_date && date < row.invoice_date) return `The payment date cannot be before the invoice date (${row.invoice_date})`;
+    if (date > istToday()) return 'The payment date cannot be in the future';
+    if (tdsRate != null && !(Number.isFinite(tdsRate) && tdsRate >= 0 && tdsRate <= MAX_TDS_RATE)) return `tds_rate must be a percentage from 0 to ${MAX_TDS_RATE}`;
+    if (!(Number.isFinite(tds) && tds >= 0)) return 'tds_deducted must be zero or more';
+    return null;
+  })();
+  if (complaint) return res.status(400).json({ error: complaint });
+
+  const st = standing(row);
+  if (r2(amount + tds) > st.outstanding) {
+    return res.status(400).json({
+      error: `₹${inr(st.outstanding)} is outstanding on ${row.invoice_no}; ₹${inr(amount + tds)} received and deducted is more than that. Record the excess as an advance.`,
+    });
+  }
+
+  const payId = newId('VBP');
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO view_bill_payments (id, view_bill_invoice_id, amount, tds_rate, tds_deducted, payment_date, bank_name, reference, remarks, created_by, created_by_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(payId, row.id, amount, tdsRate, tds, date, String(b.bank_name || '').trim() || null,
+      String(b.reference || '').trim() || null, String(b.remarks || '').trim() || null, actorName(req), req.user?.id || null);
+    // The ledger's columns are the receipts added up, the latest date and bank.
+    db.prepare(`
+      UPDATE view_bill_invoices SET
+        received_amount = (SELECT SUM(amount) FROM view_bill_payments WHERE view_bill_invoice_id = @id),
+        tds_deducted = (SELECT SUM(tds_deducted) FROM view_bill_payments WHERE view_bill_invoice_id = @id),
+        payment_date = (SELECT MAX(payment_date) FROM view_bill_payments WHERE view_bill_invoice_id = @id),
+        tds_rate = COALESCE(@rate, tds_rate),
+        bank_name = COALESCE(@bank, bank_name)
+      WHERE id = @id
+    `).run({ id: row.id, rate: tdsRate, bank: String(b.bank_name || '').trim() || null });
+  })();
+  secureLogAudit(req, { action: 'RECORD_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, details: { payment_id: payId, amount, tds, payment_date: date } });
+  const updated = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id);
+  res.json({ ...updated, standing: standing(updated) });
 });
 
 router.post('/:id/cancel', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   const row = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
-  db.prepare(`UPDATE view_bill_invoices SET status = 'CANCELLED', cancel_reason = ? WHERE id = ?`)
-    .run(String(req.body?.reason || '').trim() || null, row.id);
-  secureLogAudit(req, { action: 'CANCEL_VIEW_BILL', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id });
+  const reason = String(req.body?.reason || '').trim();
+  if (!reason) return res.status(400).json({ error: 'Say why the invoice is being cancelled' });
+  if (row.status === 'CANCELLED') return res.status(409).json({ error: `${row.invoice_no} is already cancelled` });
+  // Money received, or a note raised, against a bill is on the client's ledger;
+  // cancelling the bill under it would leave either standing against nothing.
+  const st = standing(row);
+  if (st.received + st.tds > 0) {
+    return res.status(409).json({ error: `₹${inr(st.received + st.tds)} has been received against ${row.invoice_no}; a paid bill is not cancelled — raise a credit note for what is not owed` });
+  }
+  const notes = db.prepare(`SELECT note_no FROM trading_debit_credit_notes WHERE view_bill_invoice_id = ? AND status IN ${LIVE_NOTE}`).all(row.id);
+  if (notes.length) {
+    return res.status(409).json({ error: `${notes.map((n) => n.note_no).join(', ')} ${notes.length === 1 ? 'is' : 'are'} raised against ${row.invoice_no}; cancel ${notes.length === 1 ? 'it' : 'them'} first` });
+  }
+  db.prepare(`UPDATE view_bill_invoices SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = datetime('now') WHERE id = ?`)
+    .run(reason, actorName(req), row.id);
+  secureLogAudit(req, { action: 'CANCEL_VIEW_BILL', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, reason });
   res.json(db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id));
 });
 

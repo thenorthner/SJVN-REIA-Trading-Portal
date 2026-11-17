@@ -6,9 +6,25 @@
  * Beta incentive:   (pct * beta * sharing * AFC) / 12   (SJVN sharing default 0.5)
  *
  * Energy from REA is treated as ex-bus scheduled (E1); free power is carved out
- * for saleable energy ? do NOT also subtract a rupee "FP deduction".
+ * for saleable energy — do NOT also subtract a rupee "FP deduction".
+ *
+ * This is the single-invoice path. It has no cumulative energy for the year, so
+ * it cannot tell energy within the annual design energy from energy beyond it
+ * and charges the month at the ECR throughout. Every month billed so far sits
+ * well inside the cap (September's cumulative saleable energy was 4,093,724,065
+ * kWh against 5,748,737,280), but a station that passes it is billed on the
+ * station-bill path (hydroStationBill.js), which splits E7 from E8 and prices
+ * the excess at A13.
  */
 import { computeBetaFromAnnualAfc } from './betaFactor.js';
+
+/**
+ * Availability is paid for up to this and no further, whatever the station
+ * achieved. The REA publishes PAFM already capped and both September bills
+ * print C1 = 110 against NAPAF 87 and 83, so a figure keyed in or scraped
+ * above the cap is a figure to cap, not to bill.
+ */
+export const PAFM_CAP_PCT = 110;
 
 export function daysInMonth(periodMonth) {
   const m = String(periodMonth || '').match(/^(\d{4})-(\d{2})$/);
@@ -18,6 +34,13 @@ export function daysInMonth(periodMonth) {
   return new Date(y, mo, 0).getDate();
 }
 
+// NDY is taken from the calendar year of the billing month. Every month of the
+// five production bills prints A9 = 365 and 2026 is not a leap year, so nothing
+// issued so far distinguishes this from taking it off the financial year — but
+// in FY 2027-28 it would print 365 for April to December and 366 for January to
+// March, and the twelve NDM/NDY would then not add to one AFC. Left as it is
+// until the desk confirms which year CERC means; it is a decision, not an
+// oversight.
 export function daysInYear(periodMonth) {
   const m = String(periodMonth || '').match(/^(\d{4})-/);
   const y = m ? Number(m[1]) : new Date().getFullYear();
@@ -48,6 +71,7 @@ export function computeCercHydroBill({
   contract,
   periodMonth,
   exBusEnergyMwh,
+  freePowerKwh,
   pafmPercent,
   betaValue,
 }) {
@@ -58,9 +82,10 @@ export function computeCercHydroBill({
   const de = Number(contract.annual_design_energy_mwh) || 0;
   const ndm = daysInMonth(periodMonth);
   const ndy = daysInYear(periodMonth);
-  const pafm = (pafmPercent != null && Number.isFinite(Number(pafmPercent)))
-    ? Number(pafmPercent)
-    : napaf;
+  const pafm = Math.min(
+    (pafmPercent != null && Number.isFinite(Number(pafmPercent))) ? Number(pafmPercent) : napaf,
+    PAFM_CAP_PCT,
+  );
 
   const useFullFormula = afc > 0 && de > 0;
 
@@ -79,7 +104,15 @@ export function computeCercHydroBill({
   if (ecr == null) ecr = Number(contract.tariff_per_unit) || 0;
 
   const e1 = Math.round((Number(exBusEnergyMwh) || 0) * 1000) / 1000;
-  const freeMwh = Math.round((e1 * fehs / 100) * 1000) / 1000;
+  // The free power the REA accounted, when it is to hand, and not the
+  // contracted percentage of E1. The two are never the same figure: September
+  // gives NJHPS 105,336,410 kWh against the 105,336,750 that 12% of E1 comes
+  // to, which is Rs 502 of energy charge on that month alone. The percentage
+  // stays as the fallback for a month whose account has not reached the desk.
+  const freeGiven = freePowerKwh != null && freePowerKwh !== '' && Number.isFinite(Number(freePowerKwh));
+  const freeMwh = freeGiven
+    ? Math.round(Number(freePowerKwh)) / 1000
+    : Math.round((e1 * fehs / 100) * 1000) / 1000;
   const saleableMwh = Math.round((e1 - freeMwh) * 1000) / 1000;
   const energyCharges = Math.round(saleableMwh * 1000 * ecr);
 
@@ -100,6 +133,7 @@ export function computeCercHydroBill({
     capacityLabel,
     e1,
     freeMwh,
+    freePowerFromRea: freeGiven,
     saleableMwh,
     energyCharges,
     freePowerDeduction: 0,

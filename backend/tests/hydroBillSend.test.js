@@ -111,7 +111,10 @@ describe('sending a hydro bill to its beneficiaries', () => {
     expect(billMails()).toHaveLength(1);
     const m = billMails()[0];
     expect(m.to).toEqual(['commercial@pspcl.example']);
-    expect(m.subject).toMatch(/Provisional bill HB\/\d+\/\d+\/09 — .*Nathpa Jhakri.* — June 2026 — Rs /);
+    // The station is named the way its own documents name it — NATHPA JHAKRI HPS,
+    // as the Regional Energy Account and the tariff order call it — rather than by
+    // the seller's corporate name.
+    expect(m.subject).toMatch(/Provisional bill HB\/\d+\/\d+\/09 — NATHPA JHAKRI HPS — June 2026 — Rs /);
     // The mail states this beneficiary's amount, not the station's.
     const share = Number(punjab.total_charges).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     expect(m.text).toContain(`Amount payable: Rs ${share}`);

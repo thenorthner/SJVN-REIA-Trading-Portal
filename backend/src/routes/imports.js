@@ -25,6 +25,18 @@ const DEFAULT_LEDGER = path.join(path.dirname(fileURLToPath(import.meta.url)), '
 // re-run skips buyers/deals/TDS rows already present.
 router.post('/trading-ledger', requireRole(...IMPORT_WRITE), upload.single('file'), (req, res) => {
   const filePath = req.file ? req.file.path : DEFAULT_LEDGER;
+  // An .xlsx is a zip; text or a PDF renamed .xlsx is read by the parser as a
+  // one-sheet CSV, and would otherwise reach the importer.
+  if (req.file) {
+    const head = Buffer.alloc(2);
+    const fd = fs.openSync(req.file.path, 'r');
+    fs.readSync(fd, head, 0, 2, 0);
+    fs.closeSync(fd);
+    if (!/\.xlsx$/i.test(req.file.originalname || '') || head[0] !== 0x50 || head[1] !== 0x4b) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: 'The ledger must be the .xlsx workbook. That file is not one.' });
+    }
+  }
   if (!fs.existsSync(filePath)) {
     return res.status(400).json({ error: `Ledger file not found at ${filePath}. Upload one as "file".` });
   }

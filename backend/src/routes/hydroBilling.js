@@ -30,6 +30,7 @@ function monthFromFileName(name) {
 import { getParam } from '../mastersService.js';
 import { secureLogAudit as writeAudit } from '../auditEngine.js';
 import { isThermal, buildThermalBill, rebuildThermalBill, thermalReadiness, thermalTariffFor } from '../services/thermalStationBill.js';
+import { stationDocName } from '../services/hydroDocNo.js';
 import { stationScope, deskVertical, verticalOfContract, contractOfRecord } from '../services/stationScope.js';
 import { buildDashboard } from '../services/hydroDashboard.js';
 import { deskStatus } from '../services/stationRegisters.js';
@@ -63,10 +64,11 @@ import {
   postBillToLedger, recordPayment, reversePayment, resetClearing, accountMaintenance,
   accruedLpsFor, postLps, accountDisplay, beneficiariesWithAccounts,
   billReversalBlockers, reverseBillDocs, dueDateFor, openDebits, billedForMonth, receivablesAgeing,
+  arrearMonthDetail,
 } from '../services/hydroLedger.js';
 import {
   computeStationBill, allocateBeneficiaries, getAllocations, priorCumulative,
-  deriveAllocationColumns,
+  deriveAllocationColumns, apportion,
   financialYearOf, seedNjhpsAllocations, contractForMonth,
 } from '../services/hydroStationBill.js';
 
@@ -228,11 +230,53 @@ function cleanAllocationFields(body, before = {}) {
 }
 
 /**
+ * Table D2 of the month's account, beneficiary by beneficiary, as held.
+ *
+ * Null when the month has none, so the caller falls back to the percentage
+ * split the way it did before the account was kept.
+ */
+function reaBeneficiaryEnergy(contractId, month) {
+  const rows = db.prepare(`
+    SELECT beneficiary_name, scheduled_kwh FROM hydro_rea_beneficiary_energy
+    WHERE contract_id = ? AND period_month = ?
+  `).all(contractId, month);
+  if (!rows.length) return null;
+  return Object.fromEntries(rows.map((r) => [r.beneficiary_name, Number(r.scheduled_kwh)]));
+}
+
+/**
+ * Keep the month's table D2, so every later draft of the month bills the energy
+ * the month was actually billed on.
+ *
+ * Written on the way through rather than only when a bill is saved: a preview
+ * the desk keyed the account into is the same account as the bill that follows.
+ */
+function saveReaBeneficiaryEnergy(contractId, month, energy, { sourceNote = null, actor = null } = {}) {
+  if (!energy || typeof energy !== 'object') return 0;
+  const names = Object.keys(energy).filter((n) => Number.isFinite(Number(energy[n])));
+  if (!names.length) return 0;
+  const up = db.prepare(`
+    INSERT INTO hydro_rea_beneficiary_energy
+      (id, contract_id, period_month, beneficiary_name, scheduled_kwh, source_note, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (contract_id, period_month, beneficiary_name)
+    DO UPDATE SET scheduled_kwh = excluded.scheduled_kwh, source_note = excluded.source_note,
+      updated_at = datetime('now')
+  `);
+  const tx = db.transaction(() => {
+    for (const n of names) up.run(newId('HRE'), contractId, month, n, Number(energy[n]), sourceNote, actor);
+  });
+  tx();
+  return names.length;
+}
+
+/**
  * Assemble the inputs for a month and compute the bill, without saving it.
  *
  * Anything the caller does not supply is resolved from what the platform
  * already holds — energy and availability from the month's energy data, beta
- * from the NRPC certificate — so the desk only keys in what is genuinely new.
+ * from the NRPC certificate, table D2 from the month's account — so the desk
+ * only keys in what is genuinely new.
  */
 function buildBill(contract, month, body, { excludeBillId = null } = {}) {
   const energyRow = db.prepare(`
@@ -314,13 +358,18 @@ function buildBill(contract, month, body, { excludeBillId = null } = {}) {
   // Regulation of power: which beneficiaries had supply withheld and by how
   // much, keyed by name as the exclusion screen lists them.
   const deductions = body.deductions && typeof body.deductions === 'object' ? body.deductions : null;
-  // The REA's own per-beneficiary energy (its table D2), when the desk has it.
-  const scheduledEnergy = body.scheduled_energy && typeof body.scheduled_energy === 'object'
+  // The REA's own per-beneficiary energy (its table D2). Taken from the request
+  // where the desk is entering it, and otherwise from the account already held
+  // for the month — so that re-drafting a month, or rebuilding it for an arrear,
+  // bills the same energy the month was billed on rather than falling back to a
+  // percentage split that no bill was ever raised on.
+  const entered = body.scheduled_energy && typeof body.scheduled_energy === 'object'
     ? body.scheduled_energy : null;
+  const held = entered ? null : reaBeneficiaryEnergy(contract.id, month);
+  const scheduledEnergy = entered || held;
   const lines = allocateBeneficiaries(bill, allocations, { deductions, scheduledEnergy });
-  sources.beneficiary_energy = scheduledEnergy
-    ? 'REA table D2, as entered'
-    : 'derived from the allocation percentages';
+  sources.beneficiary_energy = entered ? 'REA table D2, as entered'
+    : (held ? `REA table D2, as held for ${month}` : 'derived from the allocation percentages');
   if (bill.urs_nr_kwh > 0) {
     sources.regulation = `${lines.filter((l) => l.is_regulated).length} beneficiary(ies) regulated, `
       + `${bill.urs_nr_kwh} kWh withheld`;
@@ -328,22 +377,62 @@ function buildBill(contract, month, body, { excludeBillId = null } = {}) {
   return { bill, lines, sources };
 }
 
+/**
+ * The month's own energy bill and the documents that restate it. A claim
+ * invoice, a supplementary bill, a TCS claim and an arrear are all filed under
+ * a billing month too, but none of them is the bill a revision restates: the
+ * revision sheet's column A is "as already billed" for the month's energy bill.
+ */
+const ENERGY_BILL_KINDS = ['PROVISIONAL', 'FINAL', 'REVISION'];
+
 /** The bill this one restates, and the difference against it. */
 function resolveRevision(contract, month, body) {
-  if (body.bill_kind !== 'REVISION') return { revises: null, prevTotal: null, differential: null };
+  if (body.bill_kind !== 'REVISION') return { revises: null, prevTotal: null, prevNrldc: null };
   const target = body.revises_bill_id
     ? db.prepare('SELECT * FROM hydro_station_bills WHERE id = ?').get(body.revises_bill_id)
     : db.prepare(`
         SELECT * FROM hydro_station_bills
         WHERE contract_id = ? AND billing_month = ? AND status <> 'CANCELLED'
-        ORDER BY created_at DESC LIMIT 1
-      `).get(contract.id, month);
+          AND bill_kind IN (${ENERGY_BILL_KINDS.map(() => '?').join(',')})
+        ORDER BY COALESCE(issued_at, created_at) DESC, created_at DESC LIMIT 1
+      `).get(contract.id, month, ...ENERGY_BILL_KINDS);
   if (!target) {
     const err = new Error(`Nothing to revise: ${contract.contract_no} has no bill for ${month}`);
     err.status = 400;
     throw err;
   }
-  return { revises: target, prevTotal: Number(target.total_charges) };
+  // A bill named by hand is checked rather than trusted: restating a cancelled
+  // bill, another month's bill or a claim invoice would make column A a figure
+  // nobody was ever billed, and the ledger would then post the whole revision
+  // as new money owed.
+  if (target.contract_id !== contract.id || target.billing_month !== month) {
+    throw fail400(`${target.bill_no} is ${target.billing_month} on another station — a revision restates the same station's own bill for ${month}`);
+  }
+  if (target.status === 'CANCELLED') {
+    throw fail400(`${target.bill_no} was cancelled — there is nothing left of it to restate. Raise ${month} afresh instead.`);
+  }
+  if (!ENERGY_BILL_KINDS.includes(target.bill_kind)) {
+    throw fail400(`${target.bill_no} is a ${target.bill_kind.toLowerCase()} document, not ${month}'s energy bill — a revision restates the provisional or final bill`);
+  }
+  return { revises: target, prevTotal: Number(target.total_charges), prevNrldc: Number(target.nrldc_total_fee) || 0 };
+}
+
+/**
+ * What a revision adds to or takes off the month, in whole rupees.
+ *
+ * On the NRLDC movement: the revision sheet gives every sheet three column
+ * groups and the NRLDC sheet runs A..G with G = F - C, so a revision whose fee
+ * or whose apportionment moved reports that movement as part of what it
+ * restates. The ledger has always posted the difference on that basis
+ * (lineAmount is charges plus fee), so reporting it on charges alone left the
+ * printed differential short of the money actually billed.
+ */
+function revisionDifferential(bill, prevTotal, prevNrldc) {
+  if (prevTotal == null) return null;
+  return Math.round(
+    (Number(bill.total_charges) + Number(bill.nrldc_total_fee || 0))
+    - (Number(prevTotal) + Number(prevNrldc || 0)),
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -687,7 +776,8 @@ router.post('/preview', requireRole(...READ), (req, res) => {
     const contract = getContract(req.body.contract_id);
 
     const { bill, lines, sources } = computeFor(contract, month, req.body);
-    const { revises, prevTotal } = resolveRevision(contract, month, req.body);
+    const { revises, prevTotal, prevNrldc } = resolveRevision(contract, month, req.body);
+    const warnings = fyGapWarning(contract, month, req.body);
 
     res.json({
       bill: {
@@ -696,11 +786,14 @@ router.post('/preview', requireRole(...READ), (req, res) => {
         billing_month: month,
         bill_kind: req.body.bill_kind || 'PROVISIONAL',
         prev_total_charges: prevTotal,
-        differential_amount: prevTotal == null ? null : Math.round((bill.total_charges - prevTotal) * 100) / 100,
+        // The NRLDC fee column A on the revision's own NRLDC sheet.
+        prev_nrldc_total_fee: prevNrldc,
+        differential_amount: revisionDifferential(bill, prevTotal, prevNrldc),
         revises_bill_no: revises?.bill_no || null,
       },
       lines,
       sources,
+      warnings,
       // A month already billed is not an error at preview time — the desk may be
       // about to raise a revision — but it should be visible before saving.
       existing: db.prepare(`
@@ -723,14 +816,49 @@ function computeFor(contract, month, body) {
   return isThermal(contract) ? buildThermalBill(contract, month, body) : buildBill(contract, month, body);
 }
 
+/**
+ * The months of this financial year behind `month` that are not billed yet.
+ *
+ * E4-E6 are the year's running totals and the E7/E8 split only means anything
+ * against them: NJHPS's September bill carries E4 4,651,958,200 — six months of
+ * schedule — against E1 877,806,250 for the month itself. A month billed over a
+ * hole in the year reads E4 as its own E1 and charges energy at the within-design
+ * rate that is actually beyond the cap. The REA run has always refused this; the
+ * desk's own save said nothing. A cumulative keyed in by hand is the desk saying
+ * what the earlier months came to, so there is no hole to warn about.
+ */
+function fyGaps(contract, month, body) {
+  if (body.prior_scheduled_kwh != null && body.prior_scheduled_kwh !== '') return [];
+  return fyMonthsBefore(month).filter((m) => !db.prepare(`
+    SELECT 1 FROM hydro_station_bills
+    WHERE contract_id = ? AND billing_month = ? AND status <> 'CANCELLED'
+  `).get(contract.id, m));
+}
+
+function fyGapWarning(contract, month, body) {
+  const gaps = fyGaps(contract, month, body);
+  if (!gaps.length) return [];
+  return [`Not billed yet this financial year: ${gaps.join(', ')} — the cumulative energy (E4-E6) carries only the months on the platform, so the split between energy within the annual design energy and beyond it would be wrong. Bill those months first, or enter the cumulative for the year.`];
+}
+
 function saveBill(contract, month, kind, body, req) {
+  // The account the bill is being raised on is kept with the month, so the next
+  // draft of it — a revision, a final, the rebuild an arrear works from — bills
+  // the same per-beneficiary energy instead of a percentage split.
+  if (body?.scheduled_energy && typeof body.scheduled_energy === 'object') {
+    saveReaBeneficiaryEnergy(contract.id, month, body.scheduled_energy, {
+      sourceNote: body.rea_reference || null,
+      actor: req?.user?.id || null,
+    });
+  }
   const { bill, lines, sources } = computeFor(contract, month, body);
-  const { revises, prevTotal } = resolveRevision(contract, month, body);
+  const { revises, prevTotal, prevNrldc } = resolveRevision(contract, month, body);
   if (kind === 'REVISION' && !body.revision_reason) {
     throw Object.assign(new Error('A revision must say what changed — supply revision_reason'), { status: 400 });
   }
 
   const stationName = body.station_name
+    || stationDocName(contract)
     || db.prepare('SELECT name FROM entities WHERE id = ?').get(contract.seller_id)?.name
     || contract.contract_no;
 
@@ -740,8 +868,7 @@ function saveBill(contract, month, kind, body, req) {
   }
 
   const id = newId('HSB');
-  const differential = prevTotal == null
-    ? null : Math.round((bill.total_charges - prevTotal) * 100) / 100;
+  const differential = revisionDifferential(bill, prevTotal, prevNrldc);
 
   const insertBill = db.prepare(`
     INSERT INTO hydro_station_bills (
@@ -854,7 +981,8 @@ router.post('/', requireRole(...WRITE), (req, res) => {
       }
     }
 
-    res.json(saveBill(contract, month, kind, req.body, req));
+    const saved = saveBill(contract, month, kind, req.body, req);
+    res.json({ ...saved, warnings: fyGapWarning(contract, month, req.body) });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message });
   }
@@ -870,6 +998,35 @@ function monthRange(from, to) {
     m += 1; if (m > 12) { m = 1; y += 1; }
   }
   return out;
+}
+
+/**
+ * A figure the desk supplies for a month of a run, and — where the run covers
+ * both stations — for one station's month.
+ *
+ * `{ "2026-09": 1036768 }` applies to every station in the run, which is what a
+ * single-station run wants; `{ "PPA/SJVN/NJHPS/001": { "2026-09": 1036768 } }`
+ * names the station, which is what the NRLDC fee and Table D2 actually are —
+ * NJHPS's September fee is Rs 10,36,768 and Rampur's is its own.
+ */
+function perStationMonth(input, label) {
+  const byMonth = {};
+  const byStation = {};
+  if (input && typeof input === 'object') {
+    for (const [key, value] of Object.entries(input)) {
+      const month = normalizeMonth(key);
+      if (month) { byMonth[month] = value; continue; }
+      if (!value || typeof value !== 'object') {
+        throw fail400(`${label}: "${key}" is neither a month (YYYY-MM) nor a station with its own months`);
+      }
+      byStation[key] = {};
+      for (const [m, v] of Object.entries(value)) byStation[key][normalizeMonth(m) || m] = v;
+    }
+  }
+  return (contractNo, month) => {
+    const v = byStation[contractNo]?.[month] ?? byMonth[month];
+    return v == null || v === '' ? null : v;
+  };
 }
 
 /** The months of the financial year (April start) before `month`. */
@@ -944,6 +1101,10 @@ function hydroStations() {
  * link can be passed in `rea_links` (copied from the site); months without
  * one use the RPC's older fixed URLs.
  *
+ * Two figures the account itself does not carry can be passed the same way:
+ * `nrldc_fees`, which NRLDC bills separately and every real bill prints its own
+ * sheet for, and `scheduled_energy`, Table D2 beneficiary by beneficiary.
+ *
  * Bills are saved as DRAFT and nothing is issued or sent — the desk reviews,
  * enters β where NRPC has certified it, and issues as usual. A month that
  * already has a live bill is left alone.
@@ -958,6 +1119,20 @@ async function runFromRea(body, actor, onProgress) {
   const rpc = body.rpc || 'NRPC';
   // { "2026-08": "https://nrpc.gov.in/allfile/…REA0826_P.pdf", … }
   const links = body.rea_links && typeof body.rea_links === 'object' ? body.rea_links : {};
+  // The month's NRLDC fees and charges, keyed by month like the links. The
+  // account does not carry them — NRLDC bills them separately — so a bill
+  // drafted from the REA used to go out with no NRLDC sheet at all, and the
+  // only way to put one on it was to cancel the bill and key it again. Every
+  // bill in the production pack has that sheet (NJHPS September Rs 10,36,768,
+  // April Rs 6,73,147), so the run takes the figure where the desk has it and
+  // PUT /:id/nrldc-fee sets it on a draft where it arrives later.
+  const nrldcFeeFor = perStationMonth(body.nrldc_fees, 'nrldc_fees');
+  // Table D2 of the account, beneficiary by beneficiary, where the desk has it:
+  // { "2026-06": { "CHANDIGARH": 12539615, … } }. Production bills each
+  // beneficiary its own REA kWh at the ECR, which is not the percentage split —
+  // Chandigarh's June 2026 schedule is 12,539,615 kWh against 12,536,087 kWh
+  // derived from its share.
+  const reaEnergyFor = perStationMonth(body.scheduled_energy, 'scheduled_energy');
 
   const stations = hydroStations();
   const ready = stations.filter((c) => readiness(c).ready);
@@ -1022,18 +1197,41 @@ async function runFromRea(body, actor, onProgress) {
         blocked.add(c.id);
         continue;
       }
+      // Table D2 of the account, beneficiary by beneficiary. The sync re-reads
+      // the account and has it in hand as `scheduled_kwh`; where it does not
+      // carry it, the desk's own copy for the station-month is used. Without
+      // either, the split falls back to the allocation percentages, which is a
+      // few thousand kWh out on each beneficiary.
+      const reaEnergy = allocation.scheduled_kwh || reaEnergyFor(c.contract_no, month);
+      const nrldcFee = nrldcFeeFor(c.contract_no, month);
+      if (nrldcFee != null && !(Number(nrldcFee) >= 0)) {
+        bills.push({ ...row, status: 'SKIPPED', reason: `the NRLDC fee given for ${month} (${nrldcFee}) is not a usable figure` });
+        blocked.add(c.id);
+        continue;
+      }
       try {
         const kind = rea.data_type === 'FINAL' ? 'FINAL' : 'PROVISIONAL';
+        // Keep the account's table D2 for the month before billing it, so a
+        // later redraft or an arrear works on the same energy.
+        if (reaEnergy) {
+          saveReaBeneficiaryEnergy(c.id, month, reaEnergy, {
+            sourceNote: `${rpc} ${rea.data_type === 'FINAL' ? 'Final' : 'Provisional'} REA ${month}, Table D2`,
+            actor: actor?.id || null,
+          });
+        }
         const saved = saveBill(c, month, kind, {
           ex_bus_scheduled_kwh: Number(energy.energy_mwh) * 1000,
           pafm_percent: energy.availability_percent,
           ...(energy.free_energy_mwh != null ? { free_power_kwh: Number(energy.free_energy_mwh) * 1000 } : {}),
+          ...(nrldcFee != null ? { nrldc_total_fee: Number(nrldcFee) } : {}),
+          ...(reaEnergy ? { scheduled_energy: reaEnergy } : {}),
           rea_reference: `${rpc} ${rea.data_type === 'FINAL' ? 'Final' : 'Provisional'} REA ${month}`,
         }, actor);
         bills.push({
           ...row, status: 'CREATED', bill_no: saved.bill_no, bill_kind: kind,
           energy_mwh: energy.energy_mwh, free_power_mwh: energy.free_energy_mwh, pafm_pct: saved.c1_pafm_pct,
-          total_charges: saved.total_charges, beta_note: saved.c4_beta_note, sources: saved.sources,
+          total_charges: saved.total_charges, nrldc_total_fee: saved.nrldc_total_fee,
+          beta_note: saved.c4_beta_note, sources: saved.sources,
           allocation,
         });
       } catch (err) {
@@ -2296,12 +2494,20 @@ router.post('/tariffs', requireRole(...WRITE), (req, res) => {
       .get(contract.id, financial_year);
     const who = req.user?.name || req.user?.email || null;
     if (before) {
+      // Only what this request actually carries is written. CERC's order of
+      // 25.08.2026 revises NJHPS's AFC alone — NAPAF stays at 87, the design
+      // energy at 6,612,000 MWh, auxiliary at 1.2% and the excess rate at
+      // 1.300, and the April-August rebuild is computed on exactly those. An
+      // update that wrote all five columns from the request nulled the four the
+      // desk had not retyped, and the year then silently fell back to the
+      // contract's own constants for them, moving A12, C2 and the E7/E8 split.
+      const set = Object.entries(row).filter(([, v]) => v != null);
+      if (order_ref != null && order_ref !== '') set.push(['order_ref', String(order_ref)]);
       db.prepare(`
-        UPDATE hydro_station_tariffs SET annual_afc = ?, ecr_excess_rate = ?, napaf_percent = ?,
-          annual_design_energy_mwh = ?, normative_aux = ?, order_ref = ?, updated_by = ?, updated_at = datetime('now')
+        UPDATE hydro_station_tariffs SET ${set.map(([f]) => `${f} = ?`).join(', ')},
+          updated_by = ?, updated_at = datetime('now')
         WHERE id = ?
-      `).run(row.annual_afc, row.ecr_excess_rate, row.napaf_percent, row.annual_design_energy_mwh,
-        row.normative_aux, order_ref || null, who, before.id);
+      `).run(...set.map(([, v]) => v), who, before.id);
     } else {
       db.prepare(`
         INSERT INTO hydro_station_tariffs (id, contract_id, financial_year, annual_afc, ecr_excess_rate,
@@ -2318,7 +2524,19 @@ router.post('/tariffs', requireRole(...WRITE), (req, res) => {
       entityType: 'hydro_station_tariffs',
       entityId: after.id,
       beforeValue: before ? { annual_afc: before.annual_afc, ecr_excess_rate: before.ecr_excess_rate } : { annual_afc: contract.annual_afc, ecr_excess_rate: contract.ecr_excess_rate, from: 'contract' },
-      afterValue: { contract_no: contract.contract_no, financial_year, ...row, order_ref: order_ref || null },
+      // The year as it now stands, not the request: what the caller left out is
+      // unchanged, and the trail has to say what the year bills on.
+      afterValue: {
+        contract_no: contract.contract_no,
+        financial_year,
+        annual_afc: after.annual_afc,
+        ecr_excess_rate: after.ecr_excess_rate,
+        napaf_percent: after.napaf_percent,
+        annual_design_energy_mwh: after.annual_design_energy_mwh,
+        normative_aux: after.normative_aux,
+        order_ref: after.order_ref,
+        set: Object.keys(row).filter((f) => row[f] != null),
+      },
     });
     // Bills of that year already raised on other figures, so the desk knows what is now stale.
     const raised = db.prepare(`
@@ -2327,7 +2545,9 @@ router.post('/tariffs', requireRole(...WRITE), (req, res) => {
     `).all(contract.id, financial_year);
     res.json({
       ...after,
-      bills_on_other_figures: row.annual_afc == null ? [] : raised.filter((b) => Math.abs(Number(b.a1_afc) - row.annual_afc) > 0.5),
+      // Against the year as it now stands, so a call that only corrects the
+      // NAPAF still says which bills are stale on the AFC already recorded.
+      bills_on_other_figures: after.annual_afc == null ? [] : raised.filter((b) => Math.abs(Number(b.a1_afc) - Number(after.annual_afc)) > 0.5),
     });
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message });
@@ -2339,7 +2559,57 @@ router.post('/tariffs', requireRole(...WRITE), (req, res) => {
 // Arrear bills — a revised tariff applied to months already billed
 // ─────────────────────────────────────────────────────────────────────────────
 
-const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
+/**
+ * An arrear is settled at the precision the months it restates were billed at.
+ *
+ * A hydro station bills in whole rupees: the sheets print `.00`, but every money
+ * figure on the real bills is an integer — Chandigarh's April differential is
+ * 14,13,167 capacity plus 5,85,180 energy, 19,98,347 in all, and the financial
+ * year's totals are 76,28,656 / 86,74,828 / 1,63,03,484. Worked to the paisa the
+ * arrear would not reconcile against those months. A thermal station bills to the
+ * paisa, and rounding its arrear to the rupee would leave the same gap the other
+ * way round, so each station is settled the way it was billed.
+ */
+const roundRupees = (v) => Math.round(Number(v) || 0);
+const roundPaise = (v) => Math.round((Number(v) || 0) * 100) / 100;
+const rupeesFor = (contract) => (isThermal(contract) ? roundPaise : roundRupees);
+
+/**
+ * The station block of a bill, as the printed sheet's column needs it.
+ *
+ * `computeStationBill` returns the same field names the bill table stores, so
+ * one list serves both a saved basis bill and a freshly rebuilt one — which is
+ * what makes a month's A column and B column directly comparable.
+ */
+const STATION_BLOCK_FIELDS = [
+  'a1_afc', 'a2_design_energy_mwh', 'a3_aux_pct', 'a4_fehs_pct',
+  'a5_ex_bus_design_energy_mwh', 'a6_ex_bus_saleable_design_energy_mwh',
+  'a7_installed_capacity_mw', 'a8_days_in_month', 'a9_days_in_year', 'a11_napaf_pct',
+  'a12_ecr', 'a13_ecr_excess',
+  'c1_pafm_pct', 'c2_capacity_charge', 'c3_beta_factor', 'c4_beta_incentive',
+  'c5_total_capacity_charge',
+  'e1_ex_bus_scheduled_kwh', 'e2_free_power_kwh', 'e3_saleable_scheduled_kwh',
+  'e4_cum_scheduled_kwh', 'e5_cum_free_power_kwh', 'e6_cum_saleable_kwh',
+  'e7_excess_kwh', 'e8_upto_design_kwh', 'urs_nr_kwh',
+  'ee1_energy_charge', 'ee2_excess_energy_charge', 'total_charges', 'nrldc_total_fee',
+];
+
+const stationBlock = (b) => Object.fromEntries(
+  STATION_BLOCK_FIELDS.map((f) => [f, Number(b?.[f]) || 0]),
+);
+
+/** What a beneficiary was charged on one basis, as the breakup prints it. */
+const beneficiaryBlock = (l, rupees = roundRupees) => ({
+  capacity_charge: rupees(l?.capacity_charge),
+  saleable_energy_kwh: Number(l?.saleable_energy_kwh) || 0,
+  energy_upto_design_kwh: Number(l?.energy_upto_design_kwh) || 0,
+  energy_excess_kwh: Number(l?.energy_excess_kwh) || 0,
+  energy_charge_upto: rupees(l?.energy_charge_upto),
+  energy_charge_excess: rupees(l?.energy_charge_excess),
+  energy_charge_total: rupees(l?.energy_charge_total),
+  nrldc_fee: rupees(l?.nrldc_fee),
+  total: rupees(Number(l?.total_charges || 0) + Number(l?.nrldc_fee || 0)),
+});
 
 /**
  * Work out the arrear a revised tariff makes on months already billed.
@@ -2349,8 +2619,21 @@ const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
  * availability, β and beneficiary split but the tariff now on record for that
  * financial year (Tariffs screen). The difference, beneficiary by beneficiary,
  * is the arrear. Nothing is saved.
+ *
+ * Both sides are kept, not only the difference. The real arrear pack prints, for
+ * every month, the station sheet on the old basis and on the new one, the
+ * month's allocation sheet, an NRLDC sheet and a beneficiary breakup where the
+ * old capacity and energy sit beside the new ones — and three of its seven
+ * financial-year summaries are the figures after revision rather than
+ * differentials. None of that can be printed from a difference alone.
+ *
+ * `nrldcFees` lets the month be rebuilt on an NRLDC fee that has itself changed:
+ * the pack's NRLDC summaries are titled "after revision of AFC ... or Change in
+ * NRLDC fee & charges". With no fee given the month keeps the one it was billed
+ * on, which is why the NRLDC differential for April-August 2026 comes out at
+ * zero rather than being assumed to be.
  */
-function computeArrear(contract, fromMonth, toMonth) {
+function computeArrear(contract, fromMonth, toMonth, { nrldcFees = null } = {}) {
   const from = normalizeMonth(fromMonth);
   const to = normalizeMonth(toMonth || fromMonth);
   if (!from || !to) throw Object.assign(new Error('from_month and to_month must be YYYY-MM'), { status: 400 });
@@ -2358,8 +2641,11 @@ function computeArrear(contract, fromMonth, toMonth) {
   const months = monthRange(from, to);
   if (months.length > 36) throw Object.assign(new Error('An arrear bill covers at most 36 months'), { status: 400 });
 
+  const rupees = rupeesFor(contract);
+  const feeFor = perStationMonth(nrldcFees, 'nrldc_fees');
   const rows = [];
   const skipped = [];
+  const warnings = [];
   const byBeneficiary = new Map();
   for (const m of months) {
     // A month already on an arrear that has not been issued would be billed twice.
@@ -2379,12 +2665,16 @@ function computeArrear(contract, fromMonth, toMonth) {
       if (Number(l.deducted_scheduled_energy_kwh) > 0) deductions[l.beneficiary_name] = Number(l.deducted_scheduled_energy_kwh);
       scheduled[l.beneficiary_name] = Number(l.actual_scheduled_energy_kwh) || 0;
     }
+    const feeNow = feeFor(contract.contract_no, m);
+    if (feeNow != null && !(Number(feeNow) >= 0)) {
+      throw fail400(`The NRLDC fee given for ${m} (${feeNow}) is not a usable figure`);
+    }
     const inputs = {
       ex_bus_scheduled_kwh: basis.e1_ex_bus_scheduled_kwh,
       free_power_kwh: basis.e2_free_power_kwh,
       pafm_percent: basis.c1_pafm_pct,
       beta_value: basis.c3_beta_factor,
-      nrldc_total_fee: basis.nrldc_total_fee,
+      nrldc_total_fee: feeNow != null ? Number(feeNow) : basis.nrldc_total_fee,
       urs_nr_kwh: basis.urs_nr_kwh,
       prior_scheduled_kwh: Number(basis.e4_cum_scheduled_kwh) - Number(basis.e1_ex_bus_scheduled_kwh),
       prior_free_kwh: Number(basis.e5_cum_free_power_kwh) - Number(basis.e2_free_power_kwh),
@@ -2409,57 +2699,127 @@ function computeArrear(contract, fromMonth, toMonth) {
       rebuilt = buildBill(contract, m, inputs, { excludeBillId: basis.id });
     }
 
-    const basisByName = Object.fromEntries(basisLines.map((l) => [l.beneficiary_name, l]));
-    const lines = rebuilt.lines.map((l) => {
-      const revised = round2(Number(l.total_charges) + Number(l.nrldc_fee || 0));
-      const before = round2(byName[l.beneficiary_name] || 0);
-      const b = basisByName[l.beneficiary_name];
+    const basisByName = new Map(basisLines.map((l) => [l.beneficiary_name, l]));
+    const rebuiltByName = new Map(rebuilt.lines.map((l) => [l.beneficiary_name, l]));
+    // Every billing party on either side of the month. A beneficiary the month
+    // was billed for but which the sheet no longer carries used to be dropped,
+    // so what it had been billed was never reversed; one the sheet has gained is
+    // billed the whole month as arrear, which the desk is told about rather than
+    // left to find. Each month of the real pack carries the same fourteen
+    // parties and reconciles against its own "as already billed" column.
+    const names = [
+      ...rebuilt.lines.map((l) => l.beneficiary_name),
+      ...basisLines.map((l) => l.beneficiary_name).filter((n) => !rebuiltByName.has(n)),
+    ];
+    const gained = names.filter((n) => !basisByName.has(n));
+    const dropped = names.filter((n) => !rebuiltByName.has(n));
+    if (gained.length) warnings.push(`${m}: ${gained.join(', ')} ${gained.length === 1 ? 'is' : 'are'} on the allocation sheet for the month but was not billed for it — the whole of ${gained.length === 1 ? 'its' : 'their'} share is arrear. Check the sheet before issuing.`);
+    if (dropped.length) warnings.push(`${m}: ${dropped.join(', ')} ${dropped.length === 1 ? 'was' : 'were'} billed for the month but ${dropped.length === 1 ? 'is' : 'are'} no longer on its allocation sheet — what ${dropped.length === 1 ? 'it was' : 'they were'} billed is reversed in full.`);
+
+    const lines = names.map((name) => {
+      const l = rebuiltByName.get(name);
+      const b = basisByName.get(name);
+      const prior = arrearSplit[name] || {};
+      const after = beneficiaryBlock(l, rupees);
+      const beforeBlock = beneficiaryBlock(b, rupees);
+      // Against the bill and any arrear already issued on it: a second arrear
+      // counted the first one's capacity and energy again (Hydro QA run 3).
+      const capacity = rupees(after.capacity_charge - beforeBlock.capacity_charge - (prior.capacity || 0));
+      const energy = rupees(after.energy_charge_total - beforeBlock.energy_charge_total - (prior.energy || 0));
+      // NRLDC is a line of the arrear in its own right: each month of the pack
+      // prints an NRLDC sheet running A..G with G = F - C, and two of the seven
+      // financial-year summaries are NRLDC. Swallowed into the total it had no
+      // column to print in, and a second arrear on the month re-counted the
+      // first one's NRLDC movement.
+      const nrldc = rupees(after.nrldc_fee - beforeBlock.nrldc_fee - (prior.nrldc || 0));
       return {
-        beneficiary_name: l.beneficiary_name,
-        beneficiary_id: l.beneficiary_id || b?.beneficiary_id || null,
-        parent_state: l.parent_state || null,
-        pct_rea: l.pct_rea, pct_excl_free: l.pct_excl_free, pct_proportionate: l.pct_proportionate, pct_incl_free: l.pct_incl_free,
-        previously_billed: before,
-        revised,
-        // Against the bill and any arrear already issued on it: a second arrear
-        // counted the first one's capacity and energy again (Hydro QA run 3).
-        capacity_differential: round2(Number(l.capacity_charge) - Number(b?.capacity_charge || 0) - (arrearSplit[l.beneficiary_name]?.capacity || 0)),
-        energy_differential: round2(Number(l.energy_charge_total) - Number(b?.energy_charge_total || 0) - (arrearSplit[l.beneficiary_name]?.energy || 0)),
-        differential: round2(revised - before),
+        beneficiary_name: name,
+        beneficiary_id: l?.beneficiary_id || b?.beneficiary_id || null,
+        parent_state: l?.parent_state || b?.parent_state || null,
+        pct_rea: l?.pct_rea ?? b?.pct_rea ?? 0,
+        pct_excl_free: l?.pct_excl_free ?? b?.pct_excl_free ?? 0,
+        pct_proportionate: l?.pct_proportionate ?? b?.pct_proportionate ?? 0,
+        pct_incl_free: l?.pct_incl_free ?? b?.pct_incl_free ?? null,
+        // What the month stands billed at across its bill and any earlier
+        // arrear, and what it comes to on the tariff now on record.
+        previously_billed: rupees(byName[name] || 0),
+        revised: after.total,
+        // The two bases in full, so the month's breakup can print the old
+        // capacity and energy beside the new ones.
+        before: beforeBlock,
+        after,
+        on_basis: !!b,
+        on_sheet: !!l,
+        capacity_differential: capacity,
+        energy_differential: energy,
+        nrldc_differential: nrldc,
+        // The money the arrear moves. Kept as revised less what the month
+        // already stands billed at rather than as the sum of the three
+        // components, because that is what goes on the account.
+        differential: rupees(after.total - rupees(byName[name] || 0)),
       };
     });
-    const sum = (k) => round2(lines.reduce((a, l) => a + l[k], 0));
+    const sum = (k) => rupees(lines.reduce((a, l) => a + l[k], 0));
+    const fehs = Number(rebuilt.bill?.a4_fehs_pct) || 0;
+    let sheet = [];
+    try {
+      sheet = getAllocations(contract.id, m, fehs);
+    } catch { /* the sheet is already reflected in the rebuilt lines */ }
     const row = {
       month: m,
       basis_bill_id: basis.id,
       basis_bill_no: basis.bill_no,
       basis_kind: basis.bill_kind,
+      // The account the month was billed on, as the month's own sheet title
+      // names it ("as per REA dated 01.05.2026", "Revised REA dated
+      // 01.07.2026", "Provisional REA dated 01.09.2026").
+      rea_reference: basis.rea_reference || null,
       tariff: { afc: rebuilt.bill.a1_afc, ecr: rebuilt.bill.a12_ecr, previous_afc: basis.a1_afc, previous_ecr: basis.a12_ecr },
+      station: { before: stationBlock(basis), after: stationBlock(rebuilt.bill) },
+      allocation: {
+        effective_from: sheet[0]?.effective_from || null,
+        source_note: sheet[0]?.source_note || null,
+        rows: sheet.map((r) => ({
+          sr_no: r.sr_no, beneficiary_name: r.beneficiary_name, parent_state: r.parent_state || null,
+          is_home_state: r.is_home_state ? 1 : 0,
+          pct_incl_free: r.pct_incl_free ?? null, pct_rea: r.pct_rea,
+          pct_excl_free: r.pct_excl_free, pct_proportionate: r.pct_proportionate,
+        })),
+      },
       previously_billed: sum('previously_billed'),
       revised_amount: sum('revised'),
       differential: sum('differential'),
       capacity_differential: sum('capacity_differential'),
       energy_differential: sum('energy_differential'),
+      nrldc_differential: sum('nrldc_differential'),
       lines,
     };
     rows.push(row);
     for (const l of lines) {
-      const cur = byBeneficiary.get(l.beneficiary_name) || { ...l, differential: 0, capacity_differential: 0, energy_differential: 0, months: 0 };
-      cur.differential = round2(cur.differential + l.differential);
-      cur.capacity_differential = round2(cur.capacity_differential + l.capacity_differential);
-      cur.energy_differential = round2(cur.energy_differential + l.energy_differential);
+      const cur = byBeneficiary.get(l.beneficiary_name)
+        || { ...l, differential: 0, capacity_differential: 0, energy_differential: 0, nrldc_differential: 0, months: 0 };
+      cur.differential = rupees(cur.differential + l.differential);
+      cur.capacity_differential = rupees(cur.capacity_differential + l.capacity_differential);
+      cur.energy_differential = rupees(cur.energy_differential + l.energy_differential);
+      cur.nrldc_differential = rupees(cur.nrldc_differential + l.nrldc_differential);
       cur.months += 1;
       byBeneficiary.set(l.beneficiary_name, cur);
     }
   }
-  const beneficiaries = [...byBeneficiary.values()];
+  // The pack's own rollup is per beneficiary across the whole financial year, so
+  // the beneficiary rows carry no single month's before/after figures.
+  const beneficiaries = [...byBeneficiary.values()].map(({ before, after, ...b }) => b);
   return {
     from_month: from,
     to_month: to,
     months: rows,
     skipped,
+    warnings,
     beneficiaries,
-    total_differential: round2(beneficiaries.reduce((a, b) => a + b.differential, 0)),
+    total_differential: rupees(beneficiaries.reduce((a, b) => a + b.differential, 0)),
+    total_capacity_differential: rupees(beneficiaries.reduce((a, b) => a + b.capacity_differential, 0)),
+    total_energy_differential: rupees(beneficiaries.reduce((a, b) => a + b.energy_differential, 0)),
+    total_nrldc_differential: rupees(beneficiaries.reduce((a, b) => a + b.nrldc_differential, 0)),
   };
 }
 
@@ -2467,7 +2827,7 @@ function computeArrear(contract, fromMonth, toMonth) {
 router.post('/arrears/preview', requireRole(...READ), (req, res) => {
   try {
     const contract = getContract(req.body.contract_id);
-    res.json(computeArrear(contract, req.body.from_month, req.body.to_month));
+    res.json(computeArrear(contract, req.body.from_month, req.body.to_month, { nrldcFees: req.body.nrldc_fees }));
   } catch (err) {
     res.status(err.status || 400).json({ error: err.message });
   }
@@ -2481,11 +2841,23 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
     if (reason.length < 10) {
       return res.status(400).json({ error: 'Say why the arrear arises — e.g. the CERC order revising the tariff (at least 10 characters)' });
     }
-    const a = computeArrear(contract, req.body.from_month, req.body.to_month);
+    const rupees = rupeesFor(contract);
+    const a = computeArrear(contract, req.body.from_month, req.body.to_month, { nrldcFees: req.body.nrldc_fees });
     if (!a.months.length) {
       return res.status(400).json({ error: 'None of the months in that range can carry an arrear', skipped: a.skipped });
     }
-    if (Math.abs(a.total_differential) < 0.01 && a.beneficiaries.every((b) => Math.abs(b.differential) < 0.01)) {
+    // The pack covers a run of months and its financial-year summaries add them
+    // up, so a month quietly left out of the middle of the range leaves the
+    // summaries short against the order the arrear is raised under. The desk
+    // either fixes the month or says in the request that it is billing the rest.
+    if (a.skipped.length && req.body.allow_partial !== true) {
+      return res.status(400).json({
+        error: `${a.skipped.map((s) => `${s.month} (${s.reason})`).join('; ')}. Deal with ${a.skipped.length === 1 ? 'that month' : 'those months'} first, or send allow_partial to raise the arrear for the rest of the range.`,
+        skipped: a.skipped,
+        months_billed: a.months.map((m) => m.month),
+      });
+    }
+    if (Math.abs(a.total_differential) < 1 && a.beneficiaries.every((b) => Math.abs(b.differential) < 1)) {
       return res.status(400).json({
         error: 'The tariff on record gives the same figures these months were billed at — there is no arrear. Update the tariff for the financial year first (Tariffs).',
       });
@@ -2503,8 +2875,12 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
         capacity_charge, saleable_energy_kwh, energy_upto_design_kwh, energy_excess_kwh,
         actual_scheduled_energy_kwh, deducted_scheduled_energy_kwh, is_regulated,
         energy_charge_upto, energy_charge_excess, energy_charge_total, nrldc_fee, total_charges
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?, 0, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?, ?)
     `);
+    // The rate the last month of the range comes to on the tariff now on record.
+    // An arrear bill used to be written with every rate at zero, so the document
+    // could not even say what rate the differential was worked out at.
+    const lastMonth = a.months[a.months.length - 1];
     db.transaction(() => {
       db.prepare(INSERT_BILL).run({
         id,
@@ -2518,7 +2894,13 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
         revision_reason: reason,
         ...emptyBillBlocks(contract),
         a1_afc: Number(tariff.annual_afc) || 0,
-        total_charges: a.total_differential,
+        a12_ecr: Number(lastMonth.station?.after?.a12_ecr) || 0,
+        a13_ecr_excess: Number(lastMonth.station?.after?.a13_ecr_excess) || 0,
+        // The station's charges and the NRLDC fee are kept apart on an arrear
+        // the way they are on a monthly bill: the pack reports the NRLDC
+        // movement on its own sheet and in its own two FY summaries.
+        total_charges: rupees(a.total_differential - a.total_nrldc_differential),
+        nrldc_total_fee: a.total_nrldc_differential,
         prepared_by: req.user?.name || req.user?.email || null,
         created_by: req.user?.id || null,
       });
@@ -2526,32 +2908,55 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
         UPDATE hydro_station_bills SET arrear_from_month = ?, arrear_to_month = ?,
           prev_total_charges = ?, differential_amount = ?
         WHERE id = ?
-      `).run(a.from_month, a.to_month, round2(a.months.reduce((s2, m) => s2 + m.previously_billed, 0)), a.total_differential, id);
+      `).run(a.from_month, a.to_month, rupees(a.months.reduce((s2, m) => s2 + m.previously_billed, 0)), a.total_differential, id);
       a.beneficiaries.forEach((b, i) => {
         insertLine.run(
           newId('HBL'), id, i + 1, b.beneficiary_name, b.beneficiary_id, b.parent_state,
           b.pct_incl_free ?? null, b.pct_rea ?? 0, b.pct_excl_free ?? 0, b.pct_proportionate ?? 0,
-          b.capacity_differential, b.energy_differential, b.differential,
+          b.capacity_differential, b.energy_differential, b.nrldc_differential,
+          // total_charges less the NRLDC movement, so that the account posts
+          // charges plus fee once and the two still read separately.
+          rupees(b.differential - b.nrldc_differential),
         );
       });
       const insMonth = db.prepare(`
         INSERT INTO hydro_arrear_months (id, arrear_bill_id, billing_month, basis_bill_id, basis_bill_no,
-          previously_billed, revised_amount, differential, capacity_differential, energy_differential, lines_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          previously_billed, revised_amount, differential, capacity_differential, energy_differential,
+          nrldc_differential, lines_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       for (const m of a.months) {
+        // The month's whole three-column set, not only its difference: the
+        // station block on the basis the month was billed on and on the one it
+        // is restated on, the allocation sheet the split was made against, the
+        // account the month stands on, and every beneficiary's old and new
+        // capacity, energy and NRLDC beside the three differentials. Read back
+        // through arrearMonthLines(), which also reads the plain array the rows
+        // written before this carry.
         insMonth.run(newId('HAM'), id, m.month, m.basis_bill_id, m.basis_bill_no, m.previously_billed,
           m.revised_amount, m.differential, m.capacity_differential, m.energy_differential,
-          JSON.stringify(m.lines.map((l) => ({
-            beneficiary_name: l.beneficiary_name, differential: l.differential,
-            capacity_differential: l.capacity_differential, energy_differential: l.energy_differential,
-          }))));
+          m.nrldc_differential,
+          JSON.stringify({
+            basis_bill_no: m.basis_bill_no,
+            basis_kind: m.basis_kind,
+            rea_reference: m.rea_reference,
+            tariff: m.tariff,
+            station: m.station,
+            allocation: m.allocation,
+            nrldc_differential: m.nrldc_differential,
+            lines: m.lines,
+          }));
       }
     })();
 
     secureLogAudit(req, {
       action: 'HYDRO_ARREAR_BILL_CREATED', module: 'HYDRO', entityType: 'hydro_station_bills', entityId: id,
-      afterValue: { bill_no: billNo, from: a.from_month, to: a.to_month, total: a.total_differential, reason },
+      afterValue: {
+        bill_no: billNo, from: a.from_month, to: a.to_month, total: a.total_differential,
+        capacity: a.total_capacity_differential, energy: a.total_energy_differential,
+        nrldc: a.total_nrldc_differential,
+        months: a.months.map((m) => m.month), skipped: a.skipped, reason,
+      },
     });
     res.json({ id, bill_no: billNo, bill_kind: 'ARREAR', ...a });
   } catch (err) {
@@ -2631,6 +3036,77 @@ router.post('/:id/recall', requireRole(...WRITE), (req, res) => {
   }
 });
 
+/**
+ * PUT /hydro-billing/:id/nrldc-fee — the month's NRLDC fees and charges.
+ *
+ * NRLDC bills its fees separately from the Regional Energy Account, so a bill
+ * drafted from the account has no figure for them and prints no NRLDC sheet —
+ * and every real bill has one, with a station total and a row per beneficiary
+ * (NJHPS September Rs 10,36,768). Until this existed the only way to put the
+ * sheet on a drafted bill was to cancel it and key the whole month again.
+ *
+ * Only the fee moves: the capacity and energy charges the bill was drafted with
+ * are left exactly as they are, and the fee is split across the beneficiaries on
+ * the allocation's REA percentage (column B, free power included), which is how
+ * the printed NRLDC sheet apportions it.
+ */
+router.put('/:id/nrldc-fee', requireRole(...WRITE), (req, res) => {
+  try {
+    const bill = db.prepare('SELECT * FROM hydro_station_bills WHERE id = ?').get(req.params.id);
+    if (!bill) return res.status(404).json({ error: 'Bill not found' });
+    if (bill.status !== 'DRAFT') {
+      return res.status(400).json({ error: `${bill.bill_no} is ${bill.status} — the NRLDC fee can only be set while the bill is a draft. Raise a revision instead.` });
+    }
+    if (bill.approval_status === 'IN_APPROVAL') {
+      return res.status(400).json({ error: `${bill.bill_no} is with an approver — recall it before changing the NRLDC fee` });
+    }
+    const fee = Number(req.body.nrldc_total_fee);
+    if (!Number.isFinite(fee) || fee < 0) {
+      return res.status(400).json({ error: 'nrldc_total_fee must be the month\'s NRLDC fees and charges in rupees, 0 or more' });
+    }
+    const lines = db.prepare('SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no').all(bill.id);
+    if (!lines.length) return res.status(400).json({ error: `${bill.bill_no} has no beneficiary lines to split the fee across` });
+
+    const contract = getContract(bill.contract_id);
+    let sheet = [];
+    try {
+      sheet = getAllocations(contract.id, bill.billing_month, Number(bill.a4_fehs_pct) || 0);
+    } catch { /* the bill's own lines carry the percentages it was raised on */ }
+    // The residue of a rounded split goes on whichever beneficiary the sheet
+    // marks as carrying it — J & K on both stations — not on the largest share.
+    const balanceName = sheet.find((r) => r.is_rounding_balance)?.beneficiary_name || null;
+    const balanceIndex = balanceName ? lines.findIndex((l) => l.beneficiary_name === balanceName) : -1;
+    const split = apportion(fee, lines.map((l) => Number(l.pct_rea) || 0),
+      (v) => Math.round(Number(v) || 0), balanceIndex >= 0 ? balanceIndex : undefined);
+
+    const update = db.prepare('UPDATE hydro_bill_lines SET nrldc_fee = ? WHERE id = ?');
+    db.transaction(() => {
+      db.prepare(`UPDATE hydro_station_bills SET nrldc_total_fee = ?, updated_at = datetime('now') WHERE id = ?`)
+        .run(fee, bill.id);
+      lines.forEach((l, i) => update.run(split[i], l.id));
+    })();
+
+    secureLogAudit(req, {
+      action: 'HYDRO_BILL_NRLDC_FEE_SET',
+      module: 'HYDRO',
+      entityType: 'hydro_station_bills',
+      entityId: bill.id,
+      beforeValue: { nrldc_total_fee: bill.nrldc_total_fee },
+      afterValue: { bill_no: bill.bill_no, nrldc_total_fee: fee, beneficiaries: lines.length },
+      reason: req.body.reason || null,
+    });
+    res.json({
+      id: bill.id,
+      bill_no: bill.bill_no,
+      billing_month: bill.billing_month,
+      nrldc_total_fee: fee,
+      lines: lines.map((l, i) => ({ beneficiary_name: l.beneficiary_name, pct_rea: l.pct_rea, nrldc_fee: split[i] })),
+    });
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/:id', requireRole(...READ), (req, res) => {
   const bill = db.prepare(`
     SELECT b.*, c.contract_no, r.bill_no AS revises_bill_no
@@ -2643,7 +3119,7 @@ router.get('/:id', requireRole(...READ), (req, res) => {
   const lines = db.prepare('SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no').all(bill.id);
   const arrear_months = bill.bill_kind === 'ARREAR'
     ? db.prepare('SELECT * FROM hydro_arrear_months WHERE arrear_bill_id = ? ORDER BY billing_month').all(bill.id)
-      .map((m) => ({ ...m, lines: JSON.parse(m.lines_json || '[]') }))
+      .map((m) => ({ ...m, ...arrearMonthDetail(m.lines_json) }))
     : [];
   res.json({ ...bill, lines, arrear_months, approval: { trail: approvalTrail(bill.id), pending: pendingStep(bill.id) } });
 });

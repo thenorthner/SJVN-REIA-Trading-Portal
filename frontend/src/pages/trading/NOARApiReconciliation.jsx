@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import WriteOnly from '../../components/WriteOnly.jsx';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtNumber } from '../../components/ui.jsx';
-import { fmtDate } from '../../datetime.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate, fmtDateTime } from '../../datetime.js';
 
 // What the NOAR registry itself says about SJVN's open-access applications,
 // pulled from the Trader API, set against what the desk has recorded.
@@ -40,7 +41,15 @@ function defaultRange() {
   return { from: iso(first), to: iso(now) };
 }
 
+// One pull covers at most a quarter (the server's MAX_PULL_DAYS).
+const MAX_PULL_DAYS = 92;
+const spanDays = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
+
 export default function NOARApiReconciliation() {
+  // The pull is the desk's; Finance and Management read what it brought back.
+  const { user } = useAuth() || {};
+  const canPull = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const [popup, setPopup] = useState(null);
   const [status, setStatus] = useState(null);
   const [rows, setRows] = useState([]);
   const [recon, setRecon] = useState(null);
@@ -49,7 +58,6 @@ export default function NOARApiReconciliation() {
   const [error, setError] = useState('');
   const [lastSync, setLastSync] = useState(null);
   const [range, setRange] = useState(defaultRange);
-  const [includeRejected, setIncludeRejected] = useState(true);
   const [viewing, setViewing] = useState(null);
   const [detail, setDetail] = useState(null);
 
@@ -81,18 +89,25 @@ export default function NOARApiReconciliation() {
   }, [viewing]);
 
   const runSync = async () => {
+    const found = [];
+    if (!range.from) found.push('Enter the first delivery date.');
+    if (!range.to) found.push('Enter the last delivery date.');
+    if (range.from && range.to && range.to < range.from) found.push('The range ends before it starts.');
+    else if (range.from && range.to && spanDays(range.from, range.to) > MAX_PULL_DAYS) {
+      found.push(`Pull at most ${MAX_PULL_DAYS} days at a time; that range is ${spanDays(range.from, range.to)} days.`);
+    }
+    if (found.length) {
+      setPopup({ title: 'Before pulling from NOAR', items: found });
+      return;
+    }
     setSyncing(true);
     setError('');
     try {
-      const result = await api.noarApi.sync({
-        from_date: range.from,
-        to_date: range.to,
-        include_rejected: includeRejected,
-      });
+      const result = await api.noarApi.sync({ from_date: range.from, to_date: range.to });
       setLastSync(result);
       await load();
     } catch (err) {
-      setError(err?.response?.data?.error || 'The pull from NOAR failed.');
+      setPopup({ title: 'Nothing was pulled', message: err?.response?.data?.error || 'The pull from NOAR failed.' });
     } finally {
       setSyncing(false);
     }
@@ -164,16 +179,16 @@ export default function NOARApiReconciliation() {
         subtitle="SJVN's bilateral open-access applications as the NOAR registry holds them, set against what the desk has recorded"
       />
 
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
       {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       {stub && (
         <div className="alert alert-warning" role="alert">
-          <strong>Sample data, not the registry. </strong>
-          The NOAR Trader API is not configured, so a pull returns a sample in the documented
-          response shape. Set <code>noar_api_enabled</code> in Masters and supply
-          <code> NOAR_API_KEY</code> / <code>NOAR_API_SECRET</code> (generated on the NOAR portal
-          under API Integration) to read the registry. NOAR also has to whitelist SJVN&apos;s
-          outbound IP.
+          <strong>NOAR is not connected on this server. </strong>
+          Nothing can be pulled here until the NOAR Trader API key and secret are set and
+          <code> noar_api_enabled</code> is on. Use the key SJVN already holds: generating a new one on
+          the NOAR portal switches off the existing key for everything else that uses it.
         </div>
       )}
 
@@ -182,49 +197,51 @@ export default function NOARApiReconciliation() {
           label="Applications pulled"
           value={fmtNumber(latest.length, 0)}
           tone="blue"
-          hint={status?.last_synced_at ? `Last pull ${fmtDate(status.last_synced_at)}` : 'Nothing pulled yet'}
+          hint={status?.last_synced_at ? `Last pull ${fmtDateTime(status.last_synced_at)}` : 'Nothing pulled yet'}
         />
         <StatCard
           label="Disagreeing with our record"
           value={fmtNumber(recon?.applications_with_differences || 0, 0)}
-          tone={recon?.applications_with_differences ? 'amber' : 'green'}
-          hint={recon?.applications_with_differences ? 'Each needs the desk to correct one side' : 'Registry and platform agree'}
+          tone={recon?.applications_with_differences ? 'amber' : (latest.length ? 'green' : 'default')}
+          hint={recon?.applications_with_differences ? 'Each needs the desk to correct one side' : (latest.length ? 'Registry and platform agree' : 'Nothing pulled to compare')}
         />
         <StatCard
           label="Source"
-          value={status ? (status.live ? status.environment : 'Stub') : '—'}
+          value={status ? (status.live ? status.environment : 'Not connected') : '—'}
           tone={status?.live && status.environment === 'PRODUCTION' ? 'green' : 'default'}
           hint={status?.base_url || ''}
         />
       </div>
 
-      <Card title="Pull a date range from NOAR" style={{ marginBottom: 20 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.2fr auto', gap: 16, alignItems: 'end' }}>
-          <Field label="From (delivery)">
-            <input type="date" className="input" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
-          </Field>
-          <Field label="To (delivery)">
-            <input type="date" className="input" value={range.to} onChange={(e) => setRange({ ...range, to: e.target.value })} />
-          </Field>
-          <Field label="Rejected applications">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
-              <input type="checkbox" checked={includeRejected} onChange={(e) => setIncludeRejected(e.target.checked)} />
-              Ask for them too (NOAR returns them only on a second call)
-            </label>
-          </Field>
-          <WriteOnly><button type="button" className="btn btn-primary" onClick={runSync} disabled={syncing || !range.from || !range.to}>
-            {syncing ? 'Pulling…' : 'Pull from NOAR'}
-          </button></WriteOnly>
-        </div>
-        <p className="muted" style={{ marginTop: 12, fontSize: 15 }}>
-          Read-only against NOAR. Nothing here changes a transaction&apos;s open-access status —
-          it reports what the registry says so the desk can correct whichever side is wrong.
-        </p>
-      </Card>
+      {canPull && !stub && (
+        <Card title="Pull a date range from NOAR" style={{ marginBottom: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, alignItems: 'end' }}>
+            <Field label="From (delivery)" required>
+              <input type="date" className="input" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+            </Field>
+            <Field label="To (delivery)" required>
+              <input type="date" className="input" value={range.to} min={range.from || undefined} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+            </Field>
+            <div>
+              <button type="button" className="btn btn-primary" onClick={runSync} disabled={syncing}>
+                {syncing ? 'Pulling…' : 'Pull from NOAR'}
+              </button>
+            </div>
+          </div>
+          <p className="muted" style={{ marginTop: 12, fontSize: 15 }}>
+            Up to {MAX_PULL_DAYS} days at a time. Read-only against NOAR: nothing here changes a transaction&apos;s
+            open-access status. NOAR&apos;s report lists approved applications, so a pending or rejected
+            application will not appear here at all.
+          </p>
+        </Card>
+      )}
+      {!canPull && (
+        <div className="alert alert-info" role="status">The registry is pulled by the trading desk. What it brought back is listed below.</div>
+      )}
 
       {lastSync && (
         <div className={`alert alert-${lastSync.differences.length ? 'warning' : 'success'}`} role="status">
-          <strong>{lastSync.mode === 'STUB' ? 'Sample pull: ' : `Pulled from ${lastSync.mode}: `}</strong>
+          <strong>{`Pulled from ${lastSync.mode}: `}</strong>
           {fmtNumber(lastSync.applications_received, 0)} application(s) for {fmtDate(lastSync.from_date)} – {fmtDate(lastSync.to_date)}
           {` · ${fmtNumber(lastSync.matched, 0)} matched to a transaction`}
           {lastSync.unmatched ? `, ${fmtNumber(lastSync.unmatched, 0)} with no match` : ''}
@@ -239,7 +256,7 @@ export default function NOARApiReconciliation() {
           columns={columns}
           data={latest}
           loading={loading}
-          emptyMessage="Nothing has been pulled from NOAR yet. Choose a date range and pull."
+          emptyMessage={canPull && !stub ? 'Nothing has been pulled from NOAR yet. Choose a date range and pull.' : 'Nothing has been pulled from NOAR yet.'}
         />
       </Card>
 

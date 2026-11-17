@@ -153,24 +153,36 @@ router.post('/', requireRole(...WRITE), (req, res) => {
   const b = req.body || {};
   let resolvedClientId = b.client_id || null;
 
-  if (!resolvedClientId && b.view_bill_invoice_id) {
+  // A note against a View Bills invoice posts to the ledger of whoever that
+  // invoice is addressed to. It used to take the contract's client first, so a
+  // note on a bilateral bill to the buyer (HPPC, NDMC) landed in the
+  // generator's account.
+  if (b.view_bill_invoice_id) {
     const linked = db.prepare(`
-      SELECT v.id, v.client_name, v.bilateral_id, v.exchange_contract_id,
-             bt.client_id AS bilateral_client_id, ec.client_id AS exchange_client_id
+      SELECT v.id, v.invoice_no, v.client_name, v.status,
+             COALESCE(bt.client_id, ec.client_id) AS contract_client_id
       FROM view_bill_invoices v
       LEFT JOIN bilateral_transactions bt ON bt.id = v.bilateral_id
       LEFT JOIN exchange_contracts ec ON ec.id = v.exchange_contract_id
       WHERE v.id = ?
     `).get(b.view_bill_invoice_id);
-    resolvedClientId = linked?.bilateral_client_id || linked?.exchange_client_id || null;
-    if (!resolvedClientId && linked?.client_name) {
-      resolvedClientId = db.prepare(`
-        SELECT id FROM trading_clients
-        WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND status = 'ACTIVE'
-        ORDER BY created_at DESC
-        LIMIT 1
-      `).get(linked.client_name)?.id || null;
+    if (!linked) return res.status(404).json({ error: 'Linked View Bills invoice not found' });
+    if (linked.status === 'CANCELLED') {
+      return res.status(409).json({ error: `${linked.invoice_no} is cancelled; there is no bill left for a note to adjust` });
     }
+    const addressee = db.prepare(`
+      SELECT id, name FROM trading_clients
+      WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND status = 'ACTIVE'
+      ORDER BY (id = ?) DESC, created_at DESC
+      LIMIT 1
+    `).get(linked.client_name, linked.contract_client_id || '');
+    if (!addressee) {
+      return res.status(404).json({ error: `${linked.client_name}, to whom ${linked.invoice_no} is addressed, is not an active trading client, so a note has no ledger to post to` });
+    }
+    if (resolvedClientId && resolvedClientId !== addressee.id) {
+      return res.status(400).json({ error: `${linked.invoice_no} is ${addressee.name}'s invoice` });
+    }
+    resolvedClientId = addressee.id;
   }
 
   const client = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(resolvedClientId);

@@ -161,6 +161,38 @@ const ENERGY_KINDS = ['PROVISIONAL', 'FINAL', 'REVISION'];
 const lineAmount = (l) => money(Number(l.total_charges) + Number(l.nrldc_fee || 0));
 
 /**
+ * The beneficiary lines of one month of an arrear bill.
+ *
+ * An arrear month now keeps its whole three-column set — the station block on
+ * each basis, the allocation sheet, the account it stands on and the
+ * beneficiary lines — because the printed pack restates the month rather than
+ * just stating its difference. Rows written before that carry the beneficiary
+ * lines as a bare array, so both shapes are read here and nowhere else.
+ */
+export function arrearMonthLines(linesJson) {
+  let parsed;
+  try {
+    parsed = JSON.parse(linesJson || '[]');
+  } catch {
+    return [];
+  }
+  if (Array.isArray(parsed)) return parsed;
+  return Array.isArray(parsed?.lines) ? parsed.lines : [];
+}
+
+/** Everything an arrear month holds about itself, including its lines. */
+export function arrearMonthDetail(linesJson) {
+  let parsed;
+  try {
+    parsed = JSON.parse(linesJson || '{}');
+  } catch {
+    return { lines: [] };
+  }
+  if (Array.isArray(parsed)) return { lines: parsed };
+  return { ...parsed, lines: Array.isArray(parsed?.lines) ? parsed.lines : [] };
+}
+
+/**
  * What each beneficiary already stands billed for a station-month, as the
  * ledger carries it: the latest issued energy bill for the month (other than
  * `exceptBillId`), plus any arrear issued on the month after it.
@@ -196,11 +228,15 @@ export function billedForMonth(contractId, month, { exceptBillId = null } = {}) 
     `).all(contractId, month, exceptBillId || '', basis?.issued_at ?? null, basis?.issued_at ?? null);
   } catch { /* no arrear table on a database that predates it */ }
   for (const r of arrears) {
-    for (const l of JSON.parse(r.lines_json || '[]')) {
+    for (const l of arrearMonthLines(r.lines_json)) {
       byName[l.beneficiary_name] = money((byName[l.beneficiary_name] || 0) + Number(l.differential || 0));
-      const cur = arrearSplit[l.beneficiary_name] || { capacity: 0, energy: 0 };
+      // NRLDC is tracked beside capacity and energy because a later arrear is
+      // the difference against what an earlier one already moved: without it a
+      // second arrear on the month billed the first one's NRLDC movement again.
+      const cur = arrearSplit[l.beneficiary_name] || { capacity: 0, energy: 0, nrldc: 0 };
       cur.capacity = money(cur.capacity + Number(l.capacity_differential || 0));
       cur.energy = money(cur.energy + Number(l.energy_differential || 0));
+      cur.nrldc = money(cur.nrldc + Number(l.nrldc_differential || 0));
       arrearSplit[l.beneficiary_name] = cur;
     }
   }

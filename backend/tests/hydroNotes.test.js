@@ -5,11 +5,15 @@ import db from '../src/db/index.js';
 import { newId } from '../src/util.js';
 import { postBillToLedger, accountDisplay, recordPayment, outstandingOf } from '../src/services/hydroLedger.js';
 import { tokenFor, auth } from './helpers/reia.js';
+import { stationDocCode } from '../src/services/hydroDocNo.js';
+import { addCharge, claimAdditionalCharges } from '../src/services/hydroClaims.js';
 
 // A debit or credit note on a hydro beneficiary's account: raised as a draft,
 // approved by someone else, and only then does it move the account.
 
 let contractId;
+let contractNo;
+let station;
 let pb;
 let maker;
 let checker;
@@ -45,12 +49,18 @@ function makeIssuedBill() {
 }
 
 beforeEach(() => {
-  for (const t of ['hydro_notes', 'hydro_ledger_clearings', 'hydro_ledger_docs', 'hydro_bill_lines', 'hydro_station_bills']) {
+  for (const t of ['hydro_notes', 'hydro_additional_charges', 'hydro_ledger_clearings', 'hydro_ledger_docs',
+    'hydro_bill_lines', 'hydro_station_bills']) {
     db.prepare(`DELETE FROM ${t}`).run();
   }
+  // A note takes the next number on the station's running register, the one its
+  // claim invoices draw from, so each test starts that register at the top.
+  db.prepare(`DELETE FROM invoice_counters WHERE series_type = 'SJVN_HYDRO_DOC'`).run();
   contractId = newId('CON');
+  contractNo = `PPA/NOTE/${contractId}`;
   db.prepare(`INSERT INTO contracts (id, contract_no, contract_type, project_type, capacity_mw, tariff_per_unit, tenure_start, tenure_end, status, payment_terms_days)
-    VALUES (?, ?, 'PPA', 'Hydro', 1500, 1, '2026-04-01', '2036-03-31', 'ACTIVE', 45)`).run(contractId, `PPA/NOTE/${contractId}`);
+    VALUES (?, ?, 'PPA', 'Hydro', 1500, 1, '2026-04-01', '2036-03-31', 'ACTIVE', 45)`).run(contractId, contractNo);
+  station = stationDocCode({ contract_no: contractNo });
   pb = makeIssuedBill();
   maker = tokenFor('COMMERCIAL');
   checker = tokenFor('COMMERCIAL_ADMIN');
@@ -63,11 +73,38 @@ const raise = (over = {}, as = maker) => request(app).post('/api/hydro-billing/n
 
 describe('Hydro debit / credit notes', () => {
   it('raises a note as a draft that does not touch the account', async () => {
-    const r = await raise({ note_type: 'DEBIT', amount: 5000 });
+    const r = await raise({ note_type: 'DEBIT', amount: 5000, note_date: '2026-09-30' });
     expect(r.status).toBe(201);
     expect(r.body.status).toBe('DRAFT');
-    expect(r.body.note_no).toMatch(/^HDN\/\d{4}-\d{2}\/0001$/);
+    // The number the real debit note of 30.09.2026 is shaped like — the
+    // station's own series for the financial year the note is dated in, taken
+    // from that date and not from today: SJVN/2627/01/156 on Nathpa Jhakri.
+    expect(r.body.note_no).toBe(`SJVN/2627/${station}/1`);
     expect(accountDisplay(contractId, 'PUNJAB').totals.outstanding).toBe(100000);
+  });
+
+  it('numbers notes and claim invoices on one ascending run per station and year', async () => {
+    const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contractId);
+    // The station bills one beneficiary, so a claim can be raised on it too.
+    db.prepare(`
+      INSERT INTO hydro_beneficiary_allocations
+        (id, contract_id, beneficiary_name, sr_no, pct_incl_free, pct_rea, effective_from)
+      VALUES (?, ?, 'PUNJAB', 1, 100, 100, '2026-04-01')
+    `).run(newId('HBA'), contractId);
+    addCharge({ contractId, chargeType: 'FERV', periodMonth: '2026-06', amount: 125000 });
+
+    const first = await raise({ note_type: 'DEBIT', amount: 5000 });
+    const claim = claimAdditionalCharges({ contract, billingMonth: '2026-06' });
+    const second = await raise({ note_type: 'DEBIT', amount: 2500 });
+
+    const run = [first.body.note_no, claim.bill_no, second.body.note_no]
+      .map((no) => no.match(/^SJVN\/(\d{4})\/(\d{2})\/(\d+)$/));
+    expect(run.every(Boolean), 'a document went out on a prefixed series of its own').toBe(true);
+    // One register: same station, same year, and the numbers run on through it
+    // whether the document is a note or a claim invoice.
+    expect(new Set(run.map((m) => `${m[1]}/${m[2]}`)).size).toBe(1);
+    expect(run[0][2]).toBe(station);
+    expect(run.map((m) => Number(m[3]))).toEqual([1, 2, 3]);
   });
 
   it('will not let the maker approve their own note', async () => {

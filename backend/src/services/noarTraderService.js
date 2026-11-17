@@ -503,7 +503,7 @@ export function differencesFor(app, tx) {
  * noar_status itself after looking at the differences this reports.
  */
 export async function syncBilateralApplications({
-  fromDate, toDate, includeRejected = true, dryRun = false,
+  fromDate, toDate, includeRejected = false, dryRun = false,
 } = {}) {
   if (!ISO_RE.test(String(fromDate)) || !ISO_RE.test(String(toDate))) {
     return { ok: false, error: 'from_date and to_date (YYYY-MM-DD) are required' };
@@ -528,7 +528,13 @@ export async function syncBilateralApplications({
         continue;
       }
       note = note || res.note || null;
-      applications.push(...extractApplications(res.data, { isRejected }));
+      for (const app of extractApplications(res.data, { isRejected })) {
+        // The rejected pass returns approved applications too (NOAR ignores
+        // the flag). One already seen, or one carrying an approval number, is
+        // not a rejection — taken as one, every approval read "rejected at NOAR".
+        if (isRejected && (app.approval_no || applications.some((a) => a.application_no === app.application_no && a.revision_no === app.revision_no))) continue;
+        applications.push(app);
+      }
     }
   }
 
@@ -541,13 +547,16 @@ export async function syncBilateralApplications({
   let created = 0;
   let updated = 0;
   let approvalsWritten = 0;
+  // A sample is never written down: it would sit in the registry copy and the
+  // NOAR Approvals report looking exactly like something NOAR said.
+  const store = !dryRun && cfg.live;
 
   const persist = db.transaction(() => {
     for (const app of applications) {
       const { tx, matched_on } = matchTransaction(app);
       const differences = differencesFor(app, tx);
-      if (!dryRun) {
-        const r = upsertApplication(app, { transactionId: tx?.id || null, environment: cfg.live ? cfg.environment : 'STUB' });
+      if (store) {
+        const r = upsertApplication(app, { transactionId: tx?.id || null, environment: cfg.environment });
         if (r.created) created += 1; else updated += 1;
         if (upsertApprovalEntry(app)) approvalsWritten += 1;
       }
@@ -587,7 +596,8 @@ export async function syncBilateralApplications({
     differences: results.filter((r) => r.differences.length),
     applications: results,
     errors,
-    dry_run: dryRun,
+    dry_run: !store,
+    stored: store,
     note,
   };
 }

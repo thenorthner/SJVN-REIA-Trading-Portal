@@ -23,8 +23,39 @@ import { isRealDay } from './realDay.js';
 import db from '../db/index.js';
 import { newId, genInvoiceNo } from '../util.js';
 import { getAllocations, apportion, financialYearOf } from './hydroStationBill.js';
+import { nextStationDocNo } from './hydroDocNo.js';
 
-const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
+/**
+ * A claim is billed in whole rupees.
+ *
+ * The real claim invoices carry no paise: the sixteen of 11.09.2026 print
+ * 52,600,602.00 of arrear and 5,085,568.00 of interest for Chandigarh, and the
+ * sixteen arrears add to exactly 2,975,067,609 — whole rupees throughout, as
+ * the station bill is. The paise this kept were paise the desk never billed.
+ */
+const money = (v) => Math.round(Number(v) || 0);
+
+/** Money received, on the other hand, is whatever the beneficiary actually paid. */
+const paise = (v) => Math.round((Number(v) || 0) * 100) / 100;
+
+/** The desk's day. IST, not UTC, or a claim raised in the evening is dated yesterday. */
+const istToday = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+/**
+ * The date a claim invoice is dated, which is also the date its number is drawn
+ * against: all sixteen of the September invoices are dated 11.09.2026 and
+ * numbered in the 2026-27 run, whatever day the desk sat down to raise them.
+ */
+function claimInvoiceDate(billDate) {
+  if (billDate == null || billDate === '') return istToday();
+  if (!isRealDay(billDate)) {
+    throw Object.assign(new Error('bill_date must be a date (YYYY-MM-DD) that exists'), { status: 400 });
+  }
+  if (billDate > istToday()) {
+    throw Object.assign(new Error(`A claim cannot be dated ${billDate}, after today`), { status: 400 });
+  }
+  return billDate;
+}
 
 export const CHARGE_TYPES = ['AUX_CONSUMPTION', 'WATER_CHARGES', 'SECURITY_EXPENSES', 'CAPITAL_SPARES', 'FERV', 'OTHER'];
 
@@ -47,13 +78,35 @@ export function chargeTypesFor(vertical) {
     : CHARGE_TYPES.filter((t) => t !== 'WATER_CHARGES');
 }
 
-/** A bill number that is free, so the UNIQUE index cannot bite on insert. */
+/**
+ * A bill number from the old per-prefix series, free so the UNIQUE index cannot
+ * bite on insert.
+ *
+ * Nothing in here draws from it any more — a claim is numbered on the station's
+ * own running series (hydroDocNo.js), which is what the beneficiaries see. It
+ * stays while the arrear route still numbers its bill HAR/2026/000001.
+ */
 export function freeBillNo(prefix) {
   let no = genInvoiceNo(prefix);
   for (let i = 0; i < 10 && db.prepare('SELECT 1 FROM hydro_station_bills WHERE bill_no = ?').get(no); i += 1) {
     no = genInvoiceNo(prefix);
   }
   return no;
+}
+
+/**
+ * The row the rounding residue lands on.
+ *
+ * Apportioning on percentages that are themselves rounded to six decimals
+ * leaves a rupee or two over, and production always puts it on the same
+ * beneficiary — J & K on both NJHPS and RHPS, in all twenty-one beneficiary
+ * tables in the September pack, even where it is not the largest share. So the
+ * row is marked in the allocation master and read from there; where no row
+ * carries the mark, apportion falls back to the largest share as before.
+ */
+function balanceIndexOf(allocations) {
+  const at = allocations.findIndex((a) => Number(a.is_rounding_balance) === 1);
+  return at < 0 ? null : at;
 }
 
 /**
@@ -115,11 +168,16 @@ export const INSERT_BILL = `
 /**
  * A claim's beneficiary line.
  *
- * The amount sits in total_charges alone: an additional charge is neither a
- * capacity charge nor an energy charge, and writing it into one of those would
- * make it add up twice for anything that sums the two. Named parameters,
- * because a positional list of twenty-two columns is a miscount waiting to
- * happen.
+ * The amount is neither a capacity charge nor an energy charge, so it is not
+ * written into either — that would make it add up twice for anything summing
+ * the two. It goes in total_charges and, under the code the printed invoice
+ * argues it in, in adjustment_amount (AE1) with the interest beside it (IN1).
+ * The two are separate because they are separately claimed: the arrear follows
+ * from the revised tariff, the interest from how long the money was held, and a
+ * beneficiary disputes one without disputing the other.
+ *
+ * Named parameters, because a positional list of twenty-four columns is a
+ * miscount waiting to happen.
  */
 const INSERT_LINE = `
   INSERT INTO hydro_bill_lines (
@@ -127,11 +185,13 @@ const INSERT_LINE = `
     pct_incl_free, pct_rea, pct_excl_free, pct_proportionate,
     capacity_charge, saleable_energy_kwh, energy_upto_design_kwh, energy_excess_kwh,
     actual_scheduled_energy_kwh, deducted_scheduled_energy_kwh, is_regulated,
-    energy_charge_upto, energy_charge_excess, energy_charge_total, nrldc_fee, total_charges
+    energy_charge_upto, energy_charge_excess, energy_charge_total, nrldc_fee,
+    adjustment_amount, interest_amount, total_charges
   ) VALUES (
     @id, @bill_id, @sr_no, @beneficiary_name, @beneficiary_id, @parent_state,
     @pct_incl_free, @pct_rea, @pct_excl_free, @pct_proportionate,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, @total_charges
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    @adjustment_amount, @interest_amount, @total_charges
   )
 `;
 
@@ -228,10 +288,16 @@ export function claimAdditionalCharges({
   if (!allocations.length) {
     throw Object.assign(new Error('No beneficiary allocation is in force for this station and month'), { status: 400 });
   }
-  const shares = apportion(total, allocations.map((a) => Number(a.pct_proportionate)));
+  const shares = apportion(
+    total,
+    allocations.map((a) => Number(a.pct_proportionate)),
+    money,
+    balanceIndexOf(allocations),
+  );
 
   const id = newId('HSB');
-  const billNo = freeBillNo('HAC');
+  const invoiceDate = claimInvoiceDate(billDate);
+  const billNo = nextStationDocNo(contract, invoiceDate);
   const blocks = emptyBillBlocks(contract);
   const byType = entries.reduce((m, e) => {
     m[e.charge_type] = money((m[e.charge_type] || 0) + Number(e.amount));
@@ -250,13 +316,17 @@ export function claimAdditionalCharges({
       billing_month: billingMonth,
       financial_year: financialYearOf(billingMonth),
       bill_kind: 'ADDITIONAL',
-      rea_reference: billDate ? `Claim raised ${billDate}` : null,
+      rea_reference: null,
       revision_reason: remarks || summary,
       ...blocks,
       total_charges: total,
       prepared_by: preparedBy,
       created_by: createdBy,
     });
+    // Set apart from INSERT_BILL, which the monthly and arrear routes share:
+    // adding a column to it would oblige every one of their callers to hand
+    // over an invoice date they have no business inventing.
+    db.prepare('UPDATE hydro_station_bills SET bill_date = ? WHERE id = ?').run(invoiceDate, id);
 
     const insertLine = db.prepare(INSERT_LINE);
     allocations.forEach((a, i) => {
@@ -271,6 +341,8 @@ export function claimAdditionalCharges({
         pct_rea: a.pct_rea,
         pct_excl_free: a.pct_excl_free,
         pct_proportionate: a.pct_proportionate,
+        adjustment_amount: shares[i],
+        interest_amount: 0,
         total_charges: shares[i],
       });
     });
@@ -285,12 +357,158 @@ export function claimAdditionalCharges({
   return {
     id,
     bill_no: billNo,
+    bill_date: invoiceDate,
     bill_kind: 'ADDITIONAL',
     billing_month: billingMonth,
     total_charges: total,
     entries_claimed: entries.length,
     by_charge_type: byType,
     lines: allocations.length,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Arrear and the interest on it, one invoice per beneficiary
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The arrear a late tariff order leaves behind, claimed beneficiary by
+ * beneficiary with the interest beside it.
+ *
+ * CERC's order of 25.08.2026 in Petition 699/GT/2025 raised NJHPS's AFC for a
+ * period reaching back to April 2024. The bills for those months had long gone
+ * out and been paid, so the desk did not reopen them: on 11.09.2026 it raised
+ * sixteen invoices, SJVN/2627/01/123 to /138, one per beneficiary, each for that
+ * beneficiary's arrear and the interest on the money SJVN had been without.
+ *
+ * Both figures are given, not worked out here. The arrear is the differential
+ * the arrear bill established month by month, and the interest runs over
+ * financial years the platform holds nothing for — 2024-25 and 2025-26 — so
+ * there is nothing to derive it from and no honest way to pretend otherwise.
+ * What this does is hold them against the right beneficiary, number each
+ * invoice on the station's own series and date them all the same day.
+ */
+export function claimArrearWithInterest({
+  contract, billingMonth, billDate = null, orderReference,
+  arrearFromMonth, arrearToMonth, beneficiaries,
+  remarks = null, preparedBy = null, createdBy = null,
+}) {
+  if (!/^\d{4}-\d{2}$/.test(String(billingMonth || ''))) {
+    throw Object.assign(new Error('billing_month must be YYYY-MM'), { status: 400 });
+  }
+  for (const [field, value] of [['arrear_from_month', arrearFromMonth], ['arrear_to_month', arrearToMonth]]) {
+    if (!/^\d{4}-\d{2}$/.test(String(value || ''))) {
+      throw Object.assign(new Error(`${field} must be YYYY-MM`), { status: 400 });
+    }
+  }
+  if (arrearFromMonth > arrearToMonth) {
+    throw Object.assign(new Error(`The arrear period runs from ${arrearFromMonth} to ${arrearToMonth}, which is backwards`), { status: 400 });
+  }
+  // The order is printed on the face of every invoice — it is the whole answer
+  // to "why am I being billed for April 2024 in September 2026" — so a claim
+  // without it is not despatchable.
+  const citation = String(orderReference || '').trim();
+  if (citation.length < 10) {
+    throw Object.assign(
+      new Error('Give the order the arrear arises from (at least 10 characters) — it is printed on every invoice'),
+      { status: 400 },
+    );
+  }
+  if (!Array.isArray(beneficiaries) || !beneficiaries.length) {
+    throw Object.assign(new Error('Give the arrear and interest per beneficiary — there is one invoice each'), { status: 400 });
+  }
+
+  const invoiceDate = claimInvoiceDate(billDate);
+  const allocations = getAllocations(contract.id, billingMonth, Number(contract.free_energy_home_state) || 0);
+  if (!allocations.length) {
+    throw Object.assign(new Error('No beneficiary allocation is in force for this station and month'), { status: 400 });
+  }
+
+  const claims = beneficiaries.map((b) => {
+    const name = String(b.beneficiary_name || '').trim();
+    const alloc = allocations.find((a) => String(a.beneficiary_name).trim().toUpperCase() === name.toUpperCase());
+    if (!alloc) {
+      throw Object.assign(new Error(`${name || '(unnamed)'} is not a beneficiary of ${contract.contract_no} in ${billingMonth}`), { status: 400 });
+    }
+    const adjustment = money(b.arrear_amount);
+    const interest = money(b.interest_amount);
+    if (adjustment === 0) {
+      throw Object.assign(new Error(`${alloc.beneficiary_name} has no arrear to claim — leave it out rather than invoicing it for nothing`), { status: 400 });
+    }
+    if (interest < 0) {
+      throw Object.assign(new Error(`Interest cannot be negative (${alloc.beneficiary_name})`), { status: 400 });
+    }
+    return { alloc, adjustment, interest, total: adjustment + interest };
+  });
+
+  const twice = claims.map((c) => c.alloc.beneficiary_name).filter((n, i, all) => all.indexOf(n) !== i);
+  if (twice.length) {
+    throw Object.assign(new Error(`${twice[0]} appears twice — one invoice per beneficiary`), { status: 400 });
+  }
+
+  const blocks = emptyBillBlocks(contract);
+  const invoices = [];
+  db.transaction(() => {
+    for (const claim of claims) {
+      const id = newId('HSB');
+      const billNo = nextStationDocNo(contract, invoiceDate);
+      db.prepare(INSERT_BILL).run({
+        id,
+        bill_no: billNo,
+        contract_id: contract.id,
+        station_name: contract.station_name || contract.contract_no,
+        billing_month: billingMonth,
+        financial_year: financialYearOf(billingMonth),
+        bill_kind: 'ADDITIONAL',
+        rea_reference: citation,
+        revision_reason: remarks || `Arrear and interest for ${arrearFromMonth} to ${arrearToMonth} — ${citation}`,
+        ...blocks,
+        total_charges: claim.total,
+        prepared_by: preparedBy,
+        created_by: createdBy,
+      });
+      db.prepare(`
+        UPDATE hydro_station_bills
+        SET bill_date = ?, arrear_from_month = ?, arrear_to_month = ?
+        WHERE id = ?
+      `).run(invoiceDate, arrearFromMonth, arrearToMonth, id);
+
+      db.prepare(INSERT_LINE).run({
+        id: newId('HBL'),
+        bill_id: id,
+        sr_no: claim.alloc.sr_no || invoices.length + 1,
+        beneficiary_name: claim.alloc.beneficiary_name,
+        beneficiary_id: claim.alloc.beneficiary_id || null,
+        parent_state: claim.alloc.parent_state || null,
+        pct_incl_free: claim.alloc.pct_incl_free ?? null,
+        pct_rea: claim.alloc.pct_rea,
+        pct_excl_free: claim.alloc.pct_excl_free,
+        pct_proportionate: claim.alloc.pct_proportionate,
+        adjustment_amount: claim.adjustment,
+        interest_amount: claim.interest,
+        total_charges: claim.total,
+      });
+      invoices.push({
+        id,
+        bill_no: billNo,
+        beneficiary_name: claim.alloc.beneficiary_name,
+        arrear_amount: claim.adjustment,
+        interest_amount: claim.interest,
+        total_charges: claim.total,
+      });
+    }
+  })();
+
+  return {
+    bill_date: invoiceDate,
+    billing_month: billingMonth,
+    arrear_from_month: arrearFromMonth,
+    arrear_to_month: arrearToMonth,
+    order_reference: citation,
+    invoices,
+    arrear_total: invoices.reduce((a, i) => a + i.arrear_amount, 0),
+    interest_total: invoices.reduce((a, i) => a + i.interest_amount, 0),
+    total_charges: invoices.reduce((a, i) => a + i.total_charges, 0),
   };
 }
 
@@ -377,11 +595,17 @@ export function createSupplementaryBill({
     shares = [total];
   } else {
     rows = allocations;
-    shares = apportion(total, allocations.map((a) => Number(a.pct_proportionate)));
+    shares = apportion(
+      total,
+      allocations.map((a) => Number(a.pct_proportionate)),
+      money,
+      balanceIndexOf(allocations),
+    );
   }
 
   const id = newId('HSB');
-  const billNo = freeBillNo('HSP');
+  const invoiceDate = istToday();
+  const billNo = nextStationDocNo(contract, invoiceDate);
   db.transaction(() => {
     db.prepare(INSERT_BILL).run({
       id,
@@ -398,6 +622,7 @@ export function createSupplementaryBill({
       prepared_by: preparedBy,
       created_by: createdBy,
     });
+    db.prepare('UPDATE hydro_station_bills SET bill_date = ? WHERE id = ?').run(invoiceDate, id);
     const insertLine = db.prepare(INSERT_LINE);
     rows.forEach((a, i) => {
       insertLine.run({
@@ -411,12 +636,14 @@ export function createSupplementaryBill({
         pct_rea: a.pct_rea,
         pct_excl_free: a.pct_excl_free,
         pct_proportionate: beneficiaryName ? 100 : a.pct_proportionate,
+        adjustment_amount: shares[i],
+        interest_amount: 0,
         total_charges: shares[i],
       });
     });
   })();
   return {
-    id, bill_no: billNo, bill_kind: 'SUPPLEMENTARY', billing_month: billingMonth,
+    id, bill_no: billNo, bill_date: invoiceDate, bill_kind: 'SUPPLEMENTARY', billing_month: billingMonth,
     total_charges: total, beneficiaries: rows.length,
   };
 }
@@ -433,9 +660,11 @@ export function createSupplementaryBill({
  * desk states that part and the rate applies to it alone.
  */
 export function computeTcs({ amountReceived, tcsApplicableAmount, tcsRatePct }) {
-  const received = money(amountReceived);
+  // The receipt keeps its paise: it is money that actually moved and has to
+  // match the bank. Only the tax SJVN claims on it is billed in whole rupees.
+  const received = paise(amountReceived);
   const base = tcsApplicableAmount == null || tcsApplicableAmount === ''
-    ? received : money(tcsApplicableAmount);
+    ? received : paise(tcsApplicableAmount);
   const rate = Number(tcsRatePct);
 
   if (!(received > 0)) throw Object.assign(new Error('amount_received must be a positive figure'), { status: 400 });
@@ -476,12 +705,11 @@ export function claimTcs({
 
   const calc = computeTcs({ amountReceived, tcsApplicableAmount, tcsRatePct });
   // The payment the tax is collected on: a real day, not ahead, and claimed once.
-  const today = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
   if (paymentDate != null && paymentDate !== '') {
     if (!isRealDay(paymentDate)) {
       throw Object.assign(new Error('payment_date must be a date (YYYY-MM-DD)'), { status: 400 });
     }
-    if (paymentDate > today) throw Object.assign(new Error(`The payment date ${paymentDate} is after today`), { status: 400 });
+    if (paymentDate > istToday()) throw Object.assign(new Error(`The payment date ${paymentDate} is after today`), { status: 400 });
   }
   const twin = db.prepare(`
     SELECT b.bill_no FROM hydro_tcs_claims t JOIN hydro_station_bills b ON b.id = t.bill_id
@@ -493,7 +721,8 @@ export function claimTcs({
   }
 
   const id = newId('HSB');
-  const billNo = freeBillNo('HTCS');
+  const invoiceDate = istToday();
+  const billNo = nextStationDocNo(contract, invoiceDate);
   const blocks = emptyBillBlocks(contract);
 
   db.transaction(() => {
@@ -513,6 +742,7 @@ export function claimTcs({
       prepared_by: preparedBy,
       created_by: createdBy,
     });
+    db.prepare('UPDATE hydro_station_bills SET bill_date = ? WHERE id = ?').run(invoiceDate, id);
 
     // One line only: TCS is not apportioned, so the claim shows the one party
     // it is against rather than the whole station.
@@ -527,6 +757,8 @@ export function claimTcs({
       pct_rea: alloc.pct_rea,
       pct_excl_free: alloc.pct_excl_free,
       pct_proportionate: alloc.pct_proportionate,
+      adjustment_amount: calc.tcs_amount,
+      interest_amount: 0,
       total_charges: calc.tcs_amount,
     });
 
@@ -543,7 +775,7 @@ export function claimTcs({
     );
   })();
 
-  return { id, bill_no: billNo, bill_kind: 'TCS', beneficiary_name: beneficiaryName, ...calc };
+  return { id, bill_no: billNo, bill_date: invoiceDate, bill_kind: 'TCS', beneficiary_name: beneficiaryName, ...calc };
 }
 
 /** TCS claimed on a station, newest first. */

@@ -6,10 +6,13 @@ import { newId } from '../src/util.js';
 import { makeUser, auth } from './helpers/reia.js';
 import { signToken } from '../src/middleware/auth.js';
 import { postBillToLedger, accountDisplay, outstandingOf } from '../src/services/hydroLedger.js';
+import { stationDocCode } from '../src/services/hydroDocNo.js';
 
 // The hydro desk after a bill is out: disputes, LC, balance confirmation, TDS.
 
 let contractId;
+let contractNo;
+let station;
 let pb;
 let desk;
 let hod;
@@ -52,9 +55,14 @@ beforeAll(() => {
     'hydro_ledger_docs', 'hydro_bill_approvals', 'hydro_bill_lines', 'hydro_station_bills']) {
     db.prepare(`DELETE FROM ${t}`).run();
   }
+  // A credit note the desk raises off a dispute goes out on the station's own
+  // running register, so the register starts where a fresh year starts it.
+  db.prepare(`DELETE FROM invoice_counters WHERE series_type = 'SJVN_HYDRO_DOC'`).run();
   contractId = newId('CON');
+  contractNo = `PPA/DESK/${contractId}`;
   db.prepare(`INSERT INTO contracts (id, contract_no, contract_type, project_type, capacity_mw, tariff_per_unit, tenure_start, tenure_end, status, payment_terms_days)
-    VALUES (?, ?, 'PPA', 'Hydro', 1500, 1, '2026-04-01', '2036-03-31', 'ACTIVE', 45)`).run(contractId, `PPA/DESK/${contractId}`);
+    VALUES (?, ?, 'PPA', 'Hydro', 1500, 1, '2026-04-01', '2036-03-31', 'ACTIVE', 45)`).run(contractId, contractNo);
+  station = stationDocCode({ contract_no: contractNo });
   issuedBill('2026-04', '2026-06-15', 120000);
   pb = issuedBill('2026-05', '2026-07-15', 100000);
   desk = signToken(makeUser('COMMERCIAL', { name: 'Desk Officer' }));
@@ -88,7 +96,10 @@ describe('Hydro disputes', () => {
     await post(`/api/hydro-desk/disputes/${d.id}/move`, desk, { to: 'UNDER_REVIEW' });
     const r = await post(`/api/hydro-desk/disputes/${d.id}/move`, desk, { to: 'RESOLVED_ACCEPTED', accepted_amount: 15000, remarks: 'REA PAFM confirmed' });
     expect(r.status, JSON.stringify(r.body)).toBe(200);
-    expect(r.body.credit_note_no).toMatch(/^HCN\//);
+    // Numbered on the station's one run for the financial year, the way the
+    // real September pack is numbered, and not on a credit-note register of its
+    // own: this is the first document this station has despatched this year.
+    expect(r.body.credit_note_no).toMatch(new RegExp(`^SJVN/\\d{4}/${station}/1$`));
     expect(r.body.credit_note_status).toBe('DRAFT');
     expect(r.body.events.map((e) => e.to_status)).toEqual(['RAISED', 'ACKNOWLEDGED', 'UNDER_REVIEW', 'RESOLVED_ACCEPTED']);
     // The credit note moves money only once a second officer approves it.

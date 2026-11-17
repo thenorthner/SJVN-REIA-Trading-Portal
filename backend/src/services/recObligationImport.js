@@ -58,7 +58,7 @@ const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').tr
  * would be dated eight months from where they belong. A real .xlsx needs no
  * such guard — its date cells carry their own type.
  */
-function isSpreadsheet(buffer) {
+export function isSpreadsheet(buffer) {
   if (!buffer || buffer.length < 8) return false;
   const zip = buffer[0] === 0x50 && buffer[1] === 0x4b;                       // PK — xlsx/ods
   const ole = buffer[0] === 0xd0 && buffer[1] === 0xcf && buffer[2] === 0x11; // legacy xls

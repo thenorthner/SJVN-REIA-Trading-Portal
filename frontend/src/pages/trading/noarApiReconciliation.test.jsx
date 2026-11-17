@@ -4,9 +4,10 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 
 // The screen's whole job is to say where the registry and our books disagree —
-// and to never let a sample pull be read as the registry.
+// and never to offer a pull that would only read a sample.
 
-const state = vi.hoisted(() => ({ status: null, apps: [], recon: null, sync: null, syncArgs: null }));
+const state = vi.hoisted(() => ({ status: null, apps: [], recon: null, sync: null, syncArgs: null, role: 'TRADING_USER' }));
+vi.mock('../../context/AuthContext.jsx', () => ({ useAuth: () => ({ user: { role: state.role } }) }));
 vi.mock('../../api/client.js', () => {
   const api = {
     noarApi: {
@@ -54,6 +55,7 @@ beforeEach(() => {
   state.recon = { applications_compared: 0, applications_with_differences: 0, by_kind: {}, items: [] };
   state.sync = null;
   state.syncArgs = null;
+  state.role = 'TRADING_USER';
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -68,16 +70,26 @@ const click = async (text) => {
 };
 
 describe('NOAR registry pull', () => {
-  it('says plainly that an unconfigured pull is a sample, not the registry', async () => {
+  it('offers no pull when NOAR is not connected, and says why', async () => {
     await render();
-    expect(host.textContent).toMatch(/Sample data, not the registry/);
+    expect(host.textContent).toMatch(/NOAR is not connected on this server/);
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent.includes('Pull from NOAR'))).toBe(false);
     expect(host.textContent).toMatch(/Nothing has been pulled from NOAR yet/);
   });
 
-  it('drops the sample warning once the pull is live', async () => {
+  it('offers the pull once NOAR is connected', async () => {
     state.status = { ...state.status, live: true, enabled: true, environment: 'PRODUCTION', mode: 'PRODUCTION' };
     await render();
-    expect(host.textContent).not.toMatch(/Sample data, not the registry/);
+    expect(host.textContent).not.toMatch(/not connected/);
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent.includes('Pull from NOAR'))).toBe(true);
+  });
+
+  it('leaves the pull to the desk', async () => {
+    state.status = { ...state.status, live: true, enabled: true, environment: 'PRODUCTION', mode: 'PRODUCTION' };
+    state.role = 'MANAGEMENT';
+    await render();
+    expect([...host.querySelectorAll('button')].some((b) => b.textContent.includes('Pull from NOAR'))).toBe(false);
+    expect(host.textContent).toMatch(/pulled by the trading desk/);
   });
 
   it('flags the applications that disagree and leaves the rest alone', async () => {
@@ -108,15 +120,17 @@ describe('NOAR registry pull', () => {
   });
 
   it('pulls the range the desk asked for and reports what came back', async () => {
+    state.status = { ...state.status, live: true, enabled: true, environment: 'PRODUCTION', mode: 'PRODUCTION' };
     state.sync = {
-      ok: true, mode: 'STUB', from_date: '2026-09-01', to_date: '2026-09-16',
+      ok: true, mode: 'PRODUCTION', from_date: '2026-09-01', to_date: '2026-09-16',
       applications_received: 3, matched: 2, unmatched: 1, differences: [{ kind: 'STATUS_BEHIND' }],
     };
     await render();
     await click('Pull from NOAR');
-    expect(state.syncArgs).toMatchObject({ include_rejected: true });
+    // NOAR ignores isRejected, so the screen no longer asks for a second pass.
+    expect(state.syncArgs.include_rejected).toBeUndefined();
     expect(state.syncArgs.from_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-    expect(host.textContent).toMatch(/Sample pull:/);
+    expect(host.textContent).toMatch(/Pulled from PRODUCTION:/);
     expect(host.textContent).toMatch(/2 matched to a transaction, 1 with no match/);
     expect(host.textContent).toMatch(/1 disagree with our record/);
   });

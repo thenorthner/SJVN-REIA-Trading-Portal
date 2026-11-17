@@ -26,7 +26,7 @@ const PAISE_PER_RUPEE = 100;
 const NORMAL_BAND = { low: 49.95, high: 50.05 };
 const BASELINE_EFFECTIVE_FROM = '2023-01-01';
 
-const SEED_NOTE =
+export const SEED_NOTE =
   'Band structure only — enter the rate from the notified CERC / SERC deviation '
   + 'settlement slab and mark the row verified before it can price a bill.';
 
@@ -84,7 +84,7 @@ export function deviationSide(deviationMwh) {
 export function getEffectiveSlab({ side, frequencyHz, onDate } = {}) {
   if (!side || frequencyHz == null || !Number.isFinite(Number(frequencyHz))) return null;
   const f = Number(frequencyHz);
-  const d = onDate || new Date().toISOString().slice(0, 10);
+  const d = onDate || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const rows = db.prepare(`
     SELECT * FROM dsm_charge_slabs
     WHERE is_active = 1

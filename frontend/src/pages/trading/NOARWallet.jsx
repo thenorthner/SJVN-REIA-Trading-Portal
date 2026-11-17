@@ -5,8 +5,9 @@ import {
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
+import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { askText } from '../../lib/dialogs.js';
+import { fmtDate } from '../../datetime.js';
 
 const CATEGORIES = ['ISTS', 'RLDC', 'APPLICATION', 'OTHER'];
 const CATEGORY_LABEL = {
@@ -16,9 +17,23 @@ const CATEGORY_LABEL = {
   OTHER: 'Other Grid India / NLDC charges',
 };
 const PAYEES = ['Grid India', 'CTUIL', 'NLDC', 'RLDC'];
-const CATEGORY_COLOR = { ISTS: 'var(--primary)', RLDC: '#f59e0b', APPLICATION: '#10b981', OTHER: 'var(--slate-400)' };
 
-const today = () => new Date().toISOString().split('T')[0];
+// Today in India: the UTC date is still yesterday until 05:30 IST.
+const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+
+/** Every problem with the form at once, the same rules the server applies. */
+function formProblems(form) {
+  const found = [];
+  const amount = Number(form.amount);
+  if (form.amount === '' || !Number.isFinite(amount) || amount <= 0) found.push('Enter an amount more than ₹0.');
+  else if (!/^\d+(\.\d{1,2})?$/.test(String(form.amount).trim())) found.push('The amount can have at most two decimal places (paise).');
+  if (!form.txn_date) found.push('Enter the date.');
+  else if (form.txn_date > today()) found.push(`${fmtDate(form.txn_date)} is in the future. Book an entry once the money has moved.`);
+  if (!form.payee) found.push(form.txn_type === 'RECHARGE' ? 'Choose the wallet it was paid into.' : 'Choose who the charge was paid to.');
+  if (form.txn_type === 'RECHARGE' && !form.reference.trim()) found.push('Enter the UTR of the transfer. It is what ties the recharge to Grid India\'s statement.');
+  if (form.txn_type === 'CHARGE' && !form.category) found.push('Choose the charge category.');
+  return found;
+}
 const EMPTY = {
   txn_type: 'RECHARGE', amount: '', category: 'ISTS', payee: '', reference: '',
   txn_date: today(), notes: '', bilateral_id: '',
@@ -48,7 +63,7 @@ export default function NOARWallet() {
 
   const [show, setShow] = useState(false);
   const [form, setForm] = useState(EMPTY);
-  const [formError, setFormError] = useState('');
+  const [popup, setPopup] = useState(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
@@ -84,20 +99,30 @@ export default function NOARWallet() {
 
   function open(txn_type) {
     setForm({ ...EMPTY, txn_type, txn_date: today(), payee: txn_type === 'CHARGE' ? 'CTUIL' : 'Grid India' });
-    setFormError('');
     setShow(true);
   }
 
   async function save(e) {
     e.preventDefault();
-    setFormError('');
+    const found = formProblems(form);
+    if (found.length) {
+      setPopup({ title: 'Before this can be booked', items: found });
+      return;
+    }
     setSaving(true);
     try {
-      await api.noar.create({ ...form, amount: Number(form.amount), bilateral_id: form.bilateral_id || null });
+      const saved = await api.noar.create({
+        ...form,
+        amount: Number(form.amount),
+        category: form.txn_type === 'CHARGE' ? form.category : null,
+        bilateral_id: form.txn_type === 'CHARGE' ? (form.bilateral_id || null) : null,
+      });
       setShow(false);
+      setPopup({ tone: 'success', title: `${saved.txn_no} booked`, message: `Balance after it: ${fmtCurrency(saved.balance_after)}.` });
       load();
     } catch (err) {
-      setFormError(err.response?.data?.error || 'Failed to save transaction.');
+      const data = err.response?.data || {};
+      setPopup({ title: 'Not booked', message: data.problems ? undefined : (data.error || 'The entry could not be saved.'), items: data.problems });
     } finally {
       setSaving(false);
     }
@@ -106,13 +131,18 @@ export default function NOARWallet() {
   // The ledger is append-only: a wrong entry is cancelled by an opposing
   // entry, so the wallet still reconciles against the Grid India statement.
   async function reverse(row) {
-    const reason = (await askText(`Reverse ${row.txn_no}? An opposing entry will be posted.\n\nReason:`));
+    const reason = await askText(`Reverse ${row.txn_no}? An opposing entry of ${fmtCurrency(row.amount)} will be posted today.\n\nWhy is it being reversed?`, { title: 'Reverse an entry', okLabel: 'Reverse' });
     if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setPopup({ title: 'Not reversed', message: 'Say why the entry is being reversed.' });
+      return;
+    }
     try {
-      await api.noar.reverse(row.id, reason);
+      const r = await api.noar.reverse(row.id, reason.trim());
+      setPopup({ tone: 'success', title: `${row.txn_no} reversed`, message: `By ${r.reversal?.txn_no}. Balance now ${fmtCurrency(r.balance)}.` });
       load();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to reverse transaction.');
+      setPopup({ title: 'Not reversed', message: err.response?.data?.error || 'The reversal could not be posted.' });
     }
   }
 
@@ -120,12 +150,18 @@ export default function NOARWallet() {
   const isLow = summary?.is_low_balance;
 
   const columns = [
-    { key: 'txn_no', header: 'Txn No.' },
-    { key: 'txn_date', header: 'Date' },
+    { key: 'txn_no', header: 'Txn No.', render: (r) => <span style={{ whiteSpace: 'nowrap' }}>{r.txn_no}</span> },
+    { key: 'txn_date', header: 'Date', render: (r) => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.txn_date)}</span> },
     {
       key: 'txn_type',
       header: 'Type',
-      render: (r) => <Badge type={r.txn_type === 'RECHARGE' ? 'success' : 'warning'}>{r.txn_type}</Badge>,
+      render: (r) => (
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+          <Badge type={r.txn_type === 'RECHARGE' ? 'success' : 'warning'}>{r.txn_type === 'RECHARGE' ? 'Recharge' : 'Charge'}</Badge>
+          {r.reverses_txn_id && <Badge type="neutral">Reversal</Badge>}
+          {r.reversed_by && <Badge type="neutral">{`Reversed by ${r.reversed_by}`}</Badge>}
+        </div>
+      ),
     },
     {
       key: 'category',
@@ -146,7 +182,9 @@ export default function NOARWallet() {
       key: 'actions',
       header: '',
       render: (r) => (
-        <button className="btn btn-xs btn-ghost" disabled={!!r.reverses_txn_id} title={r.reverses_txn_id ? 'This is itself a reversal' : 'Post an opposing entry'} onClick={(e) => { e.stopPropagation(); reverse(r); }}>Reverse</button>
+        (r.reverses_txn_id || r.reversed_by) ? null : (
+          <button className="btn btn-xs btn-ghost" title="Post an opposing entry" onClick={(e) => { e.stopPropagation(); reverse(r); }}>Reverse</button>
+        )
       ),
     }] : []),
   ];
@@ -168,7 +206,9 @@ export default function NOARWallet() {
         )}
       />
 
-      {error && <div className="form-error">{error}</div>}
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
+      {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="kpi-grid">
         <StatCard
@@ -292,8 +332,7 @@ export default function NOARWallet() {
         title={form.txn_type === 'RECHARGE' ? 'Recharge NOAR Wallet' : 'Pay Open Access Charge'}
         width={520}
       >
-        {formError && <div className="form-error">{formError}</div>}
-        <form onSubmit={save}>
+        <form onSubmit={save} noValidate>
           <div className="form-grid">
             <Field label="Type">
               <select value={form.txn_type} onChange={(e) => setForm({ ...form, txn_type: e.target.value })}>
@@ -301,20 +340,20 @@ export default function NOARWallet() {
                 <option value="CHARGE">Charge (debit)</option>
               </select>
             </Field>
-            <Field label="Amount (₹)">
-              <input required type="number" step="0.01" min="0" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            <Field label="Amount (₹)" required>
+              <input required type="number" step="0.01" min="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
             </Field>
           </div>
 
           {form.txn_type === 'CHARGE' && (
             <>
               <div className="form-grid">
-                <Field label="Charge Category">
+                <Field label="Charge Category" required>
                   <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </Field>
-                <Field label="Payee">
+                <Field label="Paid to" required>
                   <select value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
                     <option value="">Select…</option>
                     {PAYEES.map((pp) => <option key={pp} value={pp}>{pp}</option>)}
@@ -338,7 +377,7 @@ export default function NOARWallet() {
           )}
 
           {form.txn_type === 'RECHARGE' && (
-            <Field label="Payee / Wallet">
+            <Field label="Wallet paid into" required>
               <select value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
                 <option value="">Select…</option>
                 {PAYEES.map((pp) => <option key={pp} value={pp}>{pp}</option>)}
@@ -347,16 +386,16 @@ export default function NOARWallet() {
           )}
 
           <div className="form-grid">
-            <Field label="Date">
-              <input required type="date" value={form.txn_date} onChange={(e) => setForm({ ...form, txn_date: e.target.value })} />
+            <Field label="Date" required>
+              <input required type="date" max={today()} value={form.txn_date} onChange={(e) => setForm({ ...form, txn_date: e.target.value })} />
             </Field>
-            <Field label="Reference">
-              <input value={form.reference} placeholder="UTR / bill no." onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+            <Field label={form.txn_type === 'RECHARGE' ? 'UTR of the transfer' : 'Bill / application no.'} required={form.txn_type === 'RECHARGE'}>
+              <input value={form.reference} maxLength={60} placeholder={form.txn_type === 'RECHARGE' ? 'e.g. SBIN526301234567' : 'optional'} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
             </Field>
           </div>
 
           <Field label="Notes">
-            <input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <input value={form.notes} maxLength={500} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
 
           {form.txn_type === 'CHARGE' && summary && Number(form.amount) > 0 && (

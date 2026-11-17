@@ -22,6 +22,7 @@ import db from '../db/index.js';
 import { newId } from '../util.js';
 import { insertDoc, genDocNo, applyCredit, dueDateFor, outstandingOf, beneficiaryState } from './hydroLedger.js';
 import { makerCheckerConflict } from './hydroBillApproval.js';
+import { nextStationDocNo } from './hydroDocNo.js';
 
 export const NOTE_REASONS = {
   REVISED_REA: 'Revised / amended REA',
@@ -34,20 +35,16 @@ export const NOTE_REASONS = {
   OTHER: 'Other',
 };
 
-const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
+/**
+ * A note is for whole rupees.
+ *
+ * The real debit note SJVN/2627/01/156 is for Rs 4,567,419 and prints no paise,
+ * and the amount in words it carries — "Forty Five Lakh Sixty Seven Thousand
+ * Four Hundred Nineteen Rupees Only" — has nowhere to put any.
+ */
+const money = (v) => Math.round(Number(v) || 0);
 const today = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
 const fail = (status, message) => Object.assign(new Error(message), { status });
-
-/** "HDN/2026-27/0001" or "HCN/2026-27/0001": the series restarts each financial year. */
-function nextNoteNo(type, onDate) {
-  const [y, m] = onDate.slice(0, 7).split('-').map(Number);
-  const start = m >= 4 ? y : y - 1;
-  const fy = `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
-  const prefix = `${type === 'DEBIT' ? 'HDN' : 'HCN'}/${fy}/`;
-  const last = db.prepare('SELECT note_no FROM hydro_notes WHERE note_no LIKE ? ORDER BY note_no DESC LIMIT 1').get(`${prefix}%`);
-  const n = last ? Number(last.note_no.slice(prefix.length)) + 1 : 1;
-  return `${prefix}${String(n).padStart(4, '0')}`;
-}
 
 export function listNotes({ contractId = null, beneficiaryName = null, status = null, vertical = null } = {}) {
   let sql = `
@@ -111,7 +108,12 @@ export function raiseNote(body, user) {
   const noteDate = body.note_date || today();
   if (noteDate > today()) throw fail(400, `A note cannot be dated ${noteDate}, after today`);
   const id = newId('HNT');
-  const noteNo = nextNoteNo(type, noteDate);
+  // The note takes the next number on the station's own running series, the one
+  // the claim invoices draw from: the September pack shows the sixteen invoices
+  // of 11.09.2026 taking 123 to 138 and the debit note of 30.09.2026 taking 156,
+  // so a beneficiary reading SJVN/2627/01/156 is looking at one series, not a
+  // separate register for notes.
+  const noteNo = nextStationDocNo(contract, noteDate);
   db.prepare(`
     INSERT INTO hydro_notes (id, note_no, note_type, contract_id, beneficiary_name, beneficiary_id,
       against_doc_id, amount, reason, remarks, note_date, status, created_by, created_by_name)
@@ -140,7 +142,11 @@ export function approveNote(id, user) {
     }
   }
   const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(note.contract_id);
-  const on = today();
+  // The account moves on the day the note is dated, not on the day the approver
+  // got round to it: SJVN/2627/01/156 is dated 30.09.2026 and the debit runs
+  // from the 30th, which is also what its payment period is counted from. Only
+  // the approval stamp below is today's.
+  const on = note.note_date;
   let ledgerDoc;
   let applied = null;
   db.transaction(() => {

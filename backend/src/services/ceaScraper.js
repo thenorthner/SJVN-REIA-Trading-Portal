@@ -54,41 +54,64 @@ function extractTableData(sheet, startRow = 1) {
   return data;
 }
 
+// A CEA workbook replaces what is held for its month: an upload or a re-fetch
+// used to add a second copy of every state's row, because each row got a new id
+// and "INSERT OR IGNORE" had no key to ignore it on. Only rows carrying figures
+// are kept — a region's heading row has a name and no numbers. A workbook with
+// no such rows is refused and the month's figures stay as they were. Returns
+// the number of rows stored.
+function readWorkbook(buffer) {
+  try {
+    return XLSX.read(buffer, { type: 'buffer' });
+  } catch (err) {
+    throw new Error(`That file could not be read as an Excel workbook (${err.message}).`);
+  }
+}
+const figure = (v) => (v == null || v === '' ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
+
 export function processCapacityBuffer(buffer, periodStr) {
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const workbook = readWorkbook(buffer);
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = extractTableData(sheet, 5); // skipping headers
-  
-  const insertCap = db.prepare('INSERT OR IGNORE INTO cea_installed_capacity (id, month_year, state, sector, capacity_mw) VALUES (?, ?, ?, ?, ?)');
-  db.transaction(() => {
+
+  const insertCap = db.prepare('INSERT INTO cea_installed_capacity (id, month_year, state, sector, capacity_mw) VALUES (?, ?, ?, ?, ?)');
+  return db.transaction(() => {
+    db.prepare('DELETE FROM cea_installed_capacity WHERE month_year = ?').run(periodStr);
+    let n = 0;
     for (const r of rows) {
       const state = String(r[0]).trim();
       const sector = String(r[1] || 'ALL').trim();
-      const capacity = parseFloat(r[2]) || 0;
-      if (state && state !== 'undefined') {
+      const capacity = figure(r[2]);
+      if (state && state !== 'undefined' && capacity != null) {
         insertCap.run(newId('CAP'), periodStr, state, sector, capacity);
+        n += 1;
       }
     }
+    if (!n) throw new Error('No state-wise capacity figures were found in that workbook. It should be CEA\'s Installed Capacity report: state, sector and capacity (MW) under the heading rows.');
+    return n;
   })();
 }
 
 export function processSupplyBuffer(buffer, periodStr) {
-  const workbook = XLSX.read(buffer, { type: 'buffer' });
+  const workbook = readWorkbook(buffer);
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
   const rows = extractTableData(sheet, 4); // skipping headers
-  
-  const insertSup = db.prepare('INSERT OR IGNORE INTO cea_power_supply (id, month_year, state, energy_req, energy_avail, peak_demand, peak_met) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  db.transaction(() => {
+
+  const insertSup = db.prepare('INSERT INTO cea_power_supply (id, month_year, state, energy_req, energy_avail, peak_demand, peak_met) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  return db.transaction(() => {
+    db.prepare('DELETE FROM cea_power_supply WHERE month_year = ?').run(periodStr);
+    let n = 0;
     for (const r of rows) {
       const state = String(r[0]).trim();
-      const req = parseFloat(r[1]) || 0;
-      const avail = parseFloat(r[2]) || 0;
-      const demand = parseFloat(r[3]) || 0;
-      const met = parseFloat(r[4]) || 0;
-      if (state && state !== 'undefined') {
-        insertSup.run(newId('SUP'), periodStr, state, req, avail, demand, met);
+      const req = figure(r[1]);
+      const avail = figure(r[2]);
+      if (state && state !== 'undefined' && req != null && avail != null) {
+        insertSup.run(newId('SUP'), periodStr, state, req, avail, figure(r[3]) ?? 0, figure(r[4]) ?? 0);
+        n += 1;
       }
     }
+    if (!n) throw new Error('No state-wise supply figures were found in that workbook. It should be CEA\'s Power Supply Position report: state, energy requirement and availability (MU), peak demand and peak met (MW).');
+    return n;
   })();
 }
 
@@ -127,22 +150,24 @@ export async function runCeaScraper() {
     
     if (downloadedCap || fs.existsSync(capPath)) {
       console.log(`[CEA Scraper] Parsing Installed Capacity for ${periodStr}`);
-      const buffer = fs.readFileSync(capPath);
-      processCapacityBuffer(buffer, periodStr);
-      
-      // Record success
-      db.prepare('INSERT OR IGNORE INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
-        .run(newId('CSR'), p.m, p.y, 'INSTALLED_CAPACITY', capPath);
+      try {
+        processCapacityBuffer(fs.readFileSync(capPath), periodStr);
+        db.prepare('INSERT OR IGNORE INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
+          .run(newId('CSR'), p.m, p.y, 'INSTALLED_CAPACITY', capPath);
+      } catch (err) {
+        console.warn(`[CEA Scraper] Installed Capacity for ${periodStr} not read:`, err.message);
+      }
     }
 
     if (downloadedSup || fs.existsSync(supPath)) {
       console.log(`[CEA Scraper] Parsing Power Supply Position for ${periodStr}`);
-      const buffer = fs.readFileSync(supPath);
-      processSupplyBuffer(buffer, periodStr);
-      
-      // Record success
-      db.prepare('INSERT OR IGNORE INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
-        .run(newId('CSR'), p.m, p.y, 'POWER_SUPPLY', supPath);
+      try {
+        processSupplyBuffer(fs.readFileSync(supPath), periodStr);
+        db.prepare('INSERT OR IGNORE INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
+          .run(newId('CSR'), p.m, p.y, 'POWER_SUPPLY', supPath);
+      } catch (err) {
+        console.warn(`[CEA Scraper] Power Supply Position for ${periodStr} not read:`, err.message);
+      }
     }
   }
   

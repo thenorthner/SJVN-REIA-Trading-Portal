@@ -83,6 +83,29 @@ export function invoiceAuthSeal(invoice = {}) {
 
 export const PUBLIC_BASE_URL = (process.env.PUBLIC_BASE_URL || 'http://localhost:4000').replace(/\/+$/, '');
 
+/**
+ * SJVN's own particulars, as the documents it despatches print them.
+ *
+ * The additional-claim invoices and the debit note both carry the CIN and the
+ * GSTIN, and a beneficiary's accounts team matches them against its own records
+ * before it will pass a bill for payment. They are the company's registered
+ * identifiers rather than anything this platform works out, so they are stated
+ * once here and not retyped per document.
+ */
+export const SJVN_PARTICULARS = {
+  name: 'SJVN LIMITED',
+  venture: '(A Joint Venture of Govt. of India & Govt. of Himachal Pradesh)',
+  standing: 'A Navratna CPSE',
+  certification: 'ISO 9001:2015 Certified Company',
+  department: 'Commercial & System Operation Department',
+  office: 'SJVN Corporate Office Complex, Shanan, Shimla-171006',
+  cin: 'L40101HP1988GOI008409',
+  gstin: '02AAICS1307F1ZY',
+  contact: 'Phone: 0177-2660210 Fax: 0177-2660211 Email: sjvn.cso@sjvn.nic.in',
+  registeredOffice: 'Registered Office: SJVN Corporate Head Quarter, Shanan, Shimla-171006, HP',
+  website: 'Website: www.sjvn.nic.in',
+};
+
 import { secureLogAudit } from './auditEngine.js';
 
 /**

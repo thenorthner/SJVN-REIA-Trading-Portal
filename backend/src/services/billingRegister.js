@@ -63,6 +63,18 @@ function billedOnce(spec, bill_type, contract_id, buyer, from, to) {
   return out;
 }
 
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+
+/** The short code registered for the entity of this name, if it has one. */
+function addresseeCode(name) {
+  const row = db.prepare(`
+    SELECT short_code FROM entities
+    WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND TRIM(IFNULL(short_code, '')) != ''
+    LIMIT 1
+  `).get(name || '');
+  return row ? String(row.short_code).trim().toUpperCase().slice(0, 12) : null;
+}
+
 /** Price a bill without writing it, routing to the engine behind its type. */
 export function priceBill({ bill_type, contract_id, from = null, to = null, options = {} }) {
   const spec = BILL_TYPES[bill_type];
@@ -82,9 +94,9 @@ export function priceBill({ bill_type, contract_id, from = null, to = null, opti
  * Write a priced bill into the register.
  *
  * The invoice number is taken under the bill type's own series, using the
- * client's short code where the contract is linked to a trading client — the
- * desk's ledger reads SJVN/ENERGY/NDMC/…, not a code derived from the first
- * word of a legal name.
+ * short code of the party the bill is addressed to — the desk's ledger reads
+ * SJVN/ENERGY/NDMC/…, not a code derived from the first word of a legal name,
+ * and not the generator's code on a bill to its buyer.
  */
 export function raiseInvoice({
   bill_type, priced, bilateral_id = null, exchange_contract_id = null,
@@ -97,7 +109,16 @@ export function raiseInvoice({
   const invoiceDate = invoice_date || new Date().toISOString().slice(0, 10);
   const days = Number.isFinite(Number(credit_days)) ? Number(credit_days) : 7;
   const dueDate = new Date(new Date(invoiceDate).getTime() + days * 86400000).toISOString().slice(0, 10);
-  const billingName = client_code || (client_id && clientCodeFor(client_id)) || priced.client_name;
+  // The number carries the code of whoever the bill is addressed to. A bilateral
+  // bill goes to the buyer, so the contract's client (the generator) is used
+  // only when it is that addressee.
+  const contractClient = client_id
+    ? db.prepare('SELECT name FROM trading_clients WHERE id = ?').get(client_id)
+    : null;
+  const billingName = client_code
+    || addresseeCode(priced.client_name)
+    || (contractClient && sameName(contractClient.name, priced.client_name) && clientCodeFor(client_id))
+    || priced.client_name;
   const invoiceNo = genSjvnInvoiceNo(spec.series, billingName, invoiceDate);
   const id = newId('VBI');
 

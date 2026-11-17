@@ -816,6 +816,69 @@ function storeCercReport(period, logId = openFetchLog(period)) {
   }
 }
 
+/** The month a report says it is for, from the title of its Table-1 ("…, NOVEMBER 2025"). */
+export function reportMonthOf(workbook) {
+  for (const name of workbook.SheetNames || []) {
+    const grid = XLSX.utils.sheet_to_json(workbook.Sheets[name], { header: 1, defval: null }).slice(0, 4);
+    const title = grid.flat().find((c) => /table\s*-?\s*1\b/i.test(String(c || '')));
+    const m = String(title || '').match(new RegExp(`(${monthNames.join('|')})[\\s,-]*(\\d{4})`, 'i'));
+    if (m) {
+      const mi = monthNames.findIndex((x) => x.toLowerCase() === m[1].toLowerCase());
+      return `${m[2]}-${String(mi + 1).padStart(2, '0')}`;
+    }
+  }
+  return null;
+}
+
+/**
+ * A month's report the desk uploads (MMR Excel File Uploader): for a month the
+ * fetch could not find, or a revision CERC published in place. The workbook is
+ * read inside a transaction first; one that is for another month, or yields no
+ * market data, is refused and the month's figures already loaded stay as they
+ * were. Only then does it take the place of the copy on disk, which is kept
+ * beside it as MMC_Report_<period>.previous.xlsx.
+ */
+function storeUploadedReport(period, buffer) {
+  let workbook;
+  try {
+    workbook = XLSX.read(buffer, { type: 'buffer' });
+  } catch (err) {
+    throw new Error(`That file could not be read as an Excel workbook (${err.message}).`);
+  }
+  const says = reportMonthOf(workbook);
+  if (says && says !== period) {
+    const label = (p) => `${monthNames[Number(p.slice(5)) - 1]} ${p.slice(0, 4)}`;
+    throw new Error(`This workbook is CERC's report for ${label(says)}, not ${label(period)}. Choose ${label(says)}, or upload ${label(period)}'s report.`);
+  }
+
+  const { excelPath } = reportPaths(period);
+  const folderWasThere = fs.existsSync(path.dirname(excelPath));
+  fs.mkdirSync(path.dirname(excelPath), { recursive: true });
+  const tmp = path.join(path.dirname(excelPath), `.upload-${Date.now()}.xlsx`);
+  fs.writeFileSync(tmp, buffer);
+  const logId = openFetchLog(period);
+  let recordsCreated;
+  try {
+    recordsCreated = db.transaction(() => {
+      const n = parseAndSaveExcel(tmp, period, logId);
+      if (!n) throw new Error("No market data was found in that workbook. It should be CERC's monthly Market Monitoring (MMC) report.");
+      return n;
+    })();
+  } catch (err) {
+    fs.rmSync(tmp, { force: true });
+    // A refused upload leaves no empty month folder for the fetch to mistake for one.
+    if (!folderWasThere) fs.rmSync(path.dirname(excelPath), { recursive: true, force: true });
+    db.prepare(`UPDATE cerc_fetch_log SET status = 'FAILED', error_message = ? WHERE id = ?`).run(err.message, logId);
+    throw err;
+  }
+  if (fs.existsSync(excelPath)) fs.renameSync(excelPath, excelPath.replace(/\.xlsx$/, '.previous.xlsx'));
+  fs.renameSync(tmp, excelPath);
+  db.prepare(`
+    UPDATE cerc_fetch_log SET status = 'PROCESSED', local_excel_path = ?, records_created = ?, processed_at = datetime('now') WHERE id = ?
+  `).run(excelPath, recordsCreated, logId);
+  return { logId, status: 'PROCESSED', recordsCreated };
+}
+
 // Reads a month into the market tables, first downloading it from CERC only when
 // there is no report for it on disk. To take up a revised report, replace the
 // file on disk and fetch the month again.
@@ -971,6 +1034,7 @@ export const cercScraper = {
   fetchCercReport,
   downloadCercReport,
   storeCercReport,
+  storeUploadedReport,
   parseAndSaveExcel,
   scanForNewReports,
   getCercFetchLog,

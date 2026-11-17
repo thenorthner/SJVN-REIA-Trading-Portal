@@ -112,7 +112,7 @@ describe('view bills ledger', () => {
     await act(() => root.unmount());
     root = createRoot(host);
     await render({ showPaymentColumns: true });
-    expect(host.querySelector('.empty-cell').getAttribute('colspan')).toBe('21');
-    expect(host.querySelectorAll('thead th')).toHaveLength(21);
+    expect(host.querySelector('.empty-cell').getAttribute('colspan')).toBe('22');
+    expect(host.querySelectorAll('thead th')).toHaveLength(22);
   });
 });

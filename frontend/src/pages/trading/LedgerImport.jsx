@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
-import WriteOnly from '../../components/WriteOnly.jsx';
 import { api } from '../../api/client.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Badge, StatCard } from '../../components/ui.jsx';
 
 // What each counter in the import report means, in the order the import runs.
@@ -20,6 +21,10 @@ const REPORT_ROWS = [
 ];
 
 export default function LedgerImport() {
+  // The import is the desk's (TRADING_WRITE); Finance and Management, who may
+  // write elsewhere on this desk, are refused it by the server.
+  const { user } = useAuth() || {};
+  const canImport = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
@@ -60,9 +65,11 @@ export default function LedgerImport() {
             <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 12 }}>
               Reads the ledger shipped with the deployment. This is the usual path on a fresh server.
             </p>
-            <WriteOnly><button className="btn btn-primary" disabled={busy} onClick={() => run(false)}>
-              {busy ? 'Importing…' : 'Import bundled ledger'}
-            </button></WriteOnly>
+            {canImport && (
+              <button className="btn btn-primary" disabled={busy} onClick={() => run(false)}>
+                {busy ? 'Importing…' : 'Import bundled ledger'}
+              </button>
+            )}
           </div>
 
           <div style={{ flex: '1 1 300px' }}>
@@ -70,18 +77,27 @@ export default function LedgerImport() {
             <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 12 }}>
               Point at an updated .xlsx to bring in later months.
             </p>
-            <input
-              ref={fileRef}
-              type="file"
-              accept=".xlsx"
-              onChange={e => setFile(e.target.files?.[0] || null)}
-              style={{ display: 'block', marginBottom: 10, fontSize: 14.5 }}
-            />
-            <button className="btn btn-secondary" disabled={busy || !file} onClick={() => run(true)}>
-              {busy ? 'Importing…' : 'Import uploaded file'}
-            </button>
+            {canImport && (<>
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".xlsx"
+                aria-label="Ledger workbook (.xlsx)"
+                onChange={e => setFile(e.target.files?.[0] || null)}
+                style={{ display: 'block', marginBottom: 10, fontSize: 14.5 }}
+              />
+              <button className="btn btn-secondary" disabled={busy || !file} onClick={() => run(true)}>
+                {busy ? 'Importing…' : 'Import uploaded file'}
+              </button>
+            </>)}
           </div>
         </div>
+
+        {!canImport && (
+          <div className="alert alert-info" role="status" style={{ marginTop: 16 }}>
+            The ledger is imported by the trading desk.
+          </div>
+        )}
 
         {error && (
           <div style={{ marginTop: 16, padding: 12, background: 'var(--t-red-50)', color: 'var(--red-deep)', borderRadius: 6, fontSize: 15.5 }}>

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, beforeAll, afterAll } from 'vitest';
+import zlib from 'zlib';
 import request from 'supertest';
 import { app } from '../src/server.js';
 import db from '../src/db/index.js';
@@ -68,10 +69,14 @@ beforeEach(() => {
   // capacity_charges_total is restored along with the rest because one test
   // below nulls it to check the readiness message; NJHPS is a seeded contract
   // other suites read, so leaving it nulled would follow them out of this file.
+  // 1546.9579 crore is what the station billed April to August 2026 on. The
+  // CERC order of 25.08.2026 revised the year to 1700.8363 crore, which lives
+  // on hydro_station_tariffs and is what the 2026-27 months below actually
+  // bill on; the contract keeps the earlier basis, as production does.
   db.prepare(`
-    UPDATE contracts SET annual_afc = 14615741000, annual_design_energy_mwh = 6612000,
+    UPDATE contracts SET annual_afc = 15469579000, annual_design_energy_mwh = 6612000,
       normative_aux = 1.2, free_energy_home_state = 12, napaf_percent = 87, capacity_mw = 1500,
-      capacity_charges_total = 85000000
+      capacity_charges_total = 1289131583
     WHERE id = ?
   `).run(contract.id);
   contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contract.id);
@@ -82,6 +87,41 @@ beforeEach(() => {
 
 const post = (url, token, body) => request(app).post(url).set(auth(token)).send(body);
 const get = (url, token) => request(app).get(url).set(auth(token));
+
+/**
+ * The text a printed sheet carries, so a test can name the sheets rather than
+ * only count the pages. pdfkit deflates each page's content stream and draws
+ * the headings in Helvetica, which is a standard font and so is written in
+ * readable WinAnsi rather than subset glyph codes.
+ */
+function pdfText(buf) {
+  const raw = buf.toString('latin1');
+  const lines = [];
+  const re = /stream\r?\n/g;
+  let m = re.exec(raw);
+  while (m) {
+    const start = m.index + m[0].length;
+    const end = raw.indexOf('endstream', start);
+    if (end < 0) break;
+    try {
+      const page = zlib.inflateSync(Buffer.from(raw.slice(start, end), 'latin1')).toString('latin1');
+      // Each run is `[<hex> kern <hex> …] TJ`; kerning splits one heading into
+      // several hex parts, so the parts of a run are joined back together.
+      for (const run of page.matchAll(/\[([^\]]*)\]\s*TJ/g)) {
+        let text = '';
+        for (const part of run[1].matchAll(/<([0-9a-fA-F]*)>/g)) {
+          text += Buffer.from(part[1], 'hex').toString('latin1');
+        }
+        if (text.trim()) lines.push(text);
+      }
+    } catch { /* not a deflated content stream (an embedded font, say) */ }
+    // Past the whole keyword: "endstream" ends in "stream" and would otherwise
+    // match as the start of the next one.
+    re.lastIndex = end + 'endstream'.length;
+    m = re.exec(raw);
+  }
+  return lines;
+}
 
 describe('stations', () => {
   it('rejects REIA users from hydro billing endpoints', async () => {
@@ -95,7 +135,10 @@ describe('stations', () => {
     expect(r.status).toBe(200);
     const njhps = r.body.find((s) => s.contract_no === 'PPA/SJVN/NJHPS/001');
     expect(njhps.ready).toBe(true);
-    expect(njhps.allocation_rows).toBe(15);
+    // The master is the run of monthly sheets the station's own bills were
+    // raised on, not one sheet standing for the year: fifteen parties April to
+    // June, fourteen from July once Uttarakhand's share went to nil.
+    expect(njhps.allocation_rows).toBe(15 * 3 + 14 * 3);
   });
 
   it('names the constants a station is missing rather than billing it anyway', async () => {
@@ -276,11 +319,16 @@ describe('preview', () => {
   it('reproduces the June 2026 bill and its beneficiary breakup', async () => {
     const r = await post('/api/hydro-billing/preview', viewer, { contract_id: contract.id, ...JUNE });
     expect(r.status).toBe(200);
-    expect(r.body.bill.a12_ecr).toBe(1.271);
-    expect(r.body.bill.total_charges).toBeCloseTo(1574926027, -3);
+    // June 2026 on the revised AFC of 17,008,363,000: ECR 1.479, capacity
+    // 881,084,622, energy 951,617,758 — Rs 1,832,702,380 before the β
+    // incentive, which JUNE deliberately passes as nil. Whole rupees, so the
+    // fifteen beneficiary lines add back to the station figure exactly.
+    expect(r.body.bill.a1_afc).toBe(17008363000);
+    expect(r.body.bill.a12_ecr).toBe(1.479);
+    expect(r.body.bill.total_charges).toBe(1832702380);
     expect(r.body.lines).toHaveLength(15);
     const sum = r.body.lines.reduce((a, l) => a + l.total_charges, 0);
-    expect(sum).toBeCloseTo(r.body.bill.total_charges, 2);
+    expect(sum).toBe(r.body.bill.total_charges);
   });
 
   it('says where each input came from', async () => {
@@ -402,8 +450,10 @@ describe('revision when beta arrives late', () => {
   }
 
   it('bills only the difference the certified beta makes', async () => {
+    // May 2026 on the revised AFC: capacity 830,198,792 and energy 597,864,275,
+    // Rs 1,428,063,067 with no β certified.
     const first = await provisional();
-    expect(first.body.total_charges).toBeCloseTo(1227195310, -3);
+    expect(first.body.total_charges).toBe(1428063067);
 
     const rev = await post('/api/hydro-billing', reia, {
       contract_id: contract.id,
@@ -419,11 +469,15 @@ describe('revision when beta arrives late', () => {
       prior_free_kwh: 30613230,
     });
     expect(rev.status).toBe(200);
-    expect(rev.body.total_charges).toBeCloseTo(1245464986, -3);
+    // β 1.00 earns (3% × 1.00 × 0.5 × 17,008,363,000)/12 = 21,260,454, which is
+    // what the May column of the printed arrear pack carries as C4 and takes
+    // the month to Rs 1,449,323,521. The revision bills that and nothing else.
+    expect(rev.body.c4_beta_incentive).toBe(21260454);
+    expect(rev.body.total_charges).toBe(1449323521);
 
     const stored = await get(`/api/hydro-billing/${rev.body.id}`, viewer);
-    expect(stored.body.prev_total_charges).toBeCloseTo(1227195310, -3);
-    expect(stored.body.differential_amount).toBeCloseTo(18269676, -2);
+    expect(stored.body.prev_total_charges).toBe(1428063067);
+    expect(stored.body.differential_amount).toBe(21260454);
     expect(stored.body.revises_bill_no).toBe(first.body.bill_no);
   });
 
@@ -845,7 +899,7 @@ describe('release, print and despatch', () => {
     expect(r.body.error).toMatch(/only an issued bill/);
   });
 
-  it('renders the four sheets as a PDF', async () => {
+  it('renders the six sheets as a PDF', async () => {
     await post(`/api/hydro-billing/${billId}/release`, reia, {});
     const r = await request(app).get(`/api/hydro-billing/${billId}/pdf`).set(auth(viewer))
       .buffer(true).parse((res, cb) => {
@@ -856,9 +910,27 @@ describe('release, print and despatch', () => {
     expect(r.status).toBe(200);
     expect(r.headers['content-type']).toMatch(/application\/pdf/);
     expect(r.body.slice(0, 5).toString()).toBe('%PDF-');
-    // Four sheets: the station bill, the allocation, the NRLDC breakup and the
-    // beneficiary charges — the NRLDC sheet appears because JUNE carries a fee.
-    expect(r.body.toString('latin1').match(/\/Type\s*\/Page[^s]/g).length).toBe(4);
+    // Six sheets, in the order the despatched bill carries them: the station's
+    // own charges, the weighted average capacity allocation, a sheet for each
+    // state the REA splits between discoms — Delhi and Rajasthan — then the
+    // NRLDC fees passed through (JUNE carries a fee) and the beneficiary-wise
+    // breakup of capacity and energy charges.
+    expect(r.body.toString('latin1').match(/\/Type\s*\/Page[^s]/g).length).toBe(6);
+    const headings = pdfText(r.body).map((l) => l.trim());
+    const sheets = [
+      'Provisional bill for Energy supply from NATHPA JHAKRI HPS',
+      'Weighted Avg. %age Capacity Allocations to Beneficiaries of NATHPA JHAKRI HPS',
+      'Weighted Avg. %age Capacity Allocations to Discoms of DELHI for FY: 2026-2027,',
+      'Weighted Avg. %age Capacity Allocations to Discoms of RAJASTHAN for FY: 2026-2027,',
+      'Beneficiary wise Breakup of NRLDC Fees & Charges of NATHPA JHAKRI HPS',
+      'Beneficiary-wise breakup of Capacity & Energy Charges of NATHPA JHAKRI HPS'
+        + ' for the month of June-2026',
+    ];
+    const found = sheets.map((t) => headings.indexOf(t));
+    expect(found, `sheet headings in the PDF: ${JSON.stringify(headings.slice(0, 6))}`)
+      .not.toContain(-1);
+    // And in that order.
+    expect(found).toEqual([...found].sort((a, b) => a - b));
   });
 
   it('counts a print only once the bill has been released', async () => {

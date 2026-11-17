@@ -521,8 +521,15 @@ function importTds(workbook, report) {
 
 // --- entry point ----------------------------------------------------------
 
+// The sheets the ledger is read from. A workbook with none of them is not the
+// ledger: read anyway, it "imported" nothing and said so as a success.
+const LEDGER_SHEETS = ['Application_Ledger', 'Daily Schedule', 'ENERGY PAYMENT ', 'Bills issued by SJVN', 'Bills received', 'TDS to be paid'];
+
 export function importTradingLedger(filePath) {
   const workbook = XLSX.readFile(filePath);
+  if (!LEDGER_SHEETS.some((n) => workbook.Sheets[n])) {
+    throw new Error(`This is not the Power Trading Ledger workbook: it has none of the sheets ${LEDGER_SHEETS.map((n) => `"${n.trim()}"`).join(', ')}. It has ${workbook.SheetNames.slice(0, 5).map((n) => `"${n}"`).join(', ') || 'no sheets'}.`);
+  }
   const report = {
     entities_created: 0, clients_created: 0,
     bilaterals_created: 0, bilaterals_skipped: 0, applications_covered: 0,

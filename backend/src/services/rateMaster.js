@@ -1,6 +1,13 @@
 import db from '../db/index.js';
 import { newId } from '../util.js';
 
+/** What a rate can be, and how it is charged. The form offers exactly these. */
+export const RATE_CATEGORIES = ['ISTS', 'STU', 'RLDC', 'SLDC', 'NOAR_FEE', 'OPERATING', 'EXCHANGE_FEE'];
+export const RATE_UNITS = ['Rs/MWh', 'Rs/day', 'Rs/application', 'Rs/REC'];
+
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const dayBefore = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
+
 // Baseline open-access charges taken from the ISET Power Trading Ledger. ISTS is
 // the CTUIL inter-state tariff (revised periodically — the ledger shows values
 // from ₹359 to ₹509/MWh over the year, so the seed is a representative baseline
@@ -69,7 +76,7 @@ export function seedRateMaster() {
 // Eastern — so a region may be given. A rate held for that region wins; otherwise
 // the lookup falls back to a region-agnostic ('ALL') row.
 export function getEffectiveRate(chargeName, onDate, region) {
-  const d = onDate || new Date().toISOString().slice(0, 10);
+  const d = onDate || istToday();
   const rows = db.prepare(`
     SELECT * FROM rate_master
     WHERE charge_name = ? AND is_active = 1
@@ -85,21 +92,63 @@ export function getEffectiveRate(chargeName, onDate, region) {
   return rows.find((r) => r.region === 'ALL' || r.region == null) || rows[0];
 }
 
-// Insert a revision: closes the current open row's window the day before the new
-// one starts, then inserts the new rate. Keeps history intact and non-overlapping.
-export function reviseRate({ chargeName, newValue, effectiveFrom, createdBy, note }) {
-  const current = getEffectiveRate(chargeName, effectiveFrom);
+/** The regions a charge is held for — ISTS is one series per corridor. */
+export function seriesRegions(chargeName) {
+  return db.prepare(`
+    SELECT DISTINCT COALESCE(region, '') AS region FROM rate_master
+    WHERE charge_name = ? AND is_active = 1 ORDER BY region
+  `).all(chargeName).map((r) => r.region);
+}
+
+/**
+ * Insert a revision into one series — a charge, and for a charge held per
+ * corridor, one region of it. The history stays one unbroken line of windows:
+ *
+ *   - dated inside a window, it closes that window the day before and runs to
+ *     the day before the next window (or open-ended if there is none), so a
+ *     back-dated CERC order slots in without overlapping a later revision;
+ *   - dated the same day an existing window starts, it replaces that window's
+ *     rate: the old row is kept but made inactive, so the audit trail shows both;
+ *   - dated before the series began, it runs up to the first window.
+ *
+ * It used to close whatever row was in force and open a new one to infinity —
+ * which inverted a window on a same-day revision (to before from) and left two
+ * rates in force after a back-dated one.
+ */
+export function reviseRate({ chargeName, region, newValue, effectiveFrom, createdBy, note }) {
+  if (region === undefined) {
+    // Not said: the charge's only series, or its all-region one.
+    const regions = seriesRegions(chargeName);
+    region = regions.length === 1 ? regions[0] : (regions.includes('ALL') ? 'ALL' : null);
+    if (region === null) return null;
+  }
   const tx = db.transaction(() => {
-    if (current && (current.effective_to == null || current.effective_to >= effectiveFrom)) {
-      const prevDay = new Date(new Date(effectiveFrom).getTime() - 86400000).toISOString().slice(0, 10);
-      db.prepare('UPDATE rate_master SET effective_to = ? WHERE id = ?').run(prevDay, current.id);
+    const series = db.prepare(`
+      SELECT * FROM rate_master
+      WHERE charge_name = ? AND COALESCE(region, '') = ? AND is_active = 1
+      ORDER BY effective_from
+    `).all(chargeName, region || '');
+    if (!series.length) return null;
+    const base = series[series.length - 1];
+
+    let effectiveTo = null;
+    const sameDay = series.find((r) => r.effective_from === effectiveFrom);
+    if (sameDay) {
+      db.prepare('UPDATE rate_master SET is_active = 0 WHERE id = ?').run(sameDay.id);
+      effectiveTo = sameDay.effective_to;
+    } else {
+      const containing = series.find((r) => r.effective_from < effectiveFrom && (r.effective_to == null || r.effective_to >= effectiveFrom));
+      const next = series.find((r) => r.effective_from > effectiveFrom);
+      if (containing) db.prepare('UPDATE rate_master SET effective_to = ? WHERE id = ?').run(dayBefore(effectiveFrom), containing.id);
+      if (next) effectiveTo = dayBefore(next.effective_from);
+      else if (containing && containing.effective_to != null) effectiveTo = containing.effective_to;
     }
-    const base = current || {};
+
     const id = newId('RATE');
     db.prepare(`
       INSERT INTO rate_master (id, rate_category, charge_name, region, rate_value, unit, effective_from, effective_to, note, is_active, created_by)
-      VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, 1, ?)
-    `).run(id, base.rate_category || 'OTHER', chargeName, base.region || null, newValue, base.unit || 'Rs/MWh', effectiveFrom, note || null, createdBy || null);
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+    `).run(id, base.rate_category, chargeName, base.region, newValue, base.unit, effectiveFrom, effectiveTo, note || null, createdBy || null);
     return id;
   });
   return tx();

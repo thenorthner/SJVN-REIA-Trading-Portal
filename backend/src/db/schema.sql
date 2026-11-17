@@ -2125,8 +2125,10 @@ CREATE INDEX IF NOT EXISTS idx_hydro_auto_draft_runs_started ON hydro_auto_draft
 -- A hydro station's tariff constants for one financial year.
 --
 -- CERC approves the Annual Fixed Charges year by year, and revises them: NJHPS
--- was billed on 1461.5741 crore for 2026-27 until the figure became 1700.8363
--- crore. The contract carries one figure and can only change by amendment,
+-- was billed on 1546.9579 crore for 2026-27 until the order of 25.08.2026 in
+-- Petition 699/GT/2025 made the figure 1700.8363 crore, with effect from the
+-- start of the year — which is what the Apr–Aug arrear pack claims.
+-- The contract carries one figure and can only change by amendment,
 -- which makes a new contract version — and the station's bills, allocation
 -- sheets and cumulative energy all hang off the version they were raised on.
 -- So the year's figures live here, against the same contract, and a bill takes
@@ -3402,6 +3404,20 @@ CREATE TABLE IF NOT EXISTS hydro_beneficiary_allocations (
   -- carve-out when the charging percentages are derived. Exactly one row per
   -- station should carry this.
   is_home_state INTEGER NOT NULL DEFAULT 0,
+  -- The beneficiary that carries the rounding residue. A station's charge is a
+  -- whole rupee and so is every beneficiary's share of it, so the shares rarely
+  -- add back to the station total — the difference is a rupee or two. SJVN puts
+  -- it on J & K in every table of every month seen, and the proportionate
+  -- column (D) balances on the same row, so it is held as data rather than
+  -- guessed at from the largest share. Exactly one row per sheet carries this.
+  is_rounding_balance INTEGER NOT NULL DEFAULT 0,
+  -- Column D as the sheet itself prints it, where the sheet gives it. Charges
+  -- are billed on the printed six decimals, and dividing column C by the
+  -- retained share does not always land on them: a discom's share worked out
+  -- that way can differ in the sixth decimal, which on Nathpa Jhakri is nine
+  -- rupees of capacity charge on that beneficiary. So where the sheet states
+  -- the column it is held, and it is derived only where the sheet does not.
+  pct_proportionate REAL,
   effective_from TEXT NOT NULL,
   effective_to TEXT,
   source_note TEXT,
@@ -3410,6 +3426,31 @@ CREATE TABLE IF NOT EXISTS hydro_beneficiary_allocations (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+-- Table D2 of the Regional Energy Account: what each beneficiary was actually
+-- scheduled for the month, in kWh.
+--
+-- The energy charge is each beneficiary's OWN scheduled energy at the station's
+-- ECR, and that is not the same as the station's energy split on the allocation
+-- percentages: Chandigarh's June 2026 schedule is 12,539,615 kWh where its share
+-- of the station works out at 12,536,087 kWh, and on Rajasthan's discoms the gap
+-- runs to tens of thousands of rupees. So the account's own column is held per
+-- month and billed from, and the percentage split is only the fallback for a
+-- month whose account has not been entered.
+CREATE TABLE IF NOT EXISTS hydro_rea_beneficiary_energy (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL REFERENCES contracts(id),
+  period_month TEXT NOT NULL,           -- YYYY-MM
+  beneficiary_name TEXT NOT NULL,
+  scheduled_kwh REAL NOT NULL,
+  source_note TEXT,                     -- e.g. "REA dated 01.07.2026, Table D2"
+  created_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (contract_id, period_month, beneficiary_name)
+);
+CREATE INDEX IF NOT EXISTS idx_hydro_rea_energy_month
+  ON hydro_rea_beneficiary_energy(contract_id, period_month);
+
 CREATE INDEX IF NOT EXISTS idx_hydro_alloc_contract
   ON hydro_beneficiary_allocations (contract_id, effective_from);
 
@@ -3425,6 +3466,9 @@ CREATE INDEX IF NOT EXISTS idx_hydro_alloc_contract
 CREATE TABLE IF NOT EXISTS hydro_station_bills (
   id TEXT PRIMARY KEY,
   bill_no TEXT UNIQUE NOT NULL,
+  -- The date printed on the document, which is the day the desk raises it with
+  -- the beneficiary rather than the day this row was written.
+  bill_date TEXT,
   contract_id TEXT NOT NULL REFERENCES contracts(id),
   station_name TEXT NOT NULL,
   billing_month TEXT NOT NULL,          -- YYYY-MM
@@ -3574,6 +3618,12 @@ CREATE TABLE IF NOT EXISTS hydro_bill_lines (
   energy_charge_excess REAL NOT NULL,
   energy_charge_total REAL NOT NULL,
   nrldc_fee REAL NOT NULL DEFAULT 0,
+  -- AE1 and IN1 on the individual claim invoice: the arrear argued in against
+  -- this beneficiary and the interest carried on it. The interest reaches back
+  -- over earlier financial years, so it is captured on the claim rather than
+  -- worked out from this month.
+  adjustment_amount REAL NOT NULL DEFAULT 0,
+  interest_amount REAL NOT NULL DEFAULT 0,
   total_charges REAL NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -4174,6 +4224,10 @@ CREATE TABLE IF NOT EXISTS hydro_arrear_months (
   differential REAL NOT NULL,
   capacity_differential REAL NOT NULL DEFAULT 0,
   energy_differential REAL NOT NULL DEFAULT 0,
+  -- The month's NRLDC fee differential. The arrear pack prints a fee summary
+  -- beside the capacity and energy ones, so the month has to carry its own
+  -- figure rather than have it inferred from the two others.
+  nrldc_differential REAL NOT NULL DEFAULT 0,
   lines_json TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

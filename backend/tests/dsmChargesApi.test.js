@@ -37,7 +37,7 @@ function addBlock(approved = 100) {
 async function verifyBand(slabName, chargeValue) {
   const slab = db.prepare('SELECT id FROM dsm_charge_slabs WHERE slab_name = ?').get(slabName);
   return request(app).patch(`/api/masters/dsm/slabs/${slab.id}`).set(auth(trader))
-    .send({ charge_value: chargeValue, is_verified: 1 });
+    .send({ charge_value: chargeValue, is_verified: 1, source_note: 'CERC DSM Regulations 2024, notification' });
 }
 
 describe('slab register', () => {
@@ -61,7 +61,7 @@ describe('slab register', () => {
     const slab = db.prepare(`SELECT id FROM dsm_charge_slabs WHERE deviation_side = 'UNDER' LIMIT 1`).get();
     const r = await request(app).patch(`/api/masters/dsm/slabs/${slab.id}`).set(auth(trader)).send({ is_verified: 1 });
     expect(r.status).toBe(400);
-    expect(r.body.error).toMatch(/without a charge_value/);
+    expect(r.body.error).toMatch(/verified without its rate/);
   });
 
   it('rejects an inverted or incomplete band on create', async () => {
@@ -73,7 +73,7 @@ describe('slab register', () => {
     const noReference = await request(app).post('/api/masters/dsm/slabs').set(auth(trader))
       .send({ ...base, charge_basis: 'PCT_OF_REFERENCE', charge_value: 120 });
     expect(noReference.status).toBe(400);
-    expect(noReference.body.error).toMatch(/reference_price_key/);
+    expect(noReference.body.error).toMatch(/reference price/);
   });
 
   it('keeps the register read-only for a non-trading role', async () => {

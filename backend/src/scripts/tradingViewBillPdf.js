@@ -12,7 +12,9 @@ function dateText(v) {
   return d.toLocaleDateString('en-GB');
 }
 
-export function generateTradingViewBillPdf(invoice, notes, res) {
+const isGeneratedBill = (inv) => inv.generated_from === 'SETTLEMENT' || !!inv.breakup_json;
+
+export function generateTradingViewBillPdf(invoice, notes, res, { payments = [], standing = null } = {}) {
   const doc = new PDFDocument({ size: 'A4', margin: 42, font: 'Helvetica' });
   doc.font('Helvetica');
   res.setHeader('Content-Type', 'application/pdf');
@@ -25,6 +27,12 @@ export function generateTradingViewBillPdf(invoice, notes, res) {
   const lineItems = Array.isArray(breakup.line_items) ? breakup.line_items : [];
 
   doc.font('Helvetica-Bold').fontSize(18).text('SJVN Trading Invoice', { align: 'center' });
+  // A cancelled bill can still be downloaded, so it has to say so on its face.
+  if (invoice.status === 'CANCELLED') {
+    doc.moveDown(0.3);
+    doc.fillColor('#b00020').fontSize(13).text(`CANCELLED${invoice.cancel_reason ? ` — ${invoice.cancel_reason}` : ''}`, { align: 'center' });
+    doc.fillColor('black');
+  }
   doc.moveDown(0.5);
   doc.font('Helvetica-Bold').fontSize(10).text(`Invoice No: ${invoice.invoice_no || invoice.id}`);
   doc.font('Helvetica').fontSize(10);
@@ -44,13 +52,30 @@ export function generateTradingViewBillPdf(invoice, notes, res) {
   doc.font('Helvetica').fontSize(10);
   doc.text(`Quantum: ${invoice.quantum_mwh != null ? Number(invoice.quantum_mwh).toFixed(3) : '—'} MWh`);
   doc.text(`Rate: ${invoice.rate_per_unit != null ? `Rs. ${Number(invoice.rate_per_unit).toFixed(4)}/kWh` : '—'}`);
+  // The lines, the GST on them and the invoice value, so the figures add up on
+  // the page; then the TDS the client is to deduct and what it is to remit.
+  const subtotal = lineItems.reduce((t, l) => t + Number(l.amount || 0), 0);
+  if (lineItems.length) doc.text(`Value of supply: Rs. ${money(subtotal)}`);
   doc.text(`GST: Rs. ${money(invoice.gst_amount)}`);
-  doc.text(`Invoice Amount: Rs. ${money(invoice.invoice_amount)}`);
-  if (invoice.received_amount != null) {
-    doc.text(`Received Amount: Rs. ${money(invoice.received_amount)}`);
-    doc.text(`Payment Date: ${dateText(invoice.payment_date)}`);
+  doc.font('Helvetica-Bold').text(`Invoice Amount: Rs. ${money(invoice.invoice_amount)}`).font('Helvetica');
+  if (isGeneratedBill(invoice) && Number(invoice.tds_deducted) > 0 && !payments.length) {
+    doc.text(`TDS to be deducted${invoice.tds_rate != null ? ` @ ${invoice.tds_rate}%` : ''}: Rs. ${money(invoice.tds_deducted)}`);
+    doc.text(`Net receivable: Rs. ${money(Number(invoice.invoice_amount) - Number(invoice.tds_deducted))}`);
   }
   doc.moveDown();
+
+  if (payments.length) {
+    doc.font('Helvetica-Bold').fontSize(12).text('Payments Received');
+    doc.font('Helvetica').fontSize(10);
+    for (const p of payments) {
+      doc.text(`${dateText(p.payment_date)}  Rs. ${money(p.amount)}${Number(p.tds_deducted) ? `  + TDS Rs. ${money(p.tds_deducted)}` : ''}${p.bank_name ? `  (${p.bank_name})` : ''}`);
+    }
+    doc.moveDown();
+  }
+  if (standing && invoice.status !== 'CANCELLED') {
+    doc.font('Helvetica-Bold').text(`Outstanding: Rs. ${money(standing.outstanding)}`).font('Helvetica');
+    doc.moveDown();
+  }
 
   doc.font('Helvetica-Bold').fontSize(12).text('Line Items');
   doc.font('Helvetica').fontSize(10);

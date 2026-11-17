@@ -5,13 +5,21 @@ import {
   financialYearOf, monthsOfFinancialYear, computeEcr3, apportion,
   deriveAllocationColumns, getAllocations, priorCumulative,
   computeStationBill, allocateBeneficiaries, seedNjhpsAllocations,
+  DEFAULT_ECR_EXCESS_RATE,
 } from '../src/services/hydroStationBill.js';
 
-// The station as the NJHPS bill states it (block A1-A11).
+// The station as its own bills state it (block A1-A11).
+//
+// The AFC here is the 15,469,579,000 that April-August 2026 was first billed on.
+// It is not what those months are billed at now: the CERC order of 25.08.2026 in
+// Petition 699/GT/2025 revised FY 2026-27 to 17,008,363,000, that figure is on
+// file in hydro_station_tariffs, and the engine takes the financial year's tariff
+// over the contract — so every bill below for a month of FY 2026-2027 comes out
+// at an AFC of 17,008,363,000 and an ECR of 1.479, as the arrear pack prints it.
 const NJHPS = {
   id: null,                       // filled in by the fixture
   project_type: 'Hydro',
-  annual_afc: 14615741000,
+  annual_afc: 15469579000,
   annual_design_energy_mwh: 6612000,
   normative_aux: 1.2,
   free_energy_home_state: 12,
@@ -19,13 +27,14 @@ const NJHPS = {
   capacity_mw: 1500,
 };
 
-// June-2026 provisional bill, as printed.
+// June-2026, as the Apr-Aug 2026 arrear pack restates it at the revised AFC
+// (column B of every sheet in that pack): PAFM 109.667 and β certified at 0.60.
 const JUNE = {
   periodMonth: '2026-06',
   exBusScheduledKwh: 731158750.0,
   freePowerKwh: 87739035.0,
   pafmPercent: 109.667,
-  betaValue: 0,
+  betaValue: 0.6,
   priorScheduledKwh: 714468750.0,   // = May's E4
   priorFreeKwh: 85736250.0,         // = May's E5
   nrldcTotalFee: 646884.0,
@@ -61,13 +70,20 @@ describe('financial year', () => {
 
 describe('energy charge rate', () => {
   // A12 = AFC x 0.5 x 10 / { DE x (100-AUX) x (100-FEHS) }
-  it('derives the NJHPS rate of 1.271 Rs/kWh from AFC', () => {
-    expect(computeEcr3(14615741000, 6612000, 1.2, 12)).toBe(1.271);
+  it('derives the NJHPS rate of 1.345 Rs/kWh, and 1.479 once the AFC is revised', () => {
+    // The two bases the station's own 2026-27 bills print: 15,469,579,000 as
+    // first billed, and 17,008,363,000 after the order of 25.08.2026.
+    expect(computeEcr3(15469579000, 6612000, 1.2, 12)).toBe(1.345);
+    expect(computeEcr3(17008363000, 6612000, 1.2, 12)).toBe(1.479);
+  });
+
+  it("derives Rampur's rate of 2.425 Rs/kWh from its own constants", () => {
+    expect(computeEcr3(7846038000, 1878080, 1.0, 13)).toBe(2.425);
   });
 
   it('refuses to invent a rate without AFC or design energy', () => {
     expect(computeEcr3(0, 6612000, 1.2, 12)).toBeNull();
-    expect(computeEcr3(14615741000, 0, 1.2, 12)).toBeNull();
+    expect(computeEcr3(17008363000, 0, 1.2, 12)).toBeNull();
   });
 });
 
@@ -123,22 +139,27 @@ describe('station bill — NJHPS June 2026', () => {
 
   it('reproduces the A block', () => {
     const b = bill();
+    // A1 is the financial year's revised AFC, not the contract's own figure.
+    expect(b.a1_afc).toBe(17008363000);
     expect(b.a5_ex_bus_design_energy_mwh).toBeCloseTo(6532656.0, 3);
     expect(b.a6_ex_bus_saleable_design_energy_mwh).toBeCloseTo(5748737.28, 2);
-    expect(b.a12_ecr).toBe(1.271);
-    expect(b.a13_ecr_excess).toBe(1.271);
+    expect(b.a12_ecr).toBe(1.479);
+    // A13 is the tariff order's own rate for energy beyond the design energy,
+    // and nothing to do with A12.
+    expect(b.a13_ecr_excess).toBe(1.3);
     expect(b.a8_days_in_month).toBe(30);
     expect(b.a9_days_in_year).toBe(365);
     expect(b.financial_year).toBe('2026-2027');
   });
 
-  it('reproduces the capacity charge of Rs 757,139,569', () => {
+  it('reproduces the capacity charge of Rs 881,084,622 and the β incentive on it', () => {
     const b = bill();
-    // The bill prints PAFM rounded to three decimals, so the charge derived
-    // from it lands within a few hundred rupees of the printed figure.
-    expect(b.c2_capacity_charge).toBeCloseTo(757139569, -3);
-    expect(b.c4_beta_incentive).toBe(0);
-    expect(b.c5_total_capacity_charge).toBe(b.c2_capacity_charge);
+    expect(b.c1_pafm_pct).toBe(109.667);
+    expect(b.c2_capacity_charge).toBe(881084622);
+    // C4 = 3% x β 0.60 x 0.5 x AFC / 12, as the June sheet prints it.
+    expect(b.c3_beta_factor).toBe(0.6);
+    expect(b.c4_beta_incentive).toBe(12756272);
+    expect(b.c5_total_capacity_charge).toBe(893840894);
   });
 
   it('pays no beta incentive when beta is not certified', () => {
@@ -159,11 +180,20 @@ describe('station bill — NJHPS June 2026', () => {
     expect(b.e8_upto_design_kwh).toBe(643419715.0);
   });
 
-  it('reproduces the energy charge and the bill total', () => {
+  it('reproduces the energy charge and the bill total of Rs 1,845,458,652', () => {
     const b = bill();
-    expect(b.ee1_energy_charge).toBeCloseTo(817786458, -1);
+    expect(b.ee1_energy_charge).toBe(951617758);
     expect(b.ee2_excess_energy_charge).toBe(0);
-    expect(b.total_charges).toBeCloseTo(1574926027, -3);
+    expect(b.total_charges).toBe(1845458652);
+  });
+
+  it('bills the month at Rs 1,832,702,380 while β is still uncertified', () => {
+    // The printed June total less the β incentive it carries — which is all a
+    // month is billed until NRPC certifies β.
+    const b = computeStationBill({ contract: NJHPS, ...JUNE, betaValue: 0 });
+    expect(b.c5_total_capacity_charge).toBe(881084622);
+    expect(b.total_charges).toBe(1832702380);
+    expect(bill().total_charges - b.total_charges).toBe(12756272);
   });
 
   it('falls back to the contracted free power share when the REA has none', () => {
@@ -179,14 +209,37 @@ describe('station bill — NJHPS June 2026', () => {
   it('bills at normative availability when PAFM has not been certified', () => {
     const b = computeStationBill({ contract: NJHPS, ...JUNE, pafmPercent: null });
     expect(b.c1_pafm_pct).toBe(87);
-    // AFC x 0.5 x 30/365, with PAFM/NAPAF = 1.
-    expect(b.c2_capacity_charge).toBeCloseTo(14615741000 * 0.5 * (30 / 365), 0);
+    // AFC x 0.5 x 30/365, with PAFM/NAPAF = 1, on the revised AFC.
+    expect(b.c2_capacity_charge).toBe(Math.round(17008363000 * 0.5 * (30 / 365)));
+    expect(b.c2_capacity_charge).toBe(698973822);
   });
 
-  it('refuses a station with no AFC', () => {
+  it('refuses a station with no AFC on any basis', () => {
+    // Nothing to bill on: no AFC on the contract, no legacy twelfth to fall back
+    // to, and no contract id, so no financial-year tariff row can supply one
+    // either. That is the only state in which the station has no AFC at all.
     expect(() => computeStationBill({
-      contract: { ...NJHPS, annual_afc: 0, capacity_charges_total: 0 }, ...JUNE,
+      contract: {
+        ...NJHPS, id: null, annual_afc: 0, capacity_charges_total: 0,
+      },
+      ...JUNE,
     })).toThrow(/Annual Fixed Charges/);
+  });
+
+  it("bills on the financial year's AFC even where the contract holds another", () => {
+    // The contract still carries the 15,469,579,000 the month was first billed
+    // on, and the year's tariff row the 17,008,363,000 the CERC order revised it
+    // to. The year wins, which is what makes the arrear pack's B column.
+    const b = computeStationBill({ contract: { ...NJHPS, annual_afc: 15469579000 }, ...JUNE });
+    expect(b.a1_afc).toBe(17008363000);
+    expect(b.a12_ecr).toBe(1.479);
+    expect(b.c2_capacity_charge).toBe(881084622);
+    // And a contract whose own AFC is missing altogether bills on the year's.
+    const noneOnContract = computeStationBill({
+      contract: { ...NJHPS, annual_afc: null, capacity_charges_total: 0 }, ...JUNE,
+    });
+    expect(noneOnContract.a1_afc).toBe(17008363000);
+    expect(noneOnContract.total_charges).toBe(1845458652);
   });
 });
 
@@ -200,29 +253,30 @@ describe('station bill — May 2026 and the beta revision', () => {
     priorFreeKwh: 30613230.0,
   };
 
-  it('reproduces the provisional bill of Rs 1,227,195,310', () => {
+  it('bills Rs 1,428,063,067 while beta is uncertified', () => {
+    // The printed May figures at the revised AFC, less the β incentive.
     const b = computeStationBill({ contract: NJHPS, ...MAY, betaValue: 0 });
-    expect(b.c2_capacity_charge).toBeCloseTo(713412015, -2);
+    expect(b.c2_capacity_charge).toBe(830198792);
     expect(b.c4_beta_incentive).toBe(0);
     expect(b.e3_saleable_scheduled_kwh).toBe(404235480.0);
     expect(b.e4_cum_scheduled_kwh).toBe(714468750.0);
     expect(b.e6_cum_saleable_kwh).toBe(628732500.0);
-    expect(b.ee1_energy_charge).toBeCloseTo(513783295, -1);
-    expect(b.total_charges).toBeCloseTo(1227195310, -3);
+    expect(b.ee1_energy_charge).toBe(597864275);
+    expect(b.total_charges).toBe(1428063067);
   });
 
-  it('reproduces the revised bill of Rs 1,245,464,986 once beta is certified at 1.00', () => {
+  it('reproduces the revised bill of Rs 1,449,323,521 once beta is certified at 1.00', () => {
     const b = computeStationBill({ contract: NJHPS, ...MAY, betaValue: 1.0 });
     // C4 = 3% x 1.00 x 0.5 x AFC / 12
-    expect(b.c4_beta_incentive).toBeCloseTo(18269676, 0);
-    expect(b.c5_total_capacity_charge).toBeCloseTo(731681691, -2);
-    expect(b.total_charges).toBeCloseTo(1245464986, -3);
+    expect(b.c4_beta_incentive).toBe(21260454);
+    expect(b.c5_total_capacity_charge).toBe(851459246);
+    expect(b.total_charges).toBe(1449323521);
   });
 
   it('the differential is the beta incentive alone', () => {
     const provisional = computeStationBill({ contract: NJHPS, ...MAY, betaValue: 0 });
     const revised = computeStationBill({ contract: NJHPS, ...MAY, betaValue: 1.0 });
-    expect(revised.total_charges - provisional.total_charges).toBeCloseTo(18269676, 0);
+    expect(revised.total_charges - provisional.total_charges).toBe(21260454);
   });
 });
 
@@ -246,9 +300,14 @@ describe('energy beyond the annual design energy', () => {
     expect(b.e6_cum_saleable_kwh).toBe(5940000000);
     expect(b.e7_excess_kwh).toBeCloseTo(191262720, 0);
     expect(b.e8_upto_design_kwh).toBeCloseTo(440000000 - 191262720, 0);
-    expect(b.ee2_excess_energy_charge).toBeGreaterThan(0);
-    expect(b.total_charges).toBeCloseTo(
-      b.c5_total_capacity_charge + b.ee1_energy_charge + b.ee2_excess_energy_charge, 2,
+    // Each band at its own rate: the energy within the design energy at the ECR
+    // of 1.479 and the excess at the tariff order's 1.300.
+    expect(b.a12_ecr).toBe(1.479);
+    expect(b.a13_ecr_excess).toBe(1.3);
+    expect(b.ee1_energy_charge).toBe(Math.round(248737280 * 1.479));
+    expect(b.ee2_excess_energy_charge).toBe(Math.round(191262720 * 1.3));
+    expect(b.total_charges).toBe(
+      b.c5_total_capacity_charge + b.ee1_energy_charge + b.ee2_excess_energy_charge,
     );
   });
 
@@ -260,6 +319,7 @@ describe('energy beyond the annual design energy', () => {
     expect(b.e7_excess_kwh).toBe(b.e3_saleable_scheduled_kwh);
     expect(b.e8_upto_design_kwh).toBe(0);
     expect(b.ee1_energy_charge).toBe(0);
+    expect(b.ee2_excess_energy_charge).toBe(Math.round(440000000 * 1.3));
   });
 
   it('prices excess energy at A13 when the tariff order sets a different rate', () => {
@@ -269,7 +329,7 @@ describe('energy beyond the annual design energy', () => {
       ecrExcessOverride: 2.5,
     });
     expect(b.a13_ecr_excess).toBe(2.5);
-    expect(b.ee2_excess_energy_charge).toBeCloseTo(b.e7_excess_kwh * 2.5, 0);
+    expect(b.ee2_excess_energy_charge).toBe(Math.round(440000000 * 2.5));
   });
 });
 
@@ -304,7 +364,8 @@ describe('regulation of power (URS_NR)', () => {
     expect(b.e3_billable_kwh).toBe(623419715.0);
     expect(b.e8_upto_design_kwh).toBe(623419715.0);
     // And the energy charge follows the billable figure, not E3.
-    expect(b.ee1_energy_charge).toBeCloseTo(623419715 * 1.271, 0);
+    expect(b.ee1_energy_charge).toBe(Math.round(623419715 * 1.479));
+    expect(b.ee1_energy_charge).toBe(922037758);
   });
 
   it('leaves the capacity charge untouched — it is not paid for energy taken', () => {
@@ -349,9 +410,10 @@ describe('regulation of power (URS_NR)', () => {
     });
     const sum = (k) => lines.reduce((a, r) => a + r[k], 0);
 
-    expect(sum('capacity_charge')).toBeCloseTo(bill.c5_total_capacity_charge, 2);
-    expect(sum('energy_charge_total')).toBeCloseTo(bill.ee1_energy_charge + bill.ee2_excess_energy_charge, 2);
-    expect(sum('total_charges')).toBeCloseTo(bill.total_charges, 2);
+    // Whole rupees, so the columns add back to the station's own figures exactly.
+    expect(sum('capacity_charge')).toBe(bill.c5_total_capacity_charge);
+    expect(sum('energy_charge_total')).toBe(bill.ee1_energy_charge + bill.ee2_excess_energy_charge);
+    expect(sum('total_charges')).toBe(bill.total_charges);
     // The energy columns reconcile the way the exclusion screen does:
     // actual - deducted = remaining, and the deductions are the surplus.
     expect(sum('deducted_scheduled_energy_kwh')).toBeCloseTo(bill.urs_nr_kwh, 1);
@@ -439,21 +501,51 @@ describe("scheduled energy from the REA's table D2", () => {
     expect(up.saleable_energy_kwh).toBe(107700370.0);
   });
 
-  it('reproduces the printed energy charges once the REA figures are used', () => {
+  // The printed June breakup, as the arrear pack restates it at the revised AFC:
+  // the capacity charge is column I, the energy charge column J, and the total of
+  // the two is what that beneficiary is billed for the month. Whole rupees, every
+  // one of them.
+  const PRINTED_JUNE = {
+    CHANDIGARH: { capacity: 17415176, energy: 18546091 },
+    TPDDL: { capacity: 29510971, energy: 31418213 },
+    'BSES RAJDHANI POWER': { capacity: 59434484, energy: 63281064 },
+    'BSES YAMUNA POWER': { capacity: 24432327, energy: 26011348 },
+    GoHP: { capacity: 223460224, energy: 237904434 },
+    HPSEB: { capacity: 25088487, energy: 26710551 },
+    HARYANA: { capacity: 58411376, energy: 62191418 },
+    'J & K': { capacity: 75398071, energy: 80272648 },
+    PUNJAB: { capacity: 115354797, energy: 122814707 },
+    MPPMCL: { capacity: 1755325, energy: 1866742 },
+    'AJMER VVNL': { capacity: 28544389, energy: 30384370 },
+    'JAIPUR VVNL': { capacity: 40271930, energy: 42867871 },
+    'JODHPUR VVNL': { capacity: 36552408, energy: 38908593 },
+    UTTARAKHAND: { capacity: 8594155, energy: 9150861 },
+    'UTTAR PRADESH': { capacity: 149616774, energy: 159288847 },
+  };
+
+  it('reproduces every printed figure of the breakup once the REA figures are used', () => {
     const { lines } = build({ scheduledEnergy: D2_JUNE });
-    // Printed bill, column H: Chandigarh 15,937,851 and UP 136,887,170.
-    const chandigarh = lines.find((l) => l.beneficiary_name === 'CHANDIGARH');
-    expect(chandigarh.energy_charge_total).toBeCloseTo(15937851, -1);
-    const up = lines.find((l) => l.beneficiary_name === 'UTTAR PRADESH');
-    expect(up.energy_charge_total).toBeCloseTo(136887170, -1);
+    for (const [name, p] of Object.entries(PRINTED_JUNE)) {
+      const line = lines.find((l) => l.beneficiary_name === name);
+      expect(line, name).toBeTruthy();
+      expect(line.capacity_charge, name).toBe(p.capacity);
+      expect(line.energy_charge_total, name).toBe(p.energy);
+      expect(line.total_charges, name).toBe(p.capacity + p.energy);
+    }
+    // J & K is the row the sheet balances on: its own 54,274,947.5 kWh at 1.479
+    // round to 80,272,647, and the printed 80,272,648 carries the rupee the rest
+    // of the column leaves over.
+    const jk = lines.find((l) => l.beneficiary_name === 'J & K');
+    expect(jk.energy_charge_total - Math.round(54274947.5 * 1.479)).toBe(1);
   });
 
   it('still ties to the station bill', () => {
     const { bill, lines } = build({ scheduledEnergy: D2_JUNE });
     const sum = (k) => lines.reduce((a, r) => a + r[k], 0);
     expect(sum('saleable_energy_kwh')).toBeCloseTo(bill.e3_saleable_scheduled_kwh, 1);
-    expect(sum('energy_charge_total')).toBeCloseTo(bill.ee1_energy_charge + bill.ee2_excess_energy_charge, 2);
-    expect(sum('total_charges')).toBeCloseTo(bill.total_charges, 2);
+    expect(sum('capacity_charge')).toBe(bill.c5_total_capacity_charge);
+    expect(sum('energy_charge_total')).toBe(bill.ee1_energy_charge + bill.ee2_excess_energy_charge);
+    expect(sum('total_charges')).toBe(bill.total_charges);
   });
 
   it('derives from the percentages when the REA figures are not given', () => {
@@ -523,9 +615,9 @@ describe("scheduled energy from the REA's table D2", () => {
 
 describe('station bill — RHPS (Rampur) August 2026', () => {
   // Rampur's own provisional bill, and a useful counterweight to NJHPS: it gives
-  // 13% free energy rather than 12%, prices energy beyond the annual design
-  // energy at its own rate (1.300 against 2.425 up to the cap) where NJHPS
-  // prices both alike, bills Delhi through one discom rather than three, and
+  // 13% free energy rather than 12%, prices energy up to the design energy at
+  // 2.425 where NJHPS charges 1.479 (both stations price the excess at the same
+  // 1.300), bills Delhi through one discom rather than three, and
   // reallocates 2.810000 to HPSEB where NJHPS reallocates 2.470000. Constants
   // come from block A of that bill.
   const RHPS = {
@@ -565,15 +657,51 @@ describe('station bill — RHPS (Rampur) August 2026', () => {
     expect(b.a8_days_in_month).toBe(31);
   });
 
-  it('takes the excess rate from the contract when none is passed', () => {
-    expect(computeStationBill({ contract: RHPS, ...AUGUST }).a13_ecr_excess).toBe(1.3);
-    // A station that does not set one still falls back to A12, as NJHPS does.
-    const noRate = computeStationBill({ contract: { ...RHPS, ecr_excess_rate: null }, ...AUGUST });
-    expect(noRate.a13_ecr_excess).toBe(noRate.a12_ecr);
+  it('resolves the excess rate in order, and never from A12', () => {
+    // Both stations print A13 = 1.300 — Rampur against an ECR of 2.425 — because
+    // the excess rate comes off the tariff order and not out of the AFC. What
+    // decides it is, in order: a rate keyed on this bill, the financial year's
+    // tariff row, the contract's own rate, and last the tariff order's 1.300.
+    expect(computeStationBill({
+      contract: { ...RHPS, id: rhpsId }, ...AUGUST, ecrExcessOverride: 1.75,
+    }).a13_ecr_excess).toBe(1.75);
+
+    // The financial year's tariff row, over a contract that says something else.
+    db.prepare(`
+      INSERT INTO hydro_station_tariffs (
+        id, contract_id, financial_year, annual_afc, ecr_excess_rate, napaf_percent,
+        annual_design_energy_mwh, normative_aux, order_ref, updated_by
+      ) VALUES ('HST-RHPS-2728-TEST', ?, '2027-2028', 7846038000, 1.9, 83, 1878080, 1.0,
+        'a later year whose order moves the excess rate', 'TEST')
+    `).run(rhpsId);
+    try {
+      const nextYear = computeStationBill({
+        contract: { ...RHPS, id: rhpsId, ecr_excess_rate: 2.1 },
+        ...AUGUST,
+        periodMonth: '2027-05',
+      });
+      expect(nextYear.a13_ecr_excess).toBe(1.9);
+    } finally {
+      db.prepare(`DELETE FROM hydro_station_tariffs WHERE id = 'HST-RHPS-2728-TEST'`).run();
+    }
+
+    // The contract's own rate, where the year has none on file.
+    expect(computeStationBill({
+      contract: { ...RHPS, id: null, ecr_excess_rate: 2.0 }, ...AUGUST,
+    }).a13_ecr_excess).toBe(2.0);
+
+    // And with nothing on file anywhere, the tariff order's 1.300 — not A12.
+    const backstop = computeStationBill({
+      contract: { ...RHPS, id: null, ecr_excess_rate: null }, ...AUGUST,
+    });
+    expect(DEFAULT_ECR_EXCESS_RATE).toBe(1.3);
+    expect(backstop.a13_ecr_excess).toBe(DEFAULT_ECR_EXCESS_RATE);
+    expect(backstop.a12_ecr).toBe(2.425);
+    expect(backstop.a13_ecr_excess).not.toBe(backstop.a12_ecr);
   });
 
   it('reproduces the capacity charge of Rs 441,425,816', () => {
-    expect(bill().c2_capacity_charge).toBeCloseTo(441425816, -1);
+    expect(bill().c2_capacity_charge).toBe(441425816);
   });
 
   it('reproduces the E block including the cumulative rows', () => {
@@ -588,8 +716,8 @@ describe('station bill — RHPS (Rampur) August 2026', () => {
 
   it('reproduces the energy charge and the bill total', () => {
     const b = bill();
-    expect(b.ee1_energy_charge).toBeCloseTo(668857207, -1);
-    expect(b.total_charges).toBeCloseTo(1110283023, -1);
+    expect(b.ee1_energy_charge).toBe(668857207);
+    expect(b.total_charges).toBe(1110283023);
   });
 
   it('carves 13% out of the home state, not 12%', () => {
@@ -628,22 +756,15 @@ describe('station bill — RHPS (Rampur) August 2026', () => {
     'BSES RAJDHANI POWER': { energy: 4941902.5, capacity: 7914597, total: 19898711 },
   };
 
-  // PAFM is printed to three decimals, so the station's own capacity charge has
-  // a little sub-rupee slack in it before it is even apportioned; a rupee or two
-  // on a three-crore share is that, not a difference in method.
-  const nearlyExact = (actual, printed, name) => {
-    expect(Math.abs(actual - printed) / printed, name).toBeLessThan(1e-6);
-  };
-
   it('reproduces every printed capacity charge', () => {
     const b = bill();
     const lines = allocateBeneficiaries(b, getAllocations(rhpsId, '2026-08', 13));
     for (const [name, p] of Object.entries(PRINTED)) {
       const line = lines.find((l) => l.beneficiary_name === name);
       expect(line, name).toBeTruthy();
-      nearlyExact(line.capacity_charge, p.capacity, name);
+      expect(line.capacity_charge, name).toBe(p.capacity);
     }
-    expect(lines.reduce((a, r) => a + r.capacity_charge, 0)).toBeCloseTo(b.c5_total_capacity_charge, 2);
+    expect(lines.reduce((a, r) => a + r.capacity_charge, 0)).toBe(b.c5_total_capacity_charge);
   });
 
   it("reproduces the whole printed breakup once the REA's own energy is used", () => {
@@ -656,20 +777,20 @@ describe('station bill — RHPS (Rampur) August 2026', () => {
     for (const [name, p] of Object.entries(PRINTED)) {
       const line = lines.find((l) => l.beneficiary_name === name);
       expect(line.saleable_energy_kwh, name).toBeCloseTo(p.energy, 1);
-      nearlyExact(line.total_charges, p.total, name);
+      expect(line.total_charges, name).toBe(p.total);
     }
     const sum = (k) => lines.reduce((a, r) => a + r[k], 0);
     expect(sum('saleable_energy_kwh')).toBeCloseTo(275817405.0, 1);
-    expect(sum('total_charges')).toBeCloseTo(b.total_charges, 2);
+    expect(sum('total_charges')).toBe(b.total_charges);
   });
 
   it('splits the NRLDC fees the printed sheet charges', () => {
     const b = computeStationBill({ contract: RHPS, ...AUGUST, nrldcTotalFee: 172412.0 });
     const lines = allocateBeneficiaries(b, getAllocations(rhpsId, '2026-08', 13));
     // Printed: GoHP 67,413 on 39.100000%, Chandigarh 1,883 on 1.091914%.
-    expect(lines.find((l) => l.beneficiary_name === 'GoHP').nrldc_fee).toBeCloseTo(67413, 0);
-    expect(lines.find((l) => l.beneficiary_name === 'CHANDIGARH').nrldc_fee).toBeCloseTo(1883, 0);
-    expect(lines.reduce((a, l) => a + l.nrldc_fee, 0)).toBeCloseTo(172412, 2);
+    expect(lines.find((l) => l.beneficiary_name === 'GoHP').nrldc_fee).toBe(67413);
+    expect(lines.find((l) => l.beneficiary_name === 'CHANDIGARH').nrldc_fee).toBe(1883);
+    expect(lines.reduce((a, l) => a + l.nrldc_fee, 0)).toBe(172412);
   });
 });
 
@@ -695,19 +816,19 @@ describe('beneficiary breakup — NJHPS June 2026', () => {
     expect(lines).toHaveLength(15);
   });
 
-  it('adds back to the station bill, to the paisa', () => {
+  it('adds back to the station bill, to the rupee', () => {
     const { bill, lines } = build();
     const sum = (k) => lines.reduce((a, r) => a + r[k], 0);
-    expect(sum('capacity_charge')).toBeCloseTo(bill.c5_total_capacity_charge, 2);
-    expect(sum('energy_charge_total')).toBeCloseTo(bill.ee1_energy_charge + bill.ee2_excess_energy_charge, 2);
-    expect(sum('total_charges')).toBeCloseTo(bill.total_charges, 2);
+    expect(sum('capacity_charge')).toBe(bill.c5_total_capacity_charge);
+    expect(sum('energy_charge_total')).toBe(bill.ee1_energy_charge + bill.ee2_excess_energy_charge);
+    expect(sum('total_charges')).toBe(bill.total_charges);
     expect(sum('saleable_energy_kwh')).toBeCloseTo(bill.e3_saleable_scheduled_kwh, 1);
-    expect(sum('nrldc_fee')).toBeCloseTo(bill.nrldc_total_fee, 2);
+    expect(sum('nrldc_fee')).toBe(bill.nrldc_total_fee);
   });
 
   // These cases derive each beneficiary's energy from its allocation percentage,
   // which is the fallback path. That lands close to the printed bill but not on
-  // it — Chandigarh 3,528 kWh under, Uttar Pradesh 685 kWh over — because the
+  // it — Chandigarh 3,528 kWh under, Uttar Pradesh 686 kWh under — because the
   // bill is not billed on the percentage at all: NRPC's Regional Energy Account
   // states each beneficiary's scheduled energy directly in its table D2, and
   // that is what SJVN bills. Feed those figures in and the printed rupee figures
@@ -722,29 +843,31 @@ describe('beneficiary breakup — NJHPS June 2026', () => {
     const { lines } = build();
     const gohp = lines.find((r) => r.beneficiary_name === 'GoHP');
     expect(gohp.pct_proportionate).toBeCloseTo(25.0, 6);
-    expect(gohp.capacity_charge).toBeCloseTo(189284892, -3);
+    // 25% of the station's capacity charge is half a rupee exactly, and the
+    // printed bill charges the rupee: 223,460,224, not …223.
+    expect(gohp.capacity_charge).toBe(223460224);
     nearly(gohp.saleable_energy_kwh, 160854925);
-    nearly(gohp.energy_charge_total, 204446610);
-    nearly(gohp.total_charges, 393731502);
+    nearly(gohp.energy_charge_total, 237904434);
+    nearly(gohp.total_charges, 461364658);
   });
 
   it('reproduces the printed figures for Uttar Pradesh', () => {
     const { lines } = build();
     const up = lines.find((r) => r.beneficiary_name === 'UTTAR PRADESH');
     expect(up.pct_proportionate).toBeCloseTo(16.738636, 5);
-    expect(up.capacity_charge).toBeCloseTo(126734836, -3);
+    expect(up.capacity_charge).toBe(149616774);
     nearly(up.saleable_energy_kwh, 107700370);
-    nearly(up.energy_charge_total, 136887170);
-    nearly(up.total_charges, 263622006);
+    nearly(up.energy_charge_total, 159288847);
+    nearly(up.total_charges, 308905621);
   });
 
   it('splits NRLDC fees on the REA share, not the charging share', () => {
     const { lines } = build();
     // GoHP carries its free power share of the fees: 34% of 646,884.
     const gohp = lines.find((r) => r.beneficiary_name === 'GoHP');
-    expect(gohp.nrldc_fee).toBeCloseTo(219941, 0);
+    expect(gohp.nrldc_fee).toBe(219941);
     const chandigarh = lines.find((r) => r.beneficiary_name === 'CHANDIGARH');
-    expect(chandigarh.nrldc_fee).toBeCloseTo(11091, 0);
+    expect(chandigarh.nrldc_fee).toBe(11091);
   });
 
   it('refuses to bill against percentages that do not close on 100', () => {
@@ -773,7 +896,7 @@ describe('cumulative energy read back from issued bills', () => {
         e7_excess_kwh, e8_upto_design_kwh,
         ee1_energy_charge, ee2_excess_energy_charge, total_charges, status
       ) VALUES (?, ?, ?, 'NJHPS', ?, '2026-2027', 'PROVISIONAL',
-        1, 1, 1, 12, 1, 1, 30, 365, 87, 1.271, 1.271,
+        1, 1, 1, 12, 1, 1, 30, 365, 87, 1.479, 1.3,
         87, 0, 0, 0, ?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'ISSUED')
     `).run(newId('HSB'), newId('BILL'), contractId, month, e1, e2);
   }

@@ -4,13 +4,16 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId } from '../util.js';
+import { newId, logAudit } from '../util.js';
 import { BOS_UNIT_MWH } from '../services/billCharges.js';
 import { PENDING_REPORT_CATALOG, ALL_PENDING_KINDS, pendingReportRows } from '../data/pendingReportCatalog.js';
 import multer from 'multer';
 import { processCapacityBuffer, processSupplyBuffer } from '../services/ceaScraper.js';
+import { parseSheetDate } from '../services/recObligationImport.js';
 
-const upload = multer({ storage: multer.memoryStorage() });
+// A CEA month is one sheet of a few dozen rows; cap the upload so a wrong file
+// cannot fill the heap.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 const router = Router();
 router.use(requireAuth);
@@ -198,6 +201,60 @@ export function implementedBlockWiseFromPunches() {
   });
 }
 
+/**
+ * The blocks an RLDC Schedule upload loaded. The RLDC's schedule is the one the
+ * energy account is drawn on, so for an approval and day it has a file for, its
+ * blocks stand in for the desk's own punches of that day.
+ */
+function rldcUploadedBlocks() {
+  return db.prepare(`
+    SELECT id, seller_name, seller_state, buyer_name, buyer_state, trader_name, reading_date, time_block,
+           seller_schedule_mw, buyer_schedule_mw, schedule_type, approval_no, revision_no
+    FROM implemented_schedule_blocks WHERE upload_id IS NOT NULL
+    ORDER BY reading_date DESC, approval_no, time_block
+  `).all().map((r) => ({ ...r, source: 'rldc_upload' }));
+}
+
+export function implementedBlockWise() {
+  const uploaded = rldcUploadedBlocks();
+  const covered = new Set(uploaded.map((r) => `${r.approval_no}|${r.reading_date}`));
+  const punched = implementedBlockWiseFromPunches().filter((r) => !covered.has(`${r.approval_no}|${r.reading_date}`));
+  return [...uploaded, ...punched];
+}
+
+export function implementedSummary() {
+  const uploaded = rldcUploadedBlocks();
+  const covered = new Set(uploaded.map((r) => `${r.approval_no}|${r.reading_date}`));
+  const groups = new Map();
+  for (const r of uploaded) {
+    const key = `${r.approval_no}|${r.reading_date}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        id: `IS-RLDC-${r.approval_no}-${r.reading_date}`,
+        reading_date: r.reading_date,
+        seller_name: r.seller_name,
+        buyer_name: r.buyer_name,
+        seller_schedule_mwh: 0,
+        buyer_schedule_mwh: 0,
+        source: 'rldc_upload',
+      });
+    }
+    const g = groups.get(key);
+    g.seller_schedule_mwh += Number(r.seller_schedule_mw || 0) * BLOCK_HOURS;
+    g.buyer_schedule_mwh += Number(r.buyer_schedule_mw || 0) * BLOCK_HOURS;
+  }
+  const fromFiles = [...groups.values()].map((g) => ({
+    ...g,
+    seller_schedule_mwh: Number(g.seller_schedule_mwh.toFixed(4)),
+    buyer_schedule_mwh: Number(g.buyer_schedule_mwh.toFixed(4)),
+  }));
+  // A punched day is left out when the RLDC's file for that approval covers it.
+  const approvalOf = new Map(implementedBlockWiseFromPunches().map((r) => [`${r.reading_date}|${r.seller_name}|${r.buyer_name}`, r.approval_no]));
+  const punched = implementedSummaryFromPunches()
+    .filter((g) => !covered.has(`${approvalOf.get(`${g.reading_date}|${g.seller_name}|${g.buyer_name}`)}|${g.reading_date}`));
+  return [...fromFiles, ...punched];
+}
+
 /** The rows a pending report keeps in the generic register. */
 function genericRows(kind) {
   return db.prepare(`
@@ -320,13 +377,13 @@ function listKind(kind, q) {
         : rows;
     }
     case 'implemented-schedule': {
-      const rows = implementedSummaryFromPunches();
+      const rows = implementedSummary();
       return q
         ? rows.filter((r) => matchesQuery(r, q, ['seller_name', 'buyer_name', 'reading_date']))
         : rows;
     }
     case 'implemented-block-wise': {
-      const rows = implementedBlockWiseFromPunches();
+      const rows = implementedBlockWise();
       return q
         ? rows.filter((r) => matchesQuery(r, q, ['seller_name', 'buyer_name', 'seller_state', 'buyer_state', 'approval_no', 'reading_date']))
         : rows;
@@ -416,31 +473,44 @@ router.get('/noar-approvals/:applicationNo', requireRole(...ROLE_GROUPS.TRADING_
   });
 });
 
+// CEA Excel File Uploader: one month's Installed Capacity or Power Supply
+// Position workbook. The screen never sent which of the two it was, so every
+// upload was refused; and a month typed as 13, or a file with nothing in it,
+// was reported as processed. The month's figures are now replaced, not added
+// to, and a workbook with no figures in it is refused.
+const CEA_CATEGORIES = { INSTALLED_CAPACITY: processCapacityBuffer, POWER_SUPPLY: processSupplyBuffer };
+
 router.post('/upload-cea', requireRole(...ROLE_GROUPS.TRADING_WRITE), upload.single('file'), (req, res) => {
+  const { category } = req.body || {};
+  const month = Number(req.body?.month);
+  const year = Number(req.body?.year);
+  const errors = [];
+  if (!Number.isInteger(month) || month < 1 || month > 12) errors.push('Choose the month (1–12)');
+  if (!Number.isInteger(year) || year < 2000 || year > 2100) errors.push('Choose the year');
+  if (!CEA_CATEGORIES[category]) errors.push('Choose what the workbook is: Installed Capacity or Power Supply Position');
+  if (!req.file) errors.push('Attach the CEA workbook');
+  else if (!/\.(xlsx|xls)$/i.test(req.file.originalname || '')) errors.push('The CEA report must be an Excel workbook (.xlsx or .xls)');
+  const periodStr = `${year}-${String(month).padStart(2, '0')}`;
+  const thisMonth = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 7);
+  if (!errors.length && periodStr > thisMonth) errors.push(`${periodStr} has not come yet`);
+  if (errors.length) return res.status(400).json({ error: errors[0], errors });
+
+  let rows;
   try {
-    const { month, year, category } = req.body;
-    if (!req.file) return res.status(400).json({ error: 'No file uploaded' });
-    if (!month || !year || !category) return res.status(400).json({ error: 'Missing month, year, or category' });
-
-    const periodStr = `${year}-${String(month).padStart(2, '0')}`;
-    
-    if (category === 'INSTALLED_CAPACITY') {
-      processCapacityBuffer(req.file.buffer, periodStr);
-    } else if (category === 'POWER_SUPPLY') {
-      processSupplyBuffer(req.file.buffer, periodStr);
-    } else {
-      return res.status(400).json({ error: 'Invalid category' });
-    }
-
-    // Record success
-    db.prepare('INSERT OR IGNORE INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
-      .run(newId('CSR'), Number(month), Number(year), category, 'MANUAL_UPLOAD');
-
-    res.json({ success: true, message: `Successfully processed ${category} for ${periodStr}` });
+    rows = CEA_CATEGORIES[category](req.file.buffer, periodStr);
   } catch (err) {
-    console.error('Upload CEA error:', err);
-    res.status(500).json({ error: err.message });
+    return res.status(400).json({ error: err.message, errors: [err.message] });
   }
+  const existing = db.prepare('SELECT id FROM cea_scraped_reports WHERE month = ? AND year = ? AND category = ?').get(month, year, category);
+  if (existing) {
+    db.prepare("UPDATE cea_scraped_reports SET file_path = 'MANUAL_UPLOAD', scraped_at = CURRENT_TIMESTAMP WHERE id = ?").run(existing.id);
+  } else {
+    db.prepare('INSERT INTO cea_scraped_reports (id, month, year, category, file_path) VALUES (?, ?, ?, ?, ?)')
+      .run(newId('CSR'), month, year, category, 'MANUAL_UPLOAD');
+  }
+  logAudit({ req, user: req.user, action: 'CEA_UPLOAD', module: 'TRADING', entityType: 'cea_report', entityId: `${category}:${periodStr}`, details: { filename: req.file.originalname, rows } });
+  const label = category === 'INSTALLED_CAPACITY' ? 'Installed Capacity' : 'Power Supply Position';
+  res.json({ success: true, rows, period: periodStr, category, message: `${label} for ${periodStr}: ${rows} state rows stored${existing ? ', replacing what was held for the month' : ''}.` });
 });
 
 router.get('/:kind', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
@@ -561,7 +631,7 @@ export function seedIsetReports() {
     `);
     for (const r of seed['nrldc-refund'] || []) {
       ins.run(
-        newId('NRF'), r.application_id, r.approval_no || '', r.from_date || '', r.to_date || '',
+        newId('NRF'), r.application_id, r.approval_no || '', parseSheetDate(r.from_date) || r.from_date || '', parseSheetDate(r.to_date) || r.to_date || '',
         r.applicant || 'SJVN Limited', n(r.refund_mwh_curtailment), n(r.refund_amt_curtailment),
         n(r.refund_amt_waiver), r.refund_reason || '', n(r.net_payable), n(r.received),
         n(r.refund_from_rldc), r.rldc || 'NRLDC', 0,
@@ -569,7 +639,7 @@ export function seedIsetReports() {
     }
     for (const r of seed['nrldc-refund-latest'] || []) {
       ins.run(
-        newId('NRF'), r.application_id, r.approval_no || '', r.from_date || '', r.to_date || '',
+        newId('NRF'), r.application_id, r.approval_no || '', parseSheetDate(r.from_date) || r.from_date || '', parseSheetDate(r.to_date) || r.to_date || '',
         r.applicant || 'SJVN Limited', 0, 0, n(r.refund_amt_waiver), r.refund_reason || '',
         n(r.net_payable), n(r.received), n(r.refund_from_rldc), r.rldc || 'NRLDC', 1,
       );

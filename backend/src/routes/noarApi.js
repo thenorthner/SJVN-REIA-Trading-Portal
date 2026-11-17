@@ -7,6 +7,7 @@ import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { secureLogAudit } from '../auditEngine.js';
+import { isCalendarDate } from '../util.js';
 import {
   getNoarTraderConfig,
   syncBilateralApplications,
@@ -21,6 +22,11 @@ const READ = [...new Set([...ROLE_GROUPS.TRADING_ALL, 'COMPLIANCE_AUDITOR'])];
 const WRITE = ROLE_GROUPS.TRADING_WRITE;
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+// One pull covers at most a quarter. NOAR chunks it into month-sized calls; a
+// six-year range was 81 of them (162 with the rejected pass) against the live
+// registry, on a login shared with whatever else uses SJVN's key.
+export const MAX_PULL_DAYS = 92;
+const spanDays = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
 
 const hydrate = (row) => (row ? {
   ...row,
@@ -60,11 +66,25 @@ router.get('/status', requireRole(...READ), (_req, res) => {
 router.post('/sync', requireRole(...WRITE), async (req, res) => {
   const fromDate = String(req.body?.from_date || '').trim();
   const toDate = String(req.body?.to_date || '').trim();
-  if (!DATE_RE.test(fromDate) || !DATE_RE.test(toDate)) {
-    return res.status(400).json({ error: 'from_date and to_date (YYYY-MM-DD) are required' });
+  if (!isCalendarDate(fromDate) || !isCalendarDate(toDate)) {
+    return res.status(400).json({ error: 'from_date and to_date must be real dates (YYYY-MM-DD)' });
   }
-  const includeRejected = req.body?.include_rejected !== false;
+  if (toDate < fromDate) return res.status(400).json({ error: 'The range ends before it starts' });
+  if (spanDays(fromDate, toDate) > MAX_PULL_DAYS) {
+    return res.status(400).json({ error: `Pull at most ${MAX_PULL_DAYS} days at a time; that range is ${spanDays(fromDate, toDate)} days.` });
+  }
+  // NOAR ignores isRejected (measured 28-Sep-2026: the same records either way),
+  // so the second pass is asked for only when someone wants it.
+  const includeRejected = req.body?.include_rejected === true;
   const dryRun = !!req.body?.dry_run;
+  // Without credentials a pull reads an invented sample. It may be looked at
+  // (dry run), but it is not written into the registry copy or NOAR Approvals.
+  if (!getNoarTraderConfig().live && !dryRun) {
+    return res.status(409).json({
+      error: 'The NOAR Trader API is not configured on this server, so there is nothing to pull. Nothing was stored.',
+      mode: 'STUB',
+    });
+  }
 
   try {
     const result = await syncBilateralApplications({ fromDate, toDate, includeRejected, dryRun });

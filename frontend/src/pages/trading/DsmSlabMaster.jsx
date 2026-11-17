@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import WriteOnly from '../../components/WriteOnly.jsx';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtNumber } from '../../components/ui.jsx';
-import { showAlert } from '../../lib/dialogs.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate } from '../../datetime.js';
 
 // Deviation (DSM) charge slabs.
 //
@@ -22,6 +23,26 @@ const EMPTY_SLAB = {
 
 const EMPTY_PREVIEW = { deviation_mw: '', frequency_hz: '', date: '' };
 
+// The server's limits: a band sits inside 45–55 Hz, rates are not negative.
+const FREQ_MIN = 45;
+const FREQ_MAX = 55;
+const isNum = (v) => v !== '' && v != null && Number.isFinite(Number(v));
+
+/** Every problem with a slab's numbers at once. */
+function slabProblems(f, { basis, verifying }) {
+  const found = [];
+  for (const [key, label] of [['freq_from_hz', 'Frequency from'], ['freq_to_hz', 'Frequency to']]) {
+    if (f[key] === undefined || f[key] === '') continue;
+    if (!isNum(f[key]) || Number(f[key]) < FREQ_MIN || Number(f[key]) > FREQ_MAX) found.push(`${label} must be between ${FREQ_MIN} and ${FREQ_MAX} Hz.`);
+  }
+  if (isNum(f.freq_from_hz) && isNum(f.freq_to_hz) && Number(f.freq_to_hz) <= Number(f.freq_from_hz)) found.push('Frequency to must be above frequency from.');
+  if (f.charge_value !== '' && (!isNum(f.charge_value) || Number(f.charge_value) < 0)) found.push(`${basis === 'FLAT' ? 'The rate' : 'The percentage'} must be a number, not below zero.`);
+  if (f.cap_paise_per_kwh !== '' && (!isNum(f.cap_paise_per_kwh) || Number(f.cap_paise_per_kwh) < 0)) found.push('The cap must be a number, not below zero.');
+  if (verifying && f.charge_value === '') found.push('A band cannot be verified without its rate.');
+  if (verifying && !String(f.source_note || '').trim()) found.push('Name the notification the rate was verified against.');
+  return found;
+}
+const SEED_NOTE_PREFIX = 'Band structure only';
 /** A band reads as a range, with the open ends spelled out. */
 function bandLabel(r) {
   if (r.freq_from_hz == null && r.freq_to_hz == null) return 'Any frequency';
@@ -31,13 +52,16 @@ function bandLabel(r) {
 }
 
 function rateLabel(r) {
-  if (r.charge_value == null) return <span style={{ color: 'var(--slate-400, #94a3b8)' }}>not entered</span>;
+  if (r.charge_value == null) return <span style={{ color: 'var(--slate-500)' }}>not entered</span>;
   if (r.charge_basis === 'FLAT') return `${fmtNumber(r.charge_value, 2)} p/kWh`;
   const cap = r.cap_paise_per_kwh != null ? `, capped ${fmtNumber(r.cap_paise_per_kwh, 2)} p/kWh` : '';
   return `${fmtNumber(r.charge_value, 2)}% of ${r.reference_price_key || 'reference'}${cap}`;
 }
 
 export default function DsmSlabMaster() {
+  const { user } = useAuth() || {};
+  const canEdit = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const [popup, setPopup] = useState(null);
   const [slabs, setSlabs] = useState([]);
   const [readiness, setReadiness] = useState(null);
   const [side, setSide] = useState('');
@@ -75,27 +99,42 @@ export default function DsmSlabMaster() {
       charge_value: row.charge_value ?? '',
       cap_paise_per_kwh: row.cap_paise_per_kwh ?? '',
       is_verified: row.is_verified,
-      source_note: row.source_note || '',
+      // The seeded placeholder is not a notification: open with the field empty so it has to be named.
+      source_note: String(row.source_note || '').startsWith(SEED_NOTE_PREFIX) ? '' : (row.source_note || ''),
     });
+  }
+
+  function refused(title, err) {
+    const data = err.response?.data || {};
+    setPopup({ title, message: data.problems ? undefined : (data.error || err.message), items: data.problems });
   }
 
   async function submitEdit(e) {
     e.preventDefault();
+    const found = slabProblems(edit, { basis: editing.charge_basis, verifying: Number(edit.is_verified) === 1 });
+    if (edit.charge_value === '' && !found.length) found.push('Enter the rate.');
+    if (found.length) return setPopup({ title: 'Before this band can be saved', items: found });
     try {
       await api.dsmSlabs.update(editing.id, {
         charge_value: edit.charge_value === '' ? null : Number(edit.charge_value),
         cap_paise_per_kwh: edit.cap_paise_per_kwh === '' ? null : Number(edit.cap_paise_per_kwh),
         is_verified: Number(edit.is_verified) === 1 ? 1 : 0,
-        source_note: edit.source_note,
+        // Left blank, the band keeps the note it has.
+        source_note: edit.source_note.trim() || undefined,
       });
       setEditing(null); load();
+      setPopup({ tone: 'success', title: 'Band saved', message: Number(edit.is_verified) === 1 ? 'It now prices deviations in its band.' : 'It stays unverified, so deviations in it are left unpriced until someone verifies it.' });
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to save slab');
+      refused('Not saved', err);
     }
   }
 
   async function submitNew(e) {
     e.preventDefault();
+    const found = slabProblems(newSlab, { basis: newSlab.charge_basis, verifying: false });
+    if (!newSlab.slab_name.trim()) found.unshift('Name the slab.');
+    if (!newSlab.effective_from) found.push('Enter the date the slab takes effect.');
+    if (found.length) return setPopup({ title: 'Before this slab can be added', items: found });
     try {
       const body = {
         ...newSlab,
@@ -108,14 +147,21 @@ export default function DsmSlabMaster() {
       if (body.charge_basis === 'FLAT') body.reference_price_key = null;
       await api.dsmSlabs.create(body);
       setShowNew(false); setNewSlab(EMPTY_SLAB); load();
+      setPopup({ tone: 'success', title: `${newSlab.slab_name.trim()} added`, message: 'It cannot price a deviation until its rate is entered and verified.' });
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to create slab');
+      refused('Not added', err);
     }
   }
 
   async function runPreview(e) {
     e.preventDefault();
     setPreviewResult(null);
+    const found = [];
+    if (!isNum(preview.deviation_mw)) found.push('Enter the block deviation in MW (negative for under-injection).');
+    if (preview.frequency_hz !== '' && (!isNum(preview.frequency_hz) || Number(preview.frequency_hz) < FREQ_MIN || Number(preview.frequency_hz) > FREQ_MAX)) {
+      found.push(`Grid frequency must be between ${FREQ_MIN} and ${FREQ_MAX} Hz.`);
+    }
+    if (found.length) return setPopup({ title: 'Before this can be priced', items: found });
     try {
       setPreviewResult(await api.dsmSlabs.preview({
         deviation_mw: Number(preview.deviation_mw),
@@ -132,20 +178,22 @@ export default function DsmSlabMaster() {
     { key: 'band', label: 'Frequency band', render: bandLabel },
     { key: 'charge_value', label: 'Rate', render: rateLabel },
     { key: 'settlement_sign', label: 'Money moves', render: r => (r.settlement_sign === -1 ? 'Credit to party' : 'Charge on party') },
-    { key: 'effective_from', label: 'Effective from' },
-    { key: 'effective_to', label: 'Effective to', render: r => (r.effective_to ? r.effective_to : <Badge type="success">Current</Badge>) },
+    { key: 'effective_from', label: 'Effective from', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effective_from)}</span> },
+    { key: 'effective_to', label: 'Effective to', render: r => (r.effective_to ? fmtDate(r.effective_to) : 'Open') },
     {
       key: 'is_verified',
       label: 'Status',
       render: r => (r.is_verified
         ? <Badge type="success">Verified</Badge>
-        : <Badge type="danger">Cannot price</Badge>),
+        : r.charge_value != null
+          ? <Badge type="warning">Rate not verified</Badge>
+          : <Badge type="danger">Cannot price</Badge>),
     },
-    {
+    ...(canEdit ? [{
       key: 'actions',
       label: '',
-      render: r => <button className="btn btn-secondary btn-sm" onClick={() => openEdit(r)}>Enter rate</button>,
-    },
+      render: r => <button className="btn btn-secondary btn-sm" onClick={() => openEdit(r)}>{r.charge_value == null ? 'Enter rate' : 'Edit rate'}</button>,
+    }] : []),
   ];
 
   return (
@@ -153,8 +201,10 @@ export default function DsmSlabMaster() {
       <PageHeader
         title="Deviation (DSM) Charge Slabs"
         subtitle="Frequency-linked deviation rates. A band prices a block only once its notified rate is entered and verified."
-        actions={<WriteOnly><button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New slab</button></WriteOnly>}
+        actions={canEdit && <button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New slab</button>}
       />
+
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
 
       {readiness && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 18 }}>
@@ -170,13 +220,13 @@ export default function DsmSlabMaster() {
       )}
 
       <Card title="What would a deviation cost?">
-        <form onSubmit={runPreview} style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <Field label="Block deviation (MW)">
+        <form onSubmit={runPreview} noValidate style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <Field label="Block deviation (MW)" required>
             <input type="number" step="0.01" className="input" value={preview.deviation_mw}
-              onChange={e => setPreview({ ...preview, deviation_mw: e.target.value })} required placeholder="-20" />
+              onChange={e => setPreview({ ...preview, deviation_mw: e.target.value })} placeholder="-20" />
           </Field>
           <Field label="Grid frequency (Hz)">
-            <input type="number" step="0.01" className="input" value={preview.frequency_hz}
+            <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={preview.frequency_hz}
               onChange={e => setPreview({ ...preview, frequency_hz: e.target.value })} placeholder="49.90" />
           </Field>
           <Field label="On date">
@@ -187,7 +237,7 @@ export default function DsmSlabMaster() {
             <div style={{ marginLeft: 8, fontSize: 15.5 }}>
               {previewResult.basis === 'CERC_SLAB'
                 ? <span><strong>₹{fmtNumber(previewResult.amount, 0)}</strong> at {fmtNumber(previewResult.rate_paise_per_kwh, 2)} p/kWh · {previewResult.slab_name}</span>
-                : <span style={{ color: 'var(--warning, #b45309)' }}>{previewResult.warning || 'Nothing to charge — the block met its schedule'}</span>}
+                : <span style={{ color: 'var(--on-amber)' }}>{previewResult.warning || 'Nothing to charge — the block met its schedule'}</span>}
             </div>
           )}
         </form>
@@ -202,28 +252,29 @@ export default function DsmSlabMaster() {
           </select>
         )}
       >
-        {error && <div style={{ color: 'var(--danger, #b91c1c)', marginBottom: 10 }}>{error}</div>}
+        {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Slab rates are entered and verified by the trading desk.</div>}
+        {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
         <Table columns={columns} rows={slabs} loading={loading} emptyMessage="No slabs configured." />
       </Card>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.slab_name || 'Enter rate'}>
-        <form onSubmit={submitEdit}>
+        <form onSubmit={submitEdit} noValidate>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
             Enter the rate from the notified CERC / SERC deviation settlement slab. Until this band is
             marked verified, deviations falling in it are recorded but left unpriced.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
             <Field label={editing?.charge_basis === 'FLAT' ? 'Rate (paise/kWh)' : 'Percentage of reference'} required>
-              <input type="number" step="0.01" className="input" value={edit.charge_value}
-                onChange={e => setEdit({ ...edit, charge_value: e.target.value })} required />
+              <input type="number" step="0.01" min="0" className="input" value={edit.charge_value}
+                onChange={e => setEdit({ ...edit, charge_value: e.target.value })} />
             </Field>
             <Field label="Cap (paise/kWh)">
               <input type="number" step="0.01" className="input" value={edit.cap_paise_per_kwh}
                 onChange={e => setEdit({ ...edit, cap_paise_per_kwh: e.target.value })} />
             </Field>
           </div>
-          <Field label="Source">
-            <input className="input" value={edit.source_note} onChange={e => setEdit({ ...edit, source_note: e.target.value })}
+          <Field label="Notification" required={Number(edit.is_verified) === 1}>
+            <input className="input" maxLength={300} value={edit.source_note} onChange={e => setEdit({ ...edit, source_note: e.target.value })}
               placeholder="e.g. CERC DSM Regulations notification reference" />
           </Field>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 15.5 }}>
@@ -239,14 +290,14 @@ export default function DsmSlabMaster() {
       </Modal>
 
       <Modal open={showNew} onClose={() => setShowNew(false)} title="New slab" width={640}>
-        <form onSubmit={submitNew}>
+        <form onSubmit={submitNew} noValidate>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
             A band covers [from, to) — a frequency exactly on a boundary belongs to the band above it.
             Leave an end blank to leave that side open.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
             <Field label="Slab name" required>
-              <input className="input" value={newSlab.slab_name} onChange={e => setNewSlab({ ...newSlab, slab_name: e.target.value })} required />
+              <input className="input" maxLength={120} value={newSlab.slab_name} onChange={e => setNewSlab({ ...newSlab, slab_name: e.target.value })} />
             </Field>
             <Field label="Deviation side" required>
               <select className="input" value={newSlab.deviation_side} onChange={e => setNewSlab({ ...newSlab, deviation_side: e.target.value })}>
@@ -254,11 +305,11 @@ export default function DsmSlabMaster() {
               </select>
             </Field>
             <Field label="Frequency from (Hz)">
-              <input type="number" step="0.01" className="input" value={newSlab.freq_from_hz}
+              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={newSlab.freq_from_hz}
                 onChange={e => setNewSlab({ ...newSlab, freq_from_hz: e.target.value })} placeholder="open below" />
             </Field>
             <Field label="Frequency to (Hz)">
-              <input type="number" step="0.01" className="input" value={newSlab.freq_to_hz}
+              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={newSlab.freq_to_hz}
                 onChange={e => setNewSlab({ ...newSlab, freq_to_hz: e.target.value })} placeholder="open above" />
             </Field>
             <Field label="Charge basis" required>
@@ -290,7 +341,7 @@ export default function DsmSlabMaster() {
             </Field>
             <Field label="Effective from" required>
               <input type="date" className="input" value={newSlab.effective_from}
-                onChange={e => setNewSlab({ ...newSlab, effective_from: e.target.value })} required />
+                onChange={e => setNewSlab({ ...newSlab, effective_from: e.target.value })} />
             </Field>
           </div>
           <Field label="Source">

@@ -1,5 +1,6 @@
 import db from '../db/index.js';
 import { computeOaCharges } from './oaCharges.js';
+import { getEffectiveRate } from './rateMaster.js';
 
 // Reconcile what an application was actually charged against what the calculator
 // would have estimated for it. A clean run proves the rate master reflects what
@@ -25,11 +26,10 @@ export function reconcileOaCharges(filters = {}) {
   // how many days the application ran — most are single-day, but a few run longer
   // (one carries 8,000, i.e. eight days). Reading the duration back from the fee
   // avoids treating a legitimately longer application as a pricing drift.
-  const rldcDayRate = db.prepare(`
-    SELECT rate_value FROM rate_master WHERE charge_name = 'RLDC Fee' AND is_active = 1 LIMIT 1
-  `).get()?.rate_value || 1000;
-
   const rows = actuals.map((a) => {
+    // The day rate in force on the application's own date — not whichever RLDC
+    // row the table happened to return first once the fee has been revised.
+    const rldcDayRate = getEffectiveRate('RLDC Fee', a.application_date)?.rate_value || 1000;
     // Price the same application the way the calculator would: ISTS on the rate
     // in force that day for its corridor, the flat NOAR fee, and the RLDC charge
     // over the application's own duration. These carry no STU/SLDC legs.

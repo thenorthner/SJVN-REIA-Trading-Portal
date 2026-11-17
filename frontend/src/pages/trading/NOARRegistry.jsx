@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
 
@@ -27,15 +29,21 @@ function stateOf(noc) {
   if (noc.status === 'CANCELLED') return 'CANCELLED';
   const left = daysUntil(noc.noc_valid_to);
   if (left == null) return 'UNKNOWN';
+  // A renewal recorded ahead of its start clears nothing yet.
+  if ((daysUntil(noc.noc_valid_from) ?? 0) > 0) return 'UPCOMING';
   if (left < 0) return 'EXPIRED';
   if (left <= 30) return 'RENEWAL_DUE';
   return 'ACTIVE';
 }
 
-const TONE = { ACTIVE: 'success', RENEWAL_DUE: 'warning', EXPIRED: 'danger', CANCELLED: 'neutral', UNKNOWN: 'neutral' };
-const LABEL = { ACTIVE: 'Active', RENEWAL_DUE: 'Renewal due', EXPIRED: 'Expired', CANCELLED: 'Cancelled', UNKNOWN: 'No validity on record' };
+const TONE = { ACTIVE: 'success', UPCOMING: 'primary', RENEWAL_DUE: 'warning', EXPIRED: 'danger', CANCELLED: 'neutral', UNKNOWN: 'neutral' };
+const LABEL = { ACTIVE: 'Active', UPCOMING: 'Not yet in force', RENEWAL_DUE: 'Renewal due', EXPIRED: 'Expired', CANCELLED: 'Cancelled', UNKNOWN: 'No validity on record' };
+const title = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '');
 
 export default function NOARRegistry() {
+  // Clearances are recorded by the desk; the others read the register.
+  const { user } = useAuth() || {};
+  const canRecord = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -43,12 +51,15 @@ export default function NOARRegistry() {
   const [viewing, setViewing] = useState(null);
   const [detail, setDetail] = useState(null);
   const [clearance, setClearance] = useState(null);
+  const [authorityNames, setAuthorityNames] = useState({});
+  const authorityName = (code) => authorityNames[code] || code;
 
   useEffect(() => {
     api.nocUpdation.list()
       .then((r) => setRows(Array.isArray(r) ? r : []))
       .catch((err) => setError(err?.response?.data?.error || 'Could not load the clearance register.'))
       .finally(() => setLoading(false));
+    api.nocUpdation.meta().then((m) => setAuthorityNames(m?.authority_names || {})).catch(() => {});
   }, []);
 
   // The clauses and the order lines of one clearance, plus the terms the bid
@@ -67,23 +78,28 @@ export default function NOARRegistry() {
 
   const shown = useMemo(() => decorated.filter((r) => {
     const q = filters.q.trim().toLowerCase();
-    if (q && ![r.noc_reference_no, r.client_name, r.issuing_authority, r.noar_id].join(' ').toLowerCase().includes(q)) return false;
+    if (q && ![r.noc_reference_no, r.client_name, r.issuing_authority, authorityName(r.issuing_authority), r.noar_id].join(' ').toLowerCase().includes(q)) return false;
     if (filters.state && r.state !== filters.state) return false;
     if (filters.validFrom && String(r.noc_valid_from) < filters.validFrom) return false;
     if (filters.validTo && String(r.noc_valid_to) > filters.validTo) return false;
     return true;
   }), [decorated, filters]);
 
-  // What needs attention: expired clearances, then the ones closest to expiry.
+  // What needs attention: expired clearances, then the ones closest to expiry —
+  // but not one already followed by a clearance for the same client that runs
+  // past it. A renewed client is covered; calling it "exposed" was a false alarm.
+  const renewed = (r) => decorated.some((o) => o.id !== r.id && o.client_id === r.client_id
+    && o.state !== 'CANCELLED' && o.state !== 'EXPIRED' && String(o.noc_valid_to) > String(r.noc_valid_to));
   const attention = decorated
-    .filter((r) => r.state === 'EXPIRED' || r.state === 'RENEWAL_DUE')
+    .filter((r) => (r.state === 'EXPIRED' || r.state === 'RENEWAL_DUE') && !renewed(r))
     .sort((a, b) => (a.days_left ?? 0) - (b.days_left ?? 0));
-  const active = decorated.filter((r) => r.state === 'ACTIVE');
+  // In force today, whether or not its renewal is due.
+  const active = decorated.filter((r) => r.state === 'ACTIVE' || r.state === 'RENEWAL_DUE');
 
   const columns = [
     { key: 'noc_reference_no', header: 'NOC No.', render: (r) => <strong>{r.noc_reference_no}</strong> },
     { key: 'client_name', header: 'Client' },
-    { key: 'issuing_authority', header: 'Issued By' },
+    { key: 'issuing_authority', header: 'Issued By', render: (r) => authorityName(r.issuing_authority) },
     { key: 'noc_valid_from', header: 'Validity From', render: (r) => fmtDate(r.noc_valid_from) },
     { key: 'noc_valid_to', header: 'Validity To', render: (r) => fmtDate(r.noc_valid_to) },
     { key: 'total_quantum_mw', header: 'Quantum (MW)', render: (r) => fmtNumber(r.total_quantum_mw) },
@@ -92,10 +108,13 @@ export default function NOARRegistry() {
       key: 'state',
       header: 'Status',
       render: (r) => (
-        <Badge type={TONE[r.state]}>
-          {LABEL[r.state]}
-          {r.state === 'RENEWAL_DUE' ? ` · ${r.days_left}d` : ''}
-        </Badge>
+        <span style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+          <Badge type={TONE[r.state]}>
+            {LABEL[r.state]}
+            {r.state === 'RENEWAL_DUE' ? ` · ${r.days_left}d` : ''}
+          </Badge>
+          {(r.state === 'EXPIRED' || r.state === 'RENEWAL_DUE') && renewed(r) && <Badge type="neutral">Renewed</Badge>}
+        </span>
       ),
     },
     {
@@ -110,7 +129,7 @@ export default function NOARRegistry() {
       <PageHeader
         title="Standing Clearance Registry"
         subtitle="The SLDC / RLDC no-objection certificates on record, and what each one allows"
-        actions={<Link className="btn btn-primary" to="/erp/noc-updation">Record a clearance</Link>}
+        actions={canRecord && <Link className="btn btn-primary" to="/erp/noc-updation">Record a clearance</Link>}
       />
 
       {error && <div className="alert alert-error" role="alert">{error}</div>}
@@ -148,6 +167,7 @@ export default function NOARRegistry() {
             <select className="input" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })}>
               <option value="">All</option>
               <option value="ACTIVE">Active</option>
+              <option value="UPCOMING">Not yet in force</option>
               <option value="RENEWAL_DUE">Renewal due</option>
               <option value="EXPIRED">Expired</option>
               <option value="CANCELLED">Cancelled</option>
@@ -179,7 +199,7 @@ export default function NOARRegistry() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 14.5 }}>
                 <div><strong>Client:</strong> {viewing.client_name}</div>
                 <div><strong>NOAR ID:</strong> {viewing.noar_id || '—'}</div>
-                <div><strong>Issued by:</strong> {viewing.issuing_authority}</div>
+                <div><strong>Issued by:</strong> {authorityName(viewing.issuing_authority)}</div>
                 <div><strong>Validity:</strong> {fmtDate(viewing.noc_valid_from)} to {fmtDate(viewing.noc_valid_to)}</div>
                 <div><strong>Status:</strong> {LABEL[viewing.state]}</div>
                 <div><strong>Recorded by:</strong> {viewing.created_by || '—'}</div>
@@ -208,8 +228,8 @@ export default function NOARRegistry() {
                       {detail.orders.map((o) => (
                         <tr key={o.id}>
                           <td>{o.line_no}</td>
-                          <td>{o.direction}</td>
-                          <td>{o.energy_source}</td>
+                          <td>{title(o.direction)}</td>
+                          <td>{title(o.energy_source)}</td>
                           <td>{fmtDate(o.valid_from)}</td>
                           <td>{fmtDate(o.valid_to)}</td>
                           <td>{o.hour_from}–{o.hour_to}</td>

@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId, logAudit } from '../util.js';
-import { seedDsmSlabs, getEffectiveSlab, computeDsmCharge, deviationSide } from '../services/dsmCharges.js';
+import { newId, logAudit, isCalendarDate } from '../util.js';
+import { seedDsmSlabs, getEffectiveSlab, computeDsmCharge, deviationSide, SEED_NOTE } from '../services/dsmCharges.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -14,6 +14,42 @@ seedDsmSlabs();
 
 const SIDES = ['OVER', 'UNDER', 'BOTH'];
 const BASES = ['FLAT', 'PCT_OF_REFERENCE'];
+const REFERENCE_KEYS = ['DAM_ACP'];
+// The grid runs at 50 Hz and is islanded long before it leaves 47.5–52.5 Hz;
+// anything outside 45–55 Hz is a typing slip, not a band.
+const FREQ_MIN = 45;
+const FREQ_MAX = 55;
+
+const blank = (v) => v === undefined || v === null || v === '';
+/** A number field: blank is null, anything else must be a finite number. */
+function numberOrNull(v, label, problems, { min = null, max = null } = {}) {
+  if (blank(v)) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) { problems.push(`${label} must be a number`); return undefined; }
+  if (min != null && n < min) { problems.push(`${label} cannot be below ${min}`); return undefined; }
+  if (max != null && n > max) { problems.push(`${label} cannot be above ${max}`); return undefined; }
+  return n;
+}
+
+/**
+ * Active slabs on the same side whose band and validity overlap this one and
+ * that start on the same day. Two such slabs leave the price of a block to
+ * whichever row the database returns first. A slab from a later date is a
+ * revision and wins, so that is not a clash.
+ */
+function clashingSlab({ side, from, to, effectiveFrom, effectiveTo, exceptId = null }) {
+  const lo = from == null ? -Infinity : from;
+  const hi = to == null ? Infinity : to;
+  return db.prepare(`
+    SELECT * FROM dsm_charge_slabs WHERE is_active = 1 AND deviation_side = ? AND effective_from = ? AND id <> ?
+  `).all(side, effectiveFrom, exceptId || '').find((r) => {
+    const rLo = r.freq_from_hz == null ? -Infinity : r.freq_from_hz;
+    const rHi = r.freq_to_hz == null ? Infinity : r.freq_to_hz;
+    const bandsMeet = lo < rHi && rLo < hi;
+    const datesMeet = (effectiveTo == null || r.effective_from <= effectiveTo) && (r.effective_to == null || r.effective_to >= effectiveFrom);
+    return bandsMeet && datesMeet;
+  }) || null;
+}
 
 // The slab register, banded low frequency to high within each side.
 router.get('/slabs', requireRole(...DSM_READ), (req, res) => {
@@ -32,6 +68,9 @@ router.get('/slabs/effective', requireRole(...DSM_READ), (req, res) => {
   if (!side || frequency_hz == null) {
     return res.status(400).json({ error: 'side and frequency_hz are required' });
   }
+  if (!SIDES.includes(String(side).toUpperCase())) return res.status(400).json({ error: `side must be one of: ${SIDES.join(', ')}` });
+  if (!Number.isFinite(Number(frequency_hz))) return res.status(400).json({ error: 'frequency_hz must be a number' });
+  if (date && !isCalendarDate(date)) return res.status(400).json({ error: 'date must be a real date (YYYY-MM-DD)' });
   const slab = getEffectiveSlab({ side: String(side).toUpperCase(), frequencyHz: Number(frequency_hz), onDate: date });
   if (!slab) return res.status(404).json({ error: `No slab covers ${side} deviation at ${frequency_hz} Hz on ${date || 'today'}` });
   res.json(slab);
@@ -46,23 +85,34 @@ router.post('/slabs', requireRole(...DSM_WRITE), (req, res) => {
     is_verified, source_note,
   } = req.body;
 
-  if (!slab_name || !deviation_side || !charge_basis || !effective_from) {
-    return res.status(400).json({ error: 'slab_name, deviation_side, charge_basis and effective_from are required' });
+  const problems = [];
+  const name = typeof slab_name === 'string' ? slab_name.trim().slice(0, 120) : '';
+  if (!name) problems.push('Slab name is required');
+  const side = String(deviation_side || '').toUpperCase();
+  if (!SIDES.includes(side)) problems.push(`Deviation side must be one of: ${SIDES.join(', ')}`);
+  const basis = String(charge_basis || '').toUpperCase();
+  if (!BASES.includes(basis)) problems.push(`Charge basis must be one of: ${BASES.join(', ')}`);
+  if (basis === 'PCT_OF_REFERENCE' && !REFERENCE_KEYS.includes(reference_price_key)) {
+    problems.push(`A percentage slab needs its reference price (${REFERENCE_KEYS.join(', ')})`);
   }
-  const side = String(deviation_side).toUpperCase();
-  if (!SIDES.includes(side)) return res.status(400).json({ error: `deviation_side must be one of: ${SIDES.join(', ')}` });
-  const basis = String(charge_basis).toUpperCase();
-  if (!BASES.includes(basis)) return res.status(400).json({ error: `charge_basis must be one of: ${BASES.join(', ')}` });
-  if (basis === 'PCT_OF_REFERENCE' && !reference_price_key) {
-    return res.status(400).json({ error: 'reference_price_key is required for a PCT_OF_REFERENCE slab' });
-  }
-  if (freq_from_hz != null && freq_to_hz != null && Number(freq_to_hz) <= Number(freq_from_hz)) {
-    return res.status(400).json({ error: 'freq_to_hz must be above freq_from_hz' });
-  }
+  const from = numberOrNull(freq_from_hz, 'Frequency from', problems, { min: FREQ_MIN, max: FREQ_MAX });
+  const to = numberOrNull(freq_to_hz, 'Frequency to', problems, { min: FREQ_MIN, max: FREQ_MAX });
+  if (from != null && to != null && to <= from) problems.push('Frequency to must be above frequency from');
+  const value = numberOrNull(charge_value, basis === 'FLAT' ? 'Rate' : 'Percentage', problems, { min: 0, max: basis === 'FLAT' ? 100000 : 1000 });
+  const cap = numberOrNull(cap_paise_per_kwh, 'Cap', problems, { min: 0 });
+  if (!blank(settlement_sign) && ![1, -1].includes(Number(settlement_sign))) problems.push('Money moves must be 1 (charge) or -1 (credit)');
+  if (!isCalendarDate(effective_from)) problems.push('Effective from must be a real date (YYYY-MM-DD)');
+  if (!blank(effective_to) && !isCalendarDate(effective_to)) problems.push('Effective to must be a real date (YYYY-MM-DD)');
+  else if (!blank(effective_to) && isCalendarDate(effective_from) && effective_to < effective_from) problems.push('Effective to is before effective from');
   // A slab is what puts money on a bill, so it cannot be marked verified while
-  // it still has no rate in it.
-  if (Number(is_verified) === 1 && charge_value == null) {
-    return res.status(400).json({ error: 'A slab cannot be marked verified without a charge_value' });
+  // it still has no rate in it, or without the notification it was checked against.
+  if (Number(is_verified) === 1 && value == null) problems.push('A slab cannot be marked verified without its rate');
+  if (Number(is_verified) === 1 && !(typeof source_note === 'string' && source_note.trim())) problems.push('Name the notification the rate was verified against');
+  if (problems.length) return res.status(400).json({ error: problems[0], problems });
+
+  const clash = clashingSlab({ side, from, to, effectiveFrom: effective_from, effectiveTo: effective_to || null });
+  if (clash) {
+    return res.status(409).json({ error: `This band overlaps "${clash.slab_name}" from the same date, so a block in it would have two prices. Close or narrow that slab first, or start this one later.` });
   }
 
   const id = newId('DSMS');
@@ -73,18 +123,18 @@ router.post('/slabs', requireRole(...DSM_WRITE), (req, res) => {
        is_verified, source_note, is_active, created_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `).run(
-    id, slab_name, side,
-    freq_from_hz == null ? null : Number(freq_from_hz),
-    freq_to_hz == null ? null : Number(freq_to_hz),
+    id, name, side,
+    from,
+    to,
     basis,
-    charge_value == null ? null : Number(charge_value),
-    reference_price_key || null,
-    cap_paise_per_kwh == null ? null : Number(cap_paise_per_kwh),
+    value,
+    basis === 'PCT_OF_REFERENCE' ? reference_price_key : null,
+    cap,
     Number(settlement_sign) === -1 ? -1 : 1,
     effective_from, effective_to || null,
     Number(is_verified) === 1 ? 1 : 0,
-    source_note || null,
-    req.user?.id || null,
+    (typeof source_note === 'string' && source_note.trim().slice(0, 300)) || null,
+    req.user?.name || null,
   );
   logAudit({ req, user: req.user, action: 'CREATE_DSM_SLAB', module: 'TRADING', entityType: 'dsm_charge_slabs', entityId: id, details: req.body });
   res.status(201).json(db.prepare('SELECT * FROM dsm_charge_slabs WHERE id = ?').get(id));
@@ -97,11 +147,26 @@ router.patch('/slabs/:id', requireRole(...DSM_WRITE), (req, res) => {
   if (!row) return res.status(404).json({ error: 'Not found' });
 
   const b = req.body || {};
-  const chargeValue = b.charge_value === undefined ? row.charge_value : (b.charge_value == null ? null : Number(b.charge_value));
-  const verified = b.is_verified === undefined ? row.is_verified : (Number(b.is_verified) === 1 ? 1 : 0);
-  if (verified === 1 && chargeValue == null) {
-    return res.status(400).json({ error: 'A slab cannot be marked verified without a charge_value' });
+  const problems = [];
+  const chargeValue = b.charge_value === undefined ? row.charge_value
+    : numberOrNull(b.charge_value, row.charge_basis === 'FLAT' ? 'Rate' : 'Percentage', problems, { min: 0, max: row.charge_basis === 'FLAT' ? 100000 : 1000 });
+  const cap = b.cap_paise_per_kwh === undefined ? row.cap_paise_per_kwh : numberOrNull(b.cap_paise_per_kwh, 'Cap', problems, { min: 0 });
+  if (b.settlement_sign !== undefined && ![1, -1].includes(Number(b.settlement_sign))) problems.push('Money moves must be 1 (charge) or -1 (credit)');
+  if (b.reference_price_key !== undefined && !blank(b.reference_price_key) && !REFERENCE_KEYS.includes(b.reference_price_key)) {
+    problems.push(`Reference price must be one of: ${REFERENCE_KEYS.join(', ')}`);
   }
+  if (!blank(b.effective_to) && !isCalendarDate(b.effective_to)) problems.push('Effective to must be a real date (YYYY-MM-DD)');
+  else if (!blank(b.effective_to) && b.effective_to < row.effective_from) problems.push('Effective to is before the slab starts');
+  const sourceNote = b.source_note === undefined ? row.source_note : (typeof b.source_note === 'string' ? b.source_note.trim().slice(0, 300) : '');
+  // A verified rate that is changed is no longer the rate that was verified:
+  // it stays verified only if this same edit says so again.
+  const rateChanged = (b.charge_value !== undefined && chargeValue !== row.charge_value)
+    || (b.cap_paise_per_kwh !== undefined && cap !== row.cap_paise_per_kwh);
+  const verified = b.is_verified !== undefined ? (Number(b.is_verified) === 1 ? 1 : 0) : (rateChanged ? 0 : row.is_verified);
+  if (verified === 1 && chargeValue == null) problems.push('A slab cannot be marked verified without its rate');
+  // The seed's own placeholder ("Band structure only…") names no notification.
+  if (verified === 1 && (!sourceNote || sourceNote === SEED_NOTE)) problems.push('Name the notification the rate was verified against');
+  if (problems.length) return res.status(400).json({ error: problems[0], problems });
 
   db.prepare(`
     UPDATE dsm_charge_slabs SET
@@ -110,12 +175,12 @@ router.patch('/slabs/:id', requireRole(...DSM_WRITE), (req, res) => {
     WHERE id = ?
   `).run(
     chargeValue,
-    b.cap_paise_per_kwh === undefined ? row.cap_paise_per_kwh : (b.cap_paise_per_kwh == null ? null : Number(b.cap_paise_per_kwh)),
+    cap,
     b.reference_price_key === undefined ? row.reference_price_key : (b.reference_price_key || null),
     b.settlement_sign === undefined ? row.settlement_sign : (Number(b.settlement_sign) === -1 ? -1 : 1),
     b.effective_to === undefined ? row.effective_to : (b.effective_to || null),
     verified,
-    b.source_note === undefined ? row.source_note : (b.source_note || null),
+    sourceNote || null,
     b.is_active === undefined ? row.is_active : (Number(b.is_active) === 0 ? 0 : 1),
     row.id,
   );
@@ -131,13 +196,20 @@ router.patch('/slabs/:id', requireRole(...DSM_WRITE), (req, res) => {
 // accepts a block's actuals, and how an unpriced block explains itself.
 router.post('/preview', requireRole(...DSM_READ), (req, res) => {
   const { deviation_mwh, deviation_mw, frequency_hz, date, time_block, reference_price_paise_per_kwh } = req.body || {};
-  if (deviation_mwh == null && deviation_mw == null) {
-    return res.status(400).json({ error: 'deviation_mwh or deviation_mw is required' });
+  if (blank(deviation_mwh) && blank(deviation_mw)) {
+    return res.status(400).json({ error: 'Enter the block deviation' });
   }
-  const mwh = deviation_mwh != null ? Number(deviation_mwh) : Number(deviation_mw) * 0.25;
+  const problems = [];
+  const given = numberOrNull(blank(deviation_mwh) ? deviation_mw : deviation_mwh, 'Deviation', problems);
+  numberOrNull(frequency_hz, 'Grid frequency', problems, { min: FREQ_MIN, max: FREQ_MAX });
+  numberOrNull(reference_price_paise_per_kwh, 'Reference price', problems, { min: 0 });
+  if (!blank(date) && !isCalendarDate(date)) problems.push('Date must be a real date (YYYY-MM-DD)');
+  if (!blank(time_block) && !(Number.isInteger(Number(time_block)) && Number(time_block) >= 1 && Number(time_block) <= 96)) problems.push('Time block must be 1 to 96');
+  if (problems.length) return res.status(400).json({ error: problems[0], problems });
+  const mwh = !blank(deviation_mwh) ? given : given * 0.25;
   const result = computeDsmCharge({
     deviationMwh: mwh,
-    frequencyHz: frequency_hz == null ? null : Number(frequency_hz),
+    frequencyHz: blank(frequency_hz) ? null : Number(frequency_hz),
     onDate: date || null,
     timeBlock: time_block || null,
     referencePricePaisePerKwh: reference_price_paise_per_kwh == null ? null : Number(reference_price_paise_per_kwh),

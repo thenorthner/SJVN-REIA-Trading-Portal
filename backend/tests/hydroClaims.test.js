@@ -5,6 +5,7 @@ import db from '../src/db/index.js';
 import { tokenFor, auth } from './helpers/reia.js';
 import { seedNjhpsAllocations } from '../src/services/hydroStationBill.js';
 import { computeTcs } from '../src/services/hydroClaims.js';
+import { nextStationDocNo, docFinancialYearShort } from '../src/services/hydroDocNo.js';
 
 // What a station bills besides its monthly energy bill: auxiliary consumption
 // and exchange-rate variation, claimed together on a bill of their own, and tax
@@ -18,6 +19,10 @@ beforeEach(() => {
     db.prepare(`DELETE FROM ${t}`).run();
   }
   db.prepare('DELETE FROM hydro_beneficiary_allocations').run();
+  // Every document the station despatches draws from one running register, so a
+  // test that reads a number off a claim starts that register where a fresh
+  // financial year starts it.
+  db.prepare(`DELETE FROM invoice_counters WHERE series_type = 'SJVN_HYDRO_DOC'`).run();
   seedNjhpsAllocations();
   contract = db.prepare(`SELECT * FROM contracts WHERE contract_no = 'PPA/SJVN/NJHPS/001'`).get();
   reia = tokenFor('COMMERCIAL_ADMIN');
@@ -170,6 +175,46 @@ describe('claiming additional charges on a bill', () => {
   });
 });
 
+describe('the number a claim goes out under', () => {
+  const claim = (body) => post('/api/hydro-billing/charges/claim', reia, {
+    contract_id: contract.id, billing_month: '2026-06', ...body,
+  });
+
+  it('takes the next number on the station\'s own run, in the year the invoice is dated', async () => {
+    // The sixteen September invoices took SJVN/2627/01/123 to /138 in one
+    // ascending run, whatever day the desk sat down to raise each of them.
+    const a = await charge({ amount: 500000, period_month: '2026-05' });
+    const first = await claim({ charge_ids: [a.body.id], bill_date: '2026-09-11' });
+    expect(first.body.bill_no).toBe('SJVN/2627/01/1');
+    expect(first.body.bill_date).toBe('2026-09-11');
+
+    const b = await charge({ charge_type: 'FERV', amount: 250000, period_month: '2026-07' });
+    const second = await claim({ billing_month: '2026-07', charge_ids: [b.body.id], bill_date: '2026-09-30' });
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    expect(second.body.bill_no).toBe('SJVN/2627/01/2');
+  });
+
+  it('numbers an invoice in the financial year it is dated in, not the one today falls in', () => {
+    // 2026-27 for a document of 11.09.2026 and of 05.01.2027 alike — the run
+    // does not restart on 1 January — and 2025-26 for one dated 31.03.2026.
+    expect(docFinancialYearShort('2026-09-11')).toBe('2627');
+    expect(docFinancialYearShort('2027-01-05')).toBe('2627');
+    expect(docFinancialYearShort('2026-03-31')).toBe('2526');
+  });
+
+  it('runs one ascending series per station per financial year', () => {
+    const njhps = { contract_no: 'PPA/SJVN/NJHPS/001' };
+    const rampur = { contract_no: 'PPA/SJVN/RHPS/001' };
+    expect(nextStationDocNo(njhps, '2026-09-11')).toBe('SJVN/2627/01/1');
+    expect(nextStationDocNo(njhps, '2026-09-30')).toBe('SJVN/2627/01/2');
+    // Rampur is 02 and counts on its own; January is still the same run.
+    expect(nextStationDocNo(rampur, '2026-09-30')).toBe('SJVN/2627/02/1');
+    expect(nextStationDocNo(njhps, '2027-01-05')).toBe('SJVN/2627/01/3');
+    // And the year before has a run of its own.
+    expect(nextStationDocNo(njhps, '2026-03-31')).toBe('SJVN/2526/01/1');
+  });
+});
+
 describe('TCS arithmetic', () => {
   it('applies the rate to the receipt when no separate basis is given', () => {
     const r = computeTcs({ amountReceived: 10000000, tcsApplicableAmount: null, tcsRatePct: 0.1 });
@@ -225,7 +270,9 @@ describe('claiming TCS from a beneficiary', () => {
       tcs_amount: 50000,
       payment_date: '2026-07-20',
     });
-    expect(r.body[0].bill_no).toMatch(/^HTCS/);
+    // On the station's own running series, not a register of its own: 01 is
+    // Nathpa Jhakri, and this is the first number the claim took.
+    expect(r.body[0].bill_no).toMatch(/^SJVN\/\d{4}\/01\/1$/);
   });
 
   it('previews the figure without raising anything', async () => {

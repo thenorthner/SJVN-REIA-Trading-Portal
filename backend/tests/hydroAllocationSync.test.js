@@ -48,6 +48,7 @@ vi.mock('../src/services/reaScraper.js', () => ({
 
 const { default: db } = await import('../src/db/index.js');
 const { newId } = await import('../src/util.js');
+const { makeUser } = await import('./helpers/reia.js');
 const { seedNjhpsAllocations } = await import('../src/services/hydroStationBill.js');
 const {
   buildMonthSheet, checkAgainstSchedule, describeChanges, parseShares, stateTotals,
@@ -63,6 +64,41 @@ const sheet = (contractId, from) => db.prepare(`
   SELECT * FROM hydro_beneficiary_allocations WHERE contract_id = ? AND effective_from = ? ORDER BY sr_no
 `).all(contractId, from);
 const pct = (rows, name) => rows.find((r) => r.beneficiary_name === name)?.pct_rea;
+
+// The master is seeded as the run of monthly sheets the stations' own bills were
+// raised on — April to September for Nathpa Jhakri, April and September for
+// Rampur — so a test about deriving a month's sheet has to put the station back
+// where it stood before that month: the sheet it names still in force and
+// nothing dated after it.
+function sheetInForceOnly(contractId, effectiveFrom) {
+  db.prepare('DELETE FROM hydro_beneficiary_allocations WHERE contract_id = ? AND effective_from > ?')
+    .run(contractId, effectiveFrom);
+  db.prepare('UPDATE hydro_beneficiary_allocations SET effective_to = NULL WHERE contract_id = ? AND effective_from = ?')
+    .run(contractId, effectiveFrom);
+  return sheet(contractId, effectiveFrom);
+}
+
+// A sheet an officer keyed in: the same figures, but with a person's name on it
+// rather than the seed's. A seeded sheet is the platform's own and the account
+// may supersede it; this one it may not.
+function deskEnteredSheet(contractId, effectiveFrom, rows) {
+  const officer = makeUser('COMMERCIAL', { name: 'Allocation Desk' });
+  const insert = db.prepare(`
+    INSERT INTO hydro_beneficiary_allocations
+      (id, contract_id, beneficiary_name, parent_state, sr_no, pct_incl_free, pct_rea,
+       is_home_state, is_rounding_balance, effective_from, source_note, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Keyed in at the desk from the REA hard copy', ?)
+  `);
+  db.transaction(() => {
+    db.prepare('DELETE FROM hydro_beneficiary_allocations WHERE contract_id = ? AND effective_from = ?')
+      .run(contractId, effectiveFrom);
+    for (const r of rows) {
+      insert.run(newId('HBA'), contractId, r.beneficiary_name, r.parent_state, r.sr_no,
+        r.pct_incl_free, r.pct_rea, r.is_home_state, r.is_rounding_balance, effectiveFrom, officer.id);
+    }
+  })();
+  return sheet(contractId, effectiveFrom);
+}
 
 let njhps;
 let rhps;
@@ -211,7 +247,11 @@ describe('bringing a station\'s sheet into line with the REA', () => {
   const noSea = async () => null;
   const withSea = async () => ({ month: '2026-09', title: 'Provisional State Energy Account for September 2026', stations: { NATHPA_JHAKRI: SEA_NJHPS } });
 
-  it('puts September\'s sheet in force and closes April\'s the day before', async () => {
+  it('puts September\'s sheet in force and closes the sheet it supersedes the day before', async () => {
+    // The desk has not entered a sheet since June, so that is the sheet the
+    // account is read against — Punjab at 11.356856 and Uttarakhand still on it.
+    sheetInForceOnly(njhps.id, '2026-06-01');
+
     const r = await syncAllocationFromRea(njhps, '2026-09', { fetchDelhiSea: withSea });
     expect(r.status).toBe('WRITTEN');
     expect(r.provisional).toBe(false);
@@ -221,10 +261,14 @@ describe('bringing a station\'s sheet into line with the REA', () => {
     const september = sheet(njhps.id, '2026-09-01');
     expect(september).toHaveLength(14);
     expect(september[0].source_note).toMatch(/^AUTO: NRPC Provisional REA 2026-09, Table C1; Delhi split per Delhi SLDC/);
-    expect(sheet(njhps.id, '2026-04-01').every((x) => x.effective_to === '2026-08-31')).toBe(true);
+    expect(sheet(njhps.id, '2026-06-01').every((x) => x.effective_to === '2026-08-31')).toBe(true);
   });
 
   it('leaves a station whose sheet already says what the account says', async () => {
+    // Rampur's April sheet is still the sheet in force, and September's account
+    // says exactly what it says.
+    sheetInForceOnly(rhps.id, '2026-04-01');
+
     const r = await syncAllocationFromRea(rhps, '2026-09', { fetchDelhiSea: noSea });
     expect(r.status).toBe('UNCHANGED');
     expect(sheet(rhps.id, '2026-09-01')).toHaveLength(0);
@@ -232,7 +276,13 @@ describe('bringing a station\'s sheet into line with the REA', () => {
   });
 
   it('never replaces a sheet the desk entered for the month, and says where it disagrees', async () => {
-    db.prepare(`UPDATE hydro_beneficiary_allocations SET effective_from = '2026-09-01' WHERE contract_id = ?`).run(njhps.id);
+    // June's figures, keyed in for September by an officer. A seeded sheet the
+    // account may supersede; this one it may not.
+    const june = sheetInForceOnly(njhps.id, '2026-06-01');
+    db.prepare(`UPDATE hydro_beneficiary_allocations SET effective_to = '2026-08-31' WHERE contract_id = ? AND effective_from = '2026-06-01'`)
+      .run(njhps.id);
+    deskEnteredSheet(njhps.id, '2026-09-01', june);
+
     const r = await syncAllocationFromRea(njhps, '2026-09', { fetchDelhiSea: noSea });
     expect(r.status).toBe('DESK_SHEET');
     expect(r.warnings.join(' ')).toMatch(/UTTARAKHAND: sheet 0\.846108%, NRPC Provisional REA 2026-09, Table C1 0\.000000%/);
@@ -240,6 +290,9 @@ describe('bringing a station\'s sheet into line with the REA', () => {
   });
 
   it('refuses an account whose entitlements do not sit with the energy scheduled', async () => {
+    // Nothing is in force for September yet, so a refusal has to leave the month
+    // without a sheet rather than write one off an account it does not trust.
+    sheetInForceOnly(njhps.id, '2026-06-01');
     const e = SEPTEMBER.data[0].entitlement_pct;
     parser.out = { ...SEPTEMBER, data: [{ ...SEPTEMBER.data[0], entitlement_pct: { ...e, PUNJAB: e.RAJASTHAN, RAJASTHAN: e.PUNJAB } }] };
     forgetParsedAccounts();

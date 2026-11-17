@@ -21,7 +21,7 @@ export function computeOaCharges({
 } = {}) {
   const qty = Number(quantum_mwh) || 0;
   const nDays = Math.max(1, Number(days) || 1);
-  const date = on_date || new Date().toISOString().slice(0, 10);
+  const date = on_date || new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
   const items = [];
   const warnings = [];
 

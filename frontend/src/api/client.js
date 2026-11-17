@@ -1004,6 +1004,7 @@ export const api = {
     removeExchange: (id, excId) => client.delete(`/trading-clients/${id}/exchanges/${excId}`).then(r => r.data),
   },
   rateMaster: {
+    meta: () => g('/masters/rates/meta'),
     list: (params) => g('/masters/rates', params),
     effective: (charge, date) => g('/masters/rates/effective', { charge, date }),
     create: (body) => p('/masters/rates', body),
@@ -1038,6 +1039,7 @@ export const api = {
     panCompliance: () => g('/tds/pan-compliance'),
   },
   oaCharges: {
+    meta: () => g('/oa-charges/meta'),
     estimate: (body) => p('/oa-charges/estimate', body),
     save: (body) => p('/oa-charges/estimate/save', body),
     forBilateral: (id) => g(`/oa-charges/estimate/${id}`),
@@ -1259,7 +1261,19 @@ export const api = {
   csvUploads: {
     meta: () => g('/csv-uploads/meta'),
     list: (params) => g('/csv-uploads', params),
-    create: (body) => p('/csv-uploads', body),
+    // The file itself goes up with the upload's fields; the server reads every row.
+    create: (fields, file) => {
+      const formData = new FormData();
+      Object.entries(fields).forEach(([k, v]) => { if (v != null && v !== '') formData.append(k, String(v)); });
+      formData.append('file', file);
+      return client.post('/csv-uploads', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
+    },
+    uploadCea: (fields, file) => {
+      const formData = new FormData();
+      Object.entries(fields).forEach(([k, v]) => formData.append(k, String(v)));
+      formData.append('file', file);
+      return client.post('/iset-reports/upload-cea', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
+    },
     downloadSample: (kind) => client.get(`/csv-uploads/sample/${kind}`, { responseType: 'blob' }).then((r) => r.data),
   },
   // The Bill section: one client-first way in to all six bill types, plus the

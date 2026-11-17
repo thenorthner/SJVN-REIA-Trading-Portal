@@ -1,13 +1,21 @@
 import { Router } from 'express';
+import multer from 'multer';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId } from '../util.js';
+import { newId, isCalendarDate } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
+import { SPECS, templateColumns, templateCsv, parseUpload, loadRows, CsvUploadError } from '../services/csvUploadImport.js';
+import { cercScraper } from '../services/cercScraper.js';
 
 const router = Router();
 router.use(requireAuth);
 
+// A day's schedule for every approval is a few thousand rows; a month's MMC
+// workbook a few megabytes. Anything far past that is the wrong file.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+
 const KINDS = ['CHARGES', 'RLDC_SCHEDULE', 'REFUND', 'REFUND_LATEST', 'MMR_EXCEL'];
+const CSV_KINDS = ['CHARGES', 'RLDC_SCHEDULE', 'REFUND', 'REFUND_LATEST'];
 
 const CHARGES_TYPES = [
   'Exchange Fee',
@@ -27,50 +35,42 @@ const UPLOAD_TYPES = [
 
 const RLDCS = ['NRLDC', 'WRLDC', 'ERLDC', 'SRLDC', 'NERLDC'];
 
-// Format examples for the uploader's "download sample" links. Illustrative
-// values only — a template's job is to show the columns, and these downloads
-// used to carry real portfolio ids, client names and application numbers off
-// the live portal.
-function sampleCsv(kind) {
-  if (kind === 'CHARGES') {
-    return 'date,portfolio_id,charge_head,amount_inr\n2026-04-01,PORTFOLIO01,Exchange Fee,1250.50\n2026-04-01,PORTFOLIO01,Clearing Charges,320.00\n';
-  }
-  if (kind === 'RLDC_SCHEDULE') {
-    return 'block,from_time,to_time,mw\n1,00:00,00:15,25\n2,00:15,00:30,25\n';
-  }
-  if (kind === 'MMR_EXCEL') {
-    return 'client_name,portfolio_id,energy_mwh,amount_inr\nSample Client A,PORTFOLIO01,1250.5,450000\nSample Client B,PORTFOLIO02,980.25,352000\n';
-  }
-  // refund / refund latest
-  return 'application_id,refund_date,amount_inr,remarks\nAPP000000001,2024-12-15,15000.00,OA refund\nAPP000000002,2024-12-20,8200.50,SLDC fee refund\n';
-}
+const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 
 router.get('/meta', requireRole(...ROLE_GROUPS.TRADING_ALL), (_req, res) => {
   res.json({
     charges_types: CHARGES_TYPES,
     upload_types: UPLOAD_TYPES,
     rldcs: RLDCS,
+    // The columns each CSV must carry, and the report its rows show up in.
+    templates: Object.fromEntries(CSV_KINDS.map((k) => [k, {
+      columns: templateColumns(k),
+      required: SPECS[k].fields.filter((f) => f.required).map((f) => f.key),
+      target: SPECS[k].target,
+    }])),
   });
 });
 
+// The template for a kind: its header row and an illustrative row or two. The
+// MMR uploader takes CERC's own workbook, which has no template to give.
 router.get('/sample/:kind', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
   const kind = String(req.params.kind || '').toUpperCase();
-  if (!KINDS.includes(kind)) return res.status(400).json({ error: 'Invalid kind' });
-  const body = sampleCsv(kind);
+  if (!CSV_KINDS.includes(kind)) {
+    return res.status(400).json({ error: kind === 'MMR_EXCEL' ? "The MMR uploader takes CERC's MMC workbook as published; it has no template." : 'Invalid kind' });
+  }
   const names = {
-    CHARGES: 'charges-upload-sample.csv',
-    RLDC_SCHEDULE: 'rldc-schedule-sample.csv',
-    REFUND: 'refund-upload-sample.csv',
-    REFUND_LATEST: 'latest-refund-upload-sample.csv',
-    MMR_EXCEL: 'mmr-upload-sample.csv',
+    CHARGES: 'charges-upload-template.csv',
+    RLDC_SCHEDULE: 'rldc-schedule-template.csv',
+    REFUND: 'refund-upload-template.csv',
+    REFUND_LATEST: 'latest-refund-upload-template.csv',
   };
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${names[kind]}"`);
-  res.send(body);
+  res.send(templateCsv(kind));
 });
 
 router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
-  const { kind } = req.query;
+  const kind = req.query.kind ? String(req.query.kind).toUpperCase() : null;
   let sql = 'SELECT * FROM csv_uploads WHERE 1=1';
   const params = [];
   if (kind) {
@@ -82,76 +82,121 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
-router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
-  const b = req.body || {};
-  const kind = String(b.upload_kind || '').toUpperCase();
+/** The upload's own fields, checked. Returns { form, errors }. */
+function checkForm(kind, b) {
   const errors = [];
-
-  if (!KINDS.includes(kind)) errors.push(`upload_kind must be one of: ${KINDS.join(', ')}`);
-  if (!String(b.filename || '').trim()) errors.push('filename is required');
-  const rowCount = Number(b.row_count);
-  if (!Number.isFinite(rowCount) || rowCount < 0) errors.push('row_count must be a non-negative number');
-
-  if (kind === 'CHARGES') {
-    if (!b.start_date) errors.push('start_date is required');
-    if (!b.end_date) errors.push('end_date is required');
-    if (b.start_date && b.end_date && b.end_date < b.start_date) errors.push('end_date cannot be before start_date');
-    if (!CHARGES_TYPES.includes(b.charges_type)) errors.push(`charges_type must be one of: ${CHARGES_TYPES.join(', ')}`);
+  const form = {};
+  const date = (field, label) => {
+    const v = String(b[field] || '').trim();
+    if (!v) errors.push(`${label} is required`);
+    else if (!isCalendarDate(v)) errors.push(`${label} "${v}" is not a date`);
+    else form[field] = v;
+  };
+  if (kind === 'CHARGES' || kind === 'REFUND' || kind === 'REFUND_LATEST') {
+    date('start_date', 'Start date');
+    date('end_date', 'End date');
+    if (form.start_date && form.end_date && form.end_date < form.start_date) errors.push('End date cannot be before the start date');
+    if (form.start_date && form.start_date > istToday()) errors.push('Start date cannot be in the future');
+    if (kind === 'CHARGES') {
+      if (!CHARGES_TYPES.includes(b.charges_type)) errors.push(`Charges type must be one of: ${CHARGES_TYPES.join(', ')}`);
+      else form.charges_type = b.charges_type;
+    } else if (!RLDCS.includes(b.rldc)) errors.push(`RLDC must be one of: ${RLDCS.join(', ')}`);
+    else form.rldc = b.rldc;
   } else if (kind === 'RLDC_SCHEDULE') {
-    if (!b.reading_date) errors.push('reading_date is required');
-    if (!String(b.revision_no || '').trim()) errors.push('revision_no is required');
-    if (!UPLOAD_TYPES.includes(b.upload_type)) errors.push(`upload_type must be one of: ${UPLOAD_TYPES.join(', ')}`);
-  } else if (kind === 'REFUND' || kind === 'REFUND_LATEST') {
-    if (!b.start_date) errors.push('start_date is required');
-    if (!b.end_date) errors.push('end_date is required');
-    if (b.start_date && b.end_date && b.end_date < b.start_date) errors.push('end_date cannot be before start_date');
-    if (!RLDCS.includes(b.rldc)) errors.push(`rldc must be one of: ${RLDCS.join(', ')}`);
+    date('reading_date', 'Reading date');
+    const rev = String(b.revision_no ?? '').trim();
+    if (!/^\d{1,4}$/.test(rev)) errors.push('Revision No. must be a whole number (0, 1, 2 …)');
+    else form.revision_no = String(Number(rev));
+    if (!UPLOAD_TYPES.includes(b.upload_type)) errors.push(`Upload type must be one of: ${UPLOAD_TYPES.join(', ')}`);
+    else form.upload_type = b.upload_type;
   } else if (kind === 'MMR_EXCEL') {
     const month = Number(b.month);
     const year = Number(b.year);
-    if (!Number.isInteger(month) || month < 1 || month > 12) errors.push('month must be 1–12');
-    if (!Number.isInteger(year) || year < 2000 || year > 2100) errors.push('year is required');
-    // Persist period as start_date = first of month for listing/filter.
+    if (!Number.isInteger(month) || month < 1 || month > 12) errors.push('Month must be 1–12');
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) errors.push('Year is required');
     if (!errors.length) {
-      b.start_date = `${year}-${String(month).padStart(2, '0')}-01`;
-      b.end_date = b.start_date;
-      b.revision_no = `${year}-${String(month).padStart(2, '0')}`;
+      form.period = `${year}-${String(month).padStart(2, '0')}`;
+      // CERC reports a month after it ends.
+      if (form.period >= istToday().slice(0, 7)) errors.push(`${form.period} is not over yet, so CERC has no report for it`);
     }
   }
+  return { form, errors };
+}
 
+router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), upload.single('file'), (req, res) => {
+  const b = req.body || {};
+  const kind = String(b.upload_kind || '').toUpperCase();
+  if (!KINDS.includes(kind)) return res.status(400).json({ error: `upload_kind must be one of: ${KINDS.join(', ')}` });
+
+  const { form, errors } = checkForm(kind, b);
+  const file = req.file;
+  if (!file) errors.push('Attach the file to upload');
+  else if (kind === 'MMR_EXCEL' ? !/\.(xlsx|xls|xlsm)$/i.test(file.originalname) : !/\.csv$/i.test(file.originalname)) {
+    errors.push(kind === 'MMR_EXCEL' ? 'The MMR report must be an Excel workbook (.xlsx)' : 'The file must be a .csv');
+  }
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
 
-  const id = newId('UPL');
-  db.prepare(`
+  const filename = String(file.originalname).trim().slice(0, 200);
+  const record = (id, rowCount, replaced, notes) => db.prepare(`
     INSERT INTO csv_uploads (
       id, upload_kind, start_date, end_date, reading_date, revision_no,
-      charges_type, upload_type, rldc, filename, row_count, status, notes, created_by
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED', ?, ?)
+      charges_type, upload_type, rldc, filename, row_count, rows_replaced, status, notes, created_by, created_by_name
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROCESSED', ?, ?, ?)
   `).run(
-    id,
-    kind,
-    b.start_date || null,
-    b.end_date || null,
-    b.reading_date || null,
-    b.revision_no || null,
-    b.charges_type || null,
-    b.upload_type || null,
-    b.rldc || null,
-    String(b.filename).trim(),
-    rowCount,
-    b.notes || null,
-    req.user?.id || null,
+    id, kind,
+    form.start_date || (form.period ? `${form.period}-01` : null),
+    form.end_date || (form.period ? `${form.period}-01` : null),
+    form.reading_date || null,
+    form.revision_no ?? form.period ?? null,
+    form.charges_type || null, form.upload_type || null, form.rldc || null,
+    filename, rowCount, replaced, notes, req.user?.id || null, req.user?.name || req.user?.email || null,
   );
+
+  const id = newId('UPL');
+  let loaded;
+  let replaced = 0;
+  let notes;
+  try {
+    if (kind === 'MMR_EXCEL') {
+      const out = cercScraper.storeUploadedReport(form.period, file.buffer);
+      loaded = out.recordsCreated;
+      notes = `CERC MMC report for ${form.period}: ${loaded} market figures read into the MMR dashboards`;
+      record(id, loaded, 0, notes);
+    } else {
+      const { rows, unknownColumns } = parseUpload(kind, file.buffer, form);
+      db.transaction(() => {
+        record(id, rows.length, 0, null);
+        ({ loaded, replaced } = loadRows(kind, id, rows, form));
+        notes = `${loaded} row${loaded === 1 ? '' : 's'} loaded into the ${SPECS[kind].target}`
+          + (replaced ? `; ${replaced} earlier row${replaced === 1 ? '' : 's'} for the same key replaced` : '')
+          + (unknownColumns.length ? `; columns not read: ${unknownColumns.join(', ')}` : '');
+        db.prepare('UPDATE csv_uploads SET row_count = ?, rows_replaced = ?, notes = ? WHERE id = ?').run(loaded, replaced, notes, id);
+      })();
+    }
+  } catch (err) {
+    const status = err instanceof CsvUploadError || kind === 'MMR_EXCEL' ? 400 : 500;
+    if (status === 500) console.error('CSV upload failed:', err);
+    return res.status(status).json({ error: err.message, errors: err.problems?.length ? err.problems : [err.message] });
+  }
 
   secureLogAudit(req, {
     action: 'CSV_UPLOAD',
     module: 'TRADING',
     entityType: 'csv_upload',
     entityId: id,
-    details: { upload_kind: kind, filename: b.filename, row_count: rowCount },
+    details: { upload_kind: kind, filename, rows_loaded: loaded, rows_replaced: replaced },
   });
 
   res.status(201).json(db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(id));
+});
+
+// multer's own refusals (a file over the cap) as the screen can read them.
+router.use((err, _req, res, next) => {
+  if (err instanceof multer.MulterError) {
+    const msg = err.code === 'LIMIT_FILE_SIZE' ? 'The file is over 15 MB. Is it the right file?' : err.message;
+    return res.status(400).json({ error: msg, errors: [msg] });
+  }
+  return next(err);
 });
 
 export default router;

@@ -67,10 +67,12 @@ describe('what a month would post', () => {
     expect(r.status).toBe(200);
     expect(r.body.bills).toHaveLength(1);
     expect(r.body.bills[0].bill_no).toBe(bill.bill_no);
-    // NRLDC fees are POSOCO's, passed through — not SJVN's sale.
-    expect(r.body.totals.sale_amount).toBeCloseTo(1574926027, -1);
+    // NRLDC fees are POSOCO's, passed through — not SJVN's sale. The sale is
+    // the June station bill on the revised AFC of 17,008,363,000: capacity
+    // 881,084,622 and energy 951,617,758, in whole rupees as a hydro bill is.
+    expect(r.body.totals.sale_amount).toBe(1832702380);
     expect(r.body.totals.nrldc_amount).toBe(646884);
-    expect(r.body.totals.total_amount).toBeCloseTo(1574926027 + 646884, -1);
+    expect(r.body.totals.total_amount).toBe(1832702380 + 646884);
   });
 
   it('ignores a draft, because a draft is not a sale', async () => {

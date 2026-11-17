@@ -1,15 +1,35 @@
 import React, { useEffect, useState } from 'react';
-import WriteOnly from '../../components/WriteOnly.jsx';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, fmtNumber } from '../../components/ui.jsx';
-import { showAlert } from '../../lib/dialogs.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate } from '../../datetime.js';
 
-const CATEGORIES = ['ISTS', 'STU', 'RLDC', 'SLDC', 'NOAR_FEE', 'OPERATING'];
+// The same lists the API accepts (GET /masters/rates/meta); these are the
+// fallback until it answers.
+const CATEGORIES = ['ISTS', 'STU', 'RLDC', 'SLDC', 'NOAR_FEE', 'OPERATING', 'EXCHANGE_FEE'];
+const UNITS = ['Rs/MWh', 'Rs/day', 'Rs/application', 'Rs/REC'];
 
 const EMPTY_NEW = { rate_category: 'STU', charge_name: '', region: '', rate_value: '', unit: 'Rs/MWh', effective_from: '', note: '' };
-const EMPTY_REVISION = { charge_name: '', rate_value: '', effective_from: '', note: '' };
+const EMPTY_REVISION = { charge_name: '', region: '', rate_value: '', effective_from: '', note: '' };
+
+const CORRIDOR_LABEL = { NR: 'Northern', WR: 'Western', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
+const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const isRate = (v) => /^\d+(\.\d{1,2})?$/.test(String(v).trim());
+
+/** Where a window stands today. */
+function windowState(r) {
+  const t = today();
+  if (r.effective_from > t) return 'UPCOMING';
+  if (r.effective_to && r.effective_to < t) return 'ENDED';
+  return 'CURRENT';
+}
 
 export default function RateMaster() {
+  const { user } = useAuth() || {};
+  const canEdit = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const [popup, setPopup] = useState(null);
+  const [lists, setLists] = useState({ categories: CATEGORIES, units: UNITS });
   const [rates, setRates] = useState([]);
   const [category, setCategory] = useState('');
   const [loading, setLoading] = useState(true);
@@ -37,30 +57,51 @@ export default function RateMaster() {
   }
 
   useEffect(() => { load(); /* eslint-disable-next-line */ }, [category]);
+  useEffect(() => { api.rateMaster.meta().then(setLists).catch(() => {}); }, []);
+
+  function refused(title, err) {
+    const data = err.response?.data || {};
+    setPopup({ title, message: data.problems ? undefined : (data.error || err.message), items: data.problems });
+  }
 
   async function submitNew(e) {
     e.preventDefault();
+    const found = [];
+    if (!newRate.charge_name.trim()) found.push('Enter the charge name.');
+    if (!isRate(newRate.rate_value)) found.push('Enter the rate in rupees, to at most two decimal places.');
+    if (!newRate.effective_from) found.push('Enter the date the rate takes effect.');
+    if (found.length) return setPopup({ title: 'Before this charge can be added', items: found });
     try {
       await api.rateMaster.create({ ...newRate, rate_value: Number(newRate.rate_value) });
       setShowNew(false); setNewRate(EMPTY_NEW); load();
+      setPopup({ tone: 'success', title: `${newRate.charge_name.trim()} added`, message: `₹${newRate.rate_value} ${newRate.unit} from ${fmtDate(newRate.effective_from)}.` });
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to create rate');
+      refused('Not added', err);
     }
   }
 
   async function submitRevision(e) {
     e.preventDefault();
+    const found = [];
+    if (!revision.charge_name) found.push('Choose the charge.');
+    if (regionsOf(revision.charge_name).length > 1 && !revision.region) found.push(`${revision.charge_name} is held per corridor: choose which one.`);
+    if (!isRate(revision.rate_value)) found.push('Enter the new rate in rupees, to at most two decimal places.');
+    if (!revision.effective_from) found.push('Enter the date the new rate takes effect.');
+    if (revision.note.trim().length < 3) found.push('Note the order or circular the new rate comes from.');
+    if (found.length) return setPopup({ title: 'Before this revision can be saved', items: found });
     try {
       await api.rateMaster.revise({ ...revision, rate_value: Number(revision.rate_value) });
       setShowRevise(false); setRevision(EMPTY_REVISION); load();
+      setPopup({ tone: 'success', title: `${revision.charge_name} revised`, message: `₹${revision.rate_value} from ${fmtDate(revision.effective_from)}. The earlier rate runs to the day before.` });
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to revise rate');
+      refused('Not revised', err);
     }
   }
 
   async function runLookup(e) {
     e.preventDefault();
     setLookupResult(null);
+    if (!lookup.charge) return setPopup({ title: 'Choose the charge to look up' });
     try {
       setLookupResult(await api.rateMaster.effective(lookup.charge, lookup.date || undefined));
     } catch (err) {
@@ -69,21 +110,42 @@ export default function RateMaster() {
   }
 
   const charges = [...new Set(rates.map(r => r.charge_name))].sort();
+  // ISTS is held once per corridor; a revision has to say which.
+  const regionsOf = (name) => [...new Set(rates.filter(r => r.charge_name === name).map(r => r.region || ''))].sort();
 
   const columns = [
     { key: 'rate_category', label: 'Category', render: r => <Badge type="primary">{r.rate_category}</Badge> },
     { key: 'charge_name', label: 'Charge' },
-    { key: 'region', label: 'Region', render: r => r.region || '—' },
+    { key: 'region', label: 'Region', render: r => (r.region ? r.region.replace(/_/g, ' ') : '—') },
     { key: 'rate_value', label: 'Rate', render: r => `₹${fmtNumber(r.rate_value, 2)}` },
     { key: 'unit', label: 'Basis' },
-    { key: 'effective_from', label: 'Effective from' },
+    { key: 'effective_from', label: 'Effective from', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effective_from)}</span> },
     {
       key: 'effective_to',
       label: 'Effective to',
-      // An open-ended window is the rate in force today.
-      render: r => (r.effective_to ? r.effective_to : <Badge type="success">Current</Badge>),
+      render: r => {
+        // Open-ended is not the same as in force: a revision dated ahead is open-ended too.
+        const state = windowState(r);
+        return (
+          <span style={{ whiteSpace: 'nowrap' }}>
+            {r.effective_to ? fmtDate(r.effective_to) : 'Open'}{' '}
+            {state === 'CURRENT' && <Badge type="success">In force</Badge>}
+            {state === 'UPCOMING' && <Badge type="primary">From {fmtDate(r.effective_from)}</Badge>}
+            {state === 'ENDED' && <Badge type="neutral">Ended</Badge>}
+          </span>
+        );
+      },
     },
-    { key: 'created_by', label: 'Source', render: r => <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.created_by || '—'}</span> },
+    {
+      key: 'note',
+      label: 'Basis of the rate',
+      render: r => (
+        <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>
+          {r.note || '—'}
+          {r.created_by && <div style={{ fontSize: 14 }}>{r.created_by === 'SYSTEM_SEED' ? 'Baseline seed' : r.created_by}</div>}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -91,18 +153,20 @@ export default function RateMaster() {
       <PageHeader
         title="Open Access Rate Master"
         subtitle="Effective-dated ISTS, STU, RLDC/SLDC and NOAR charges used to price open-access applications"
-        actions={(
+        actions={canEdit && (
           <>
-            <WriteOnly><button className="btn btn-secondary" onClick={() => setShowRevise(true)}>Revise a rate</button></WriteOnly>
-            <WriteOnly><button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New charge</button></WriteOnly>
+            <button className="btn btn-secondary" onClick={() => setShowRevise(true)}>Revise a rate</button>
+            <button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New charge</button>
           </>
         )}
       />
 
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
       <Card title="What rate applied on a date?">
-        <form onSubmit={runLookup} style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-          <Field label="Charge">
-            <select className="input" value={lookup.charge} onChange={e => setLookup({ ...lookup, charge: e.target.value })} required>
+        <form onSubmit={runLookup} noValidate style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <Field label="Charge" required>
+            <select className="input" value={lookup.charge} onChange={e => setLookup({ ...lookup, charge: e.target.value })}>
               <option value="">Select charge</option>
               {charges.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -114,8 +178,8 @@ export default function RateMaster() {
           {lookupResult && (
             <div style={{ marginLeft: 8, fontSize: 15.5 }}>
               {lookupResult.error
-                ? <span style={{ color: 'var(--danger, #b91c1c)' }}>{lookupResult.error}</span>
-                : <span><strong>₹{fmtNumber(lookupResult.rate_value, 2)}</strong> {lookupResult.unit} · in force {lookupResult.effective_from} → {lookupResult.effective_to || 'current'}</span>}
+                ? <span style={{ color: 'var(--on-red)' }}>{lookupResult.error}</span>
+                : <span><strong>₹{fmtNumber(lookupResult.rate_value, 2)}</strong> {lookupResult.unit}{lookupResult.region && lookupResult.region !== 'ALL' ? ` (${lookupResult.region})` : ''} · in force {fmtDate(lookupResult.effective_from)} → {lookupResult.effective_to ? fmtDate(lookupResult.effective_to) : 'open'}</span>}
             </div>
           )}
         </form>
@@ -126,44 +190,46 @@ export default function RateMaster() {
         actions={(
           <select className="input" value={category} onChange={e => setCategory(e.target.value)} style={{ width: 180 }}>
             <option value="">All categories</option>
-            {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+            {lists.categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
         )}
       >
-        {error && <div style={{ color: 'var(--danger, #b91c1c)', marginBottom: 10 }}>{error}</div>}
+        {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Rates are kept by the trading desk.</div>}
+        {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
         <Table columns={columns} rows={rates} loading={loading} emptyMessage="No rates configured." />
       </Card>
 
       <Modal open={showNew} onClose={() => setShowNew(false)} title="New charge">
-        <form onSubmit={submitNew}>
+        <form onSubmit={submitNew} noValidate>
+          <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
+            For a charge not in the register yet. To change the rate of one that is, use Revise a rate.
+          </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 16 }}>
             <Field label="Category" required>
               <select className="input" value={newRate.rate_category} onChange={e => setNewRate({ ...newRate, rate_category: e.target.value })}>
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {lists.categories.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Charge name" required>
-              <input className="input" value={newRate.charge_name} onChange={e => setNewRate({ ...newRate, charge_name: e.target.value })} required placeholder="e.g. Delhi STU" />
+              <input className="input" maxLength={80} value={newRate.charge_name} onChange={e => setNewRate({ ...newRate, charge_name: e.target.value })} placeholder="e.g. Rajasthan STU" />
             </Field>
-            <Field label="Region">
-              <input className="input" value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value })} placeholder="e.g. DELHI" />
+            <Field label="Region / corridor">
+              <input className="input" maxLength={40} value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value.toUpperCase() })} placeholder="e.g. RAJASTHAN, or ER for an ISTS corridor" />
             </Field>
             <Field label="Basis" required>
               <select className="input" value={newRate.unit} onChange={e => setNewRate({ ...newRate, unit: e.target.value })}>
-                <option value="Rs/MWh">Rs/MWh</option>
-                <option value="Rs/day">Rs/day</option>
-                <option value="Rs/application">Rs/application</option>
+                {lists.units.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </Field>
             <Field label="Rate (₹)" required>
-              <input type="number" step="0.01" className="input" value={newRate.rate_value} onChange={e => setNewRate({ ...newRate, rate_value: e.target.value })} required />
+              <input type="number" step="0.01" min="0" className="input" value={newRate.rate_value} onChange={e => setNewRate({ ...newRate, rate_value: e.target.value })} />
             </Field>
             <Field label="Effective from" required>
-              <input type="date" className="input" value={newRate.effective_from} onChange={e => setNewRate({ ...newRate, effective_from: e.target.value })} required />
+              <input type="date" className="input" value={newRate.effective_from} onChange={e => setNewRate({ ...newRate, effective_from: e.target.value })} />
             </Field>
           </div>
           <Field label="Note">
-            <input className="input" value={newRate.note} onChange={e => setNewRate({ ...newRate, note: e.target.value })} />
+            <input className="input" maxLength={300} value={newRate.note} onChange={e => setNewRate({ ...newRate, note: e.target.value })} placeholder="e.g. SERC order reference" />
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowNew(false)}>Cancel</button>
@@ -173,26 +239,38 @@ export default function RateMaster() {
       </Modal>
 
       <Modal open={showRevise} onClose={() => setShowRevise(false)} title="Revise a rate">
-        <form onSubmit={submitRevision}>
+        <form onSubmit={submitRevision} noValidate>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
-            The current window is closed the day before the new rate starts, so the history stays intact and non-overlapping.
+            The rate in force on that date is closed the day before, and the new one runs up to the next
+            revision already on record, so the history stays one unbroken line. A revision dated the same
+            day as an existing one corrects that rate; the old figure is kept in the audit trail.
           </p>
           <Field label="Charge" required>
-            <select className="input" value={revision.charge_name} onChange={e => setRevision({ ...revision, charge_name: e.target.value })} required>
+            <select className="input" value={revision.charge_name} onChange={e => setRevision({ ...revision, charge_name: e.target.value, region: '' })}>
               <option value="">Select charge</option>
               {charges.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </Field>
+          {regionsOf(revision.charge_name).length > 1 && (
+            <div style={{ marginTop: 12 }}>
+              <Field label="Corridor" required>
+                <select className="input" value={revision.region} onChange={e => setRevision({ ...revision, region: e.target.value })}>
+                  <option value="">Select corridor</option>
+                  {regionsOf(revision.charge_name).map(rg => <option key={rg} value={rg}>{rg === 'ALL' ? 'All-India rate' : CORRIDOR_LABEL[rg] ? `${rg} — ${CORRIDOR_LABEL[rg]}` : rg ? rg.replace(/_/g, ' ') : 'No region'}</option>)}
+                </select>
+              </Field>
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginTop: 12 }}>
             <Field label="New rate (₹)" required>
-              <input type="number" step="0.01" className="input" value={revision.rate_value} onChange={e => setRevision({ ...revision, rate_value: e.target.value })} required />
+              <input type="number" step="0.01" min="0" className="input" value={revision.rate_value} onChange={e => setRevision({ ...revision, rate_value: e.target.value })} />
             </Field>
             <Field label="Effective from" required>
-              <input type="date" className="input" value={revision.effective_from} onChange={e => setRevision({ ...revision, effective_from: e.target.value })} required />
+              <input type="date" className="input" value={revision.effective_from} onChange={e => setRevision({ ...revision, effective_from: e.target.value })} />
             </Field>
           </div>
-          <Field label="Note">
-            <input className="input" value={revision.note} onChange={e => setRevision({ ...revision, note: e.target.value })} placeholder="e.g. CERC order reference" />
+          <Field label="Order / circular" required>
+            <input className="input" maxLength={300} value={revision.note} onChange={e => setRevision({ ...revision, note: e.target.value })} placeholder="e.g. CERC order reference" />
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowRevise(false)}>Cancel</button>

@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, fmtNumber } from '../../components/ui.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate } from '../../datetime.js';
+import { askText } from '../../lib/dialogs.js';
 
 // NOC Updation (ERP).
 //
@@ -27,8 +31,36 @@ const emptyLine = () => ({
 });
 
 const title = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '');
+const MW = /^\d+(\.\d{1,2})?$/;
+
+/** Everything wrong with the form, in one list, before it goes to the server. */
+function formProblems(h, lines) {
+  const found = [];
+  if (!h.client_id) found.push('Choose the client.');
+  if (!h.noar_id.trim()) found.push('Enter the NOAR Id.');
+  if (!h.issuing_authority) found.push('Choose the RLDC / SLDC that issued the NOC.');
+  if (!h.noc_reference_no.trim()) found.push('Enter the NOC reference number.');
+  if (!h.noc_valid_from) found.push('Enter the NOC Validity From Date.');
+  if (!h.noc_valid_to) found.push('Enter the NOC Validity To Date.');
+  if (h.noc_valid_from && h.noc_valid_to && h.noc_valid_to < h.noc_valid_from) found.push('NOC Validity To Date cannot be before the From Date.');
+  lines.forEach((l, i) => {
+    const at = `Order line ${i + 1}`;
+    if (!l.valid_from || !l.valid_to) found.push(`${at}: enter both validity dates.`);
+    else if (l.valid_to < l.valid_from) found.push(`${at}: To date cannot be before the From date.`);
+    else if (h.noc_valid_from && h.noc_valid_to && (l.valid_from < h.noc_valid_from || l.valid_to > h.noc_valid_to)) {
+      found.push(`${at}: validity must sit inside the NOC validity, ${fmtDate(h.noc_valid_from)} to ${fmtDate(h.noc_valid_to)}.`);
+    }
+    if (l.hour_to <= l.hour_from) found.push(`${at}: To hour must be after the From hour.`);
+    if (!MW.test(String(l.quantum_mw).trim()) || Number(l.quantum_mw) <= 0) found.push(`${at}: quantum must be more than 0 MW, to at most two decimal places.`);
+  });
+  return found;
+}
 
 export default function NocUpdation() {
+  // Clearances are recorded and cancelled by the trading desk; the others read the register.
+  const { user } = useAuth() || {};
+  const canWrite = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const [popup, setPopup] = useState(null);
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -37,7 +69,6 @@ export default function NocUpdation() {
   const [showForm, setShowForm] = useState(false);
   const [header, setHeader] = useState(EMPTY_HEADER);
   const [lines, setLines] = useState([emptyLine()]);
-  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [detail, setDetail] = useState(null);
@@ -49,7 +80,7 @@ export default function NocUpdation() {
       setRows(list);
       setError('');
     } catch (e) {
-      setError(e?.message || 'Failed to load the NOC register');
+      setError(e?.response?.data?.error || 'Could not load the NOC register.');
     } finally {
       setLoading(false);
     }
@@ -66,67 +97,92 @@ export default function NocUpdation() {
   function openForm() {
     setHeader(EMPTY_HEADER);
     setLines([emptyLine()]);
-    setFormError('');
     setShowForm(true);
   }
 
-  // Picking a known client fills the ids the NOC is filed against.
-  function pickClient(name) {
-    setH('client_name', name);
-    const c = (meta?.clients || []).find((x) => x.client_name === name);
-    if (c) {
-      setHeader((f) => ({ ...f, client_name: name, client_id: c.id, noar_id: c.noar_id || f.noar_id }));
-    }
+  // A NOC is filed against a client on the client master; picking one fills its NOAR Id.
+  function pickClient(id) {
+    const c = (meta?.clients || []).find((x) => x.id === id);
+    setHeader((f) => ({ ...f, client_id: id, client_name: c?.client_name || '', noar_id: c?.noar_id || '' }));
   }
+
+  // The NOC's own dates are the usual validity of its lines: fill the ones left blank.
+  function setValidity(k, v) {
+    const lineKey = k === 'noc_valid_from' ? 'valid_from' : 'valid_to';
+    setH(k, v);
+    setLines((ls) => ls.map((l) => (l[lineKey] ? l : { ...l, [lineKey]: v })));
+  }
+
+  const refused = (title, err) => {
+    const data = err?.response?.data || {};
+    setPopup({ title, message: data.problems ? undefined : (data.error || err?.message), items: data.problems });
+  };
 
   async function submit(e) {
     e.preventDefault();
-    setFormError('');
+    const found = formProblems(header, lines);
+    if (found.length) return setPopup({ title: 'Before this NOC can be recorded', items: found });
     setSaving(true);
     try {
-      await api.nocUpdation.create({
+      const saved = await api.nocUpdation.create({
         ...header,
         orders: lines.map((l) => ({ ...l, quantum_mw: Number(l.quantum_mw) })),
       });
       setShowForm(false);
       await load();
+      setPopup({
+        tone: 'success',
+        title: 'NOC recorded',
+        message: `${saved.noc_reference_no} for ${saved.client_name}, valid ${fmtDate(saved.noc_valid_from)} to ${fmtDate(saved.noc_valid_to)}, with ${saved.orders?.length || 0} order line(s).`,
+      });
     } catch (err) {
-      setFormError(err?.message || 'Could not save this NOC');
+      refused('NOC not recorded', err);
     } finally {
       setSaving(false);
     }
   }
 
-  async function cancelNoc(id) {
+  async function cancelNoc(noc) {
+    const reason = await askText(`Cancel NOC ${noc.noc_reference_no}? It stays on the register as cancelled, and stops counting as ${noc.client_name}'s clearance.\n\nWhy is it being cancelled?`, { title: 'Cancel a NOC', okLabel: 'Cancel NOC' });
+    if (reason == null) return;
+    if (reason.trim().length < 3) return setPopup({ title: 'Not cancelled', message: 'Give the reason the NOC is being cancelled.' });
     try {
-      await api.nocUpdation.cancel(id, {});
+      await api.nocUpdation.cancel(noc.id, { reason: reason.trim() });
       setDetail(null);
       await load();
+      setPopup({ tone: 'success', title: 'NOC cancelled', message: `${noc.noc_reference_no} is cancelled and kept on the register.` });
     } catch (err) {
-      setError(err?.message || 'Could not cancel this NOC');
+      refused('Not cancelled', err);
     }
   }
+
+  const authorityName = (code) => meta?.authority_names?.[code] || code;
 
   const columns = useMemo(() => [
     { key: 'noc_reference_no', label: 'NOC Reference No.' },
     { key: 'client_name', label: 'Client Name' },
     { key: 'noar_id', label: 'NOAR Id' },
-    { key: 'issuing_authority', label: 'Issuing RLDC / SLDC' },
-    { key: 'noc_valid_from', label: 'Valid From' },
-    { key: 'noc_valid_to', label: 'Valid To' },
+    { key: 'issuing_authority', label: 'Issuing RLDC / SLDC', render: (r) => authorityName(r.issuing_authority) },
+    { key: 'noc_valid_from', label: 'Valid From', render: (r) => fmtDate(r.noc_valid_from) },
+    { key: 'noc_valid_to', label: 'Valid To', render: (r) => fmtDate(r.noc_valid_to) },
     { key: 'order_count', label: 'Orders' },
     { key: 'total_quantum_mw', label: 'Total MW', render: (r) => fmtNumber(r.total_quantum_mw, 2) },
     { key: 'status', label: 'Status', render: (r) => <Badge status={r.status} /> },
-  ], []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [meta]);
 
   return (
     <div className="page">
       <PageHeader
         title="NOC Updation"
         subtitle="Standing clearances issued by an RLDC or SLDC, and the blocks each one clears."
-        onAdd={openForm}
+        onAdd={canWrite ? openForm : undefined}
         addLabel="New NOC"
       />
+      <AlertPopup open={!!popup} tone={popup?.tone} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+      {!canWrite && (
+        <p style={{ color: 'var(--slate-500)', fontSize: 15.5, margin: '0 0 12px' }}>Clearances are recorded by the trading desk.</p>
+      )}
 
       {error && <div className="alert alert-error" style={{ marginBottom: 12 }}>{error}</div>}
 
@@ -136,33 +192,25 @@ export default function NocUpdation() {
           rows={rows}
           loading={loading}
           emptyMessage="No NOC has been entered yet."
-          onRowClick={(r) => api.nocUpdation.get(r.id).then(setDetail).catch(() => {})}
+          onRowClick={(r) => api.nocUpdation.get(r.id).then(setDetail).catch((err) => refused('Could not open this NOC', err))}
         />
       </Card>
 
       <Modal open={showForm} onClose={() => setShowForm(false)} title="NOC Updation" width={1100}>
-        <form onSubmit={submit}>
+        <form onSubmit={submit} noValidate>
           <h4 style={{ margin: '0 0 12px' }}>Standing Clearance</h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
             <Field label="Client Name" required>
-              <input
-                className="input" list="noc-client-names" required
-                value={header.client_name}
-                onChange={(e) => pickClient(e.target.value)}
-              />
-              <datalist id="noc-client-names">
-                {(meta?.clients || []).map((c) => <option key={c.id} value={c.client_name} />)}
-              </datalist>
+              <select className="input" required value={header.client_id} onChange={(e) => pickClient(e.target.value)}>
+                <option value="">-- select a client --</option>
+                {(meta?.clients || []).map((c) => <option key={c.id} value={c.id}>{c.client_name}</option>)}
+              </select>
             </Field>
-            <Field label="Client Id" required>
-              <input
-                className="input" required placeholder="client id of seller"
-                value={header.client_id}
-                onChange={(e) => setH('client_id', e.target.value)}
-              />
+            <Field label="Client Id">
+              <input className="input" readOnly value={header.client_id} placeholder="from the client master" />
             </Field>
             <Field label="NOAR Id" required>
-              <input className="input" required value={header.noar_id} onChange={(e) => setH('noar_id', e.target.value)} />
+              <input className="input" required maxLength={40} value={header.noar_id} onChange={(e) => setH('noar_id', e.target.value)} />
             </Field>
             <Field label="Name of the RLDC / SLDC issuing NOC" required>
               <select
@@ -171,17 +219,17 @@ export default function NocUpdation() {
                 onChange={(e) => setH('issuing_authority', e.target.value)}
               >
                 <option value="">-- select an option --</option>
-                {(meta?.issuing_authorities || []).map((a) => <option key={a} value={a}>{a}</option>)}
+                {(meta?.issuing_authorities || []).map((a) => <option key={a} value={a}>{authorityName(a) === a ? a : `${a} — ${authorityName(a)}`}</option>)}
               </select>
             </Field>
             <Field label="NOC Reference Number" required>
-              <input className="input" required value={header.noc_reference_no} onChange={(e) => setH('noc_reference_no', e.target.value)} />
+              <input className="input" required maxLength={60} value={header.noc_reference_no} onChange={(e) => setH('noc_reference_no', e.target.value)} />
             </Field>
             <Field label="NOC Validity From Date" required>
-              <input type="date" className="input" required value={header.noc_valid_from} onChange={(e) => setH('noc_valid_from', e.target.value)} />
+              <input type="date" className="input" required value={header.noc_valid_from} onChange={(e) => setValidity('noc_valid_from', e.target.value)} />
             </Field>
             <Field label="NOC Validity To Date" required>
-              <input type="date" className="input" required value={header.noc_valid_to} onChange={(e) => setH('noc_valid_to', e.target.value)} />
+              <input type="date" className="input" required min={header.noc_valid_from || undefined} value={header.noc_valid_to} onChange={(e) => setValidity('noc_valid_to', e.target.value)} />
             </Field>
           </div>
 
@@ -220,8 +268,8 @@ export default function NocUpdation() {
                         {(meta?.energy_sources || ['CONVENTIONAL', 'RENEWABLE']).map((s) => <option key={s} value={s}>{title(s)}</option>)}
                       </select>
                     </td>
-                    <td><input type="date" className="input" required value={l.valid_from} onChange={(e) => setL(i, 'valid_from', e.target.value)} /></td>
-                    <td><input type="date" className="input" required value={l.valid_to} onChange={(e) => setL(i, 'valid_to', e.target.value)} /></td>
+                    <td><input type="date" className="input" required aria-label={`Order line ${i + 1} valid from`} min={header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_from} onChange={(e) => setL(i, 'valid_from', e.target.value)} /></td>
+                    <td><input type="date" className="input" required aria-label={`Order line ${i + 1} valid to`} min={l.valid_from || header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_to} onChange={(e) => setL(i, 'valid_to', e.target.value)} /></td>
                     <td>
                       <select className="input" value={l.hour_from} onChange={(e) => setL(i, 'hour_from', e.target.value)}>
                         {BLOCKS.map((b) => <option key={b} value={b}>{b}</option>)}
@@ -234,7 +282,7 @@ export default function NocUpdation() {
                     </td>
                     <td>
                       <input
-                        type="number" step="0.01" min="0" className="input" required
+                        type="number" step="0.01" min="0.01" className="input" required aria-label={`Order line ${i + 1} quantum in MW`}
                         value={l.quantum_mw} onChange={(e) => setL(i, 'quantum_mw', e.target.value)}
                       />
                     </td>
@@ -254,8 +302,6 @@ export default function NocUpdation() {
             </table>
           </div>
 
-          {formError && <div className="alert alert-error" style={{ marginTop: 12 }}>{formError}</div>}
-
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn" onClick={() => setShowForm(false)}>Close</button>
             <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Submitting…' : 'Submit'}</button>
@@ -270,8 +316,8 @@ export default function NocUpdation() {
               <div><div className="field-label">Client</div>{detail.client_name}</div>
               <div><div className="field-label">Client Id</div>{detail.client_id}</div>
               <div><div className="field-label">NOAR Id</div>{detail.noar_id}</div>
-              <div><div className="field-label">Issuing RLDC / SLDC</div>{detail.issuing_authority}</div>
-              <div><div className="field-label">Validity</div>{detail.noc_valid_from} → {detail.noc_valid_to}</div>
+              <div><div className="field-label">Issuing RLDC / SLDC</div>{authorityName(detail.issuing_authority)}</div>
+              <div><div className="field-label">Validity</div>{fmtDate(detail.noc_valid_from)} → {fmtDate(detail.noc_valid_to)}</div>
               <div><div className="field-label">Status</div><Badge status={detail.status} /></div>
             </div>
             <Table
@@ -279,17 +325,17 @@ export default function NocUpdation() {
                 { key: 'line_no', label: '#' },
                 { key: 'direction', label: 'Injection/Drawal', render: (r) => title(r.direction) },
                 { key: 'energy_source', label: 'Energy Source', render: (r) => title(r.energy_source) },
-                { key: 'valid_from', label: 'From' },
-                { key: 'valid_to', label: 'To' },
+                { key: 'valid_from', label: 'From', render: (r) => fmtDate(r.valid_from) },
+                { key: 'valid_to', label: 'To', render: (r) => fmtDate(r.valid_to) },
                 { key: 'hours', label: 'Hours', render: (r) => `${r.hour_from} – ${r.hour_to}` },
                 { key: 'quantum_mw', label: 'MW', render: (r) => fmtNumber(r.quantum_mw, 2) },
               ]}
               rows={detail.orders || []}
               emptyMessage="No order lines on this NOC."
             />
-            {detail.status === 'ACTIVE' && (
+            {detail.status === 'ACTIVE' && canWrite && (
               <div style={{ marginTop: 16, textAlign: 'right' }}>
-                <button className="btn btn-danger" onClick={() => cancelNoc(detail.id)}>Cancel this NOC</button>
+                <button className="btn btn-danger" onClick={() => cancelNoc(detail)}>Cancel this NOC</button>
               </div>
             )}
           </>

@@ -92,10 +92,13 @@ beforeEach(() => {
   seedNjhpsAllocations();
 
   contract = db.prepare(`SELECT * FROM contracts WHERE contract_no = 'PPA/SJVN/NJHPS/001'`).get();
+  // The basis the station billed April to August 2026 on. The revised
+  // 17,008,363,000 of the CERC order of 25.08.2026 sits on
+  // hydro_station_tariffs for the year and is what June actually bills on.
   db.prepare(`
-    UPDATE contracts SET annual_afc = 14615741000, annual_design_energy_mwh = 6612000,
+    UPDATE contracts SET annual_afc = 15469579000, annual_design_energy_mwh = 6612000,
       normative_aux = 1.2, free_energy_home_state = 12, napaf_percent = 87, capacity_mw = 1500,
-      capacity_charges_total = 85000000, lps_annual_pct = 12, lps_grace_days = 0
+      capacity_charges_total = 1289131583, lps_annual_pct = 12, lps_grace_days = 0
     WHERE id = ?
   `).run(contract.id);
   contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(contract.id);
@@ -142,10 +145,17 @@ describe('E2E: NJHPS June 2026, from the allocation master to Finance', () => {
     const njhps = stations.body.find((s) => s.contract_no === 'PPA/SJVN/NJHPS/001');
     expect(njhps, 'NJHPS is not on the station list').toBeTruthy();
     expect(njhps.ready, `NJHPS is not billable: ${JSON.stringify(njhps.missing)}`).toBe(true);
-    expect(njhps.allocation_rows).toBe(15);
+    // The master holds a sheet per month of the financial year, as the REA it
+    // is drawn from moves: fifteen parties April to June, fourteen from July
+    // once Uttarakhand's share of the station went to nil.
+    expect(njhps.allocation_rows).toBe(15 * 3 + 14 * 3);
 
-    const allocations = await get(`/api/hydro-billing/allocations?contract_id=${contract.id}`, viewer);
+    // The sheet that matters is the one for the month being billed — the
+    // endpoint answers for today's month unless asked for one.
+    const allocations = await get(
+      `/api/hydro-billing/allocations?contract_id=${contract.id}&month=2026-06`, viewer);
     expect(allocations.status).toBe(200);
+    expect(allocations.body.month).toBe('2026-06');
     expect(allocations.body.rows).toHaveLength(15);
 
     // ── 2. Preview before committing anything ───────────────────────────────

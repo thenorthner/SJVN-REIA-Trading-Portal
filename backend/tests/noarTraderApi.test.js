@@ -161,8 +161,11 @@ describe('the request NOAR receives', () => {
     expect(req.body).toEqual({ FromDate: '01/09/2026', ToDate: '30/09/2026', isRejected: false });
   });
 
-  it('asks for rejected applications in a second pass, because NOAR only returns them when asked', async () => {
+  it('asks for rejected applications in a second pass only when told to — NOAR ignores the flag', async () => {
     await syncBilateralApplications({ fromDate: '2026-09-01', toDate: '2026-09-30' });
+    expect(received.map((r) => r.body.isRejected)).toEqual([false]);
+    received.length = 0;
+    await syncBilateralApplications({ fromDate: '2026-09-01', toDate: '2026-09-30', includeRejected: true });
     expect(received.map((r) => r.body.isRejected)).toEqual([false, true]);
   });
 });
@@ -269,8 +272,22 @@ describe('reconciliation', () => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(okBody(isRejected ? [application({ ApprovalNo: '', ApprovedMWH: 0, Status: 60 })] : [])));
     };
-    const r = await syncBilateralApplications({ fromDate: '2026-09-01', toDate: '2026-09-30' });
+    const r = await syncBilateralApplications({ fromDate: '2026-09-01', toDate: '2026-09-30', includeRejected: true });
     expect(r.differences[0].differences.map((d) => d.kind)).toContain('REJECTED_AT_NOAR');
+  });
+
+  it('does not take an approved application returned by the rejected pass as a rejection', async () => {
+    // Measured 28-Sep-2026: NOAR ignores isRejected and returns the same
+    // approved records to both calls. Stored as rejected, every approval read
+    // "Rejected at NOAR, still open here".
+    respondWith = (req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(okBody([application()])));
+    };
+    const r = await syncBilateralApplications({ fromDate: '2026-09-01', toDate: '2026-09-30', includeRejected: true });
+    expect(r.applications_received).toBe(1);
+    expect(db.prepare('SELECT is_rejected FROM noar_api_applications WHERE application_no = ?').get(APP_NO).is_rejected).toBe(0);
+    expect(r.differences.flatMap((d) => d.differences.map((x) => x.kind))).not.toContain('REJECTED_AT_NOAR');
   });
 
   it('reports an application NOAR holds that the platform has never filed', async () => {
@@ -324,7 +341,9 @@ describe('stub mode', () => {
     expect(r.note).toMatch(/not configured/);
     // The sample is keyed off a real transaction, so the matching path is exercised.
     expect(r.matched).toBe(1);
-    expect(db.prepare('SELECT source_env FROM noar_api_applications WHERE application_no = ?').get(APP_NO).source_env).toBe('STUB');
+    // ...but nothing invented is written into the registry copy or NOAR Approvals.
+    expect(r.stored).toBe(false);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM noar_api_applications WHERE source_env = 'STUB'").get().n).toBe(0);
   });
 
   it('defaults to the test host until PRODUCTION is chosen', () => {

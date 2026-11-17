@@ -521,7 +521,7 @@ const njhpsPpa = existingNjhpsPpa || {
   commissioned_capacity_mw: 1500,
   cod_date: '2004-05-06',
   tariff_type: 'TWO_PART',
-  tariff_per_unit: 1.25,
+  tariff_per_unit: 1.345,
   tariff_structure_json: null,
   tenure_start: '2004-05-06',
   tenure_end: '2039-05-05',
@@ -539,21 +539,49 @@ if (!existingNjhpsPpa) {
   insertContract.run(njhpsPpa);
 }
 
+// The AFC the station was billing on for 2026-27 before the CERC order of
+// 25.08.2026 in Petition 699/GT/2025 raised it to 17,008,363,000 — i.e. the
+// "already billed" basis of the Apr–Aug 2026 arrear pack. The revised figure
+// belongs to a financial year rather than to the contract, so it is held in
+// hydro_station_tariffs and overrides this for the months of that year.
+// A13, the rate for energy beyond the design energy, is a flat 1.300 on both
+// hydro stations and is never derived from A12.
+const NJHPS_AFC_2026_27_AS_BILLED = 15469579000;
 db.prepare(`
   UPDATE contracts SET normative_aux = ?, free_energy_home_state = ?, capacity_charges_total = ?,
-    annual_afc = ?, annual_design_energy_mwh = ?, napaf_percent = ?
+    annual_afc = ?, annual_design_energy_mwh = ?, napaf_percent = ?, ecr_excess_rate = ?
   WHERE id = ?
-`).run(1.2, 12, Math.round(14615741000 / 12), 14615741000, 6612000, 87, njhpsPpa.id);
+`).run(
+  1.2, 12, Math.round(NJHPS_AFC_2026_27_AS_BILLED / 12), NJHPS_AFC_2026_27_AS_BILLED,
+  6612000, 87, 1.300, njhpsPpa.id,
+);
 
-const existingBeta = db.prepare(`SELECT id FROM station_beta WHERE contract_id = ? AND period_month = '2026-05'`).get(njhpsPpa.id);
-if (!existingBeta) {
-  db.prepare(`
-    INSERT INTO station_beta (
-      id, contract_id, period_month, beta_value, station_code, station_name,
-      source, certified_on, notes, created_by
-    ) VALUES (?, ?, '2026-05', 1.00, 'NJHPS', 'NATHPA JHAKRI', 'NRPC', '2026-06-19',
-      'NRPC Average Monthly Frequency Response Performance – May 2026', ?)
-  `).run(newId('BETA'), njhpsPpa.id, 'Rahul (REIA Ops)');
+db.prepare(`
+  INSERT OR IGNORE INTO hydro_station_tariffs (
+    id, contract_id, financial_year, annual_afc, ecr_excess_rate, napaf_percent,
+    annual_design_energy_mwh, normative_aux, order_ref, updated_by
+  ) VALUES (?, ?, '2026-2027', 17008363000, 1.300, 87, 6612000, 1.2, ?, 'SEED')
+`).run('HST-NJHPS-2627', njhpsPpa.id, 'CERC order dated 25.08.2026 in Petition 699/GT/2025, tariff period 2024-29');
+
+// β as the NRPC certified it for 2026-27. April and August earned nothing, so
+// they have no row; June and July were certified at 0.600 and 0.330, which is
+// what the Apr–Aug arrear pack prints as C3. Rampur's September β of 1.000,
+// certified on 19.10.2026, is what its revision bill is raised for.
+const rhpsPpa = db.prepare(`SELECT id FROM contracts WHERE contract_no = 'PPA/SJVN/RHPS/001'`).get();
+const betas = [
+  [njhpsPpa.id, '2026-05', 1.00, 'NJHPS', 'NATHPA JHAKRI', '2026-06-19', 'NRPC Average Monthly Frequency Response Performance – May 2026'],
+  [njhpsPpa.id, '2026-06', 0.600, 'NJHPS', 'NATHPA JHAKRI', '2026-07-01', 'Revised REA dated 01.07.2026'],
+  [njhpsPpa.id, '2026-07', 0.330, 'NJHPS', 'NATHPA JHAKRI', '2026-08-03', 'Amendment REA dated 03.08.2026'],
+  ...(rhpsPpa ? [[rhpsPpa.id, '2026-09', 1.000, 'RHPS', 'RAMPUR', '2026-10-19', 'Revised REA dated 19.10.2026']] : []),
+];
+const insertBeta = db.prepare(`
+  INSERT OR IGNORE INTO station_beta (
+    id, contract_id, period_month, beta_value, station_code, station_name,
+    source, certified_on, notes, created_by
+  ) VALUES (?, ?, ?, ?, ?, ?, 'NRPC', ?, ?, ?)
+`);
+for (const [cid, month, value, code, station, certifiedOn, note] of betas) {
+  insertBeta.run(newId('BETA'), cid, month, value, code, station, certifiedOn, note, 'Rahul (REIA Ops)');
 }
 
 // ── One clear billing story for May 2026 (BFR demo) ──

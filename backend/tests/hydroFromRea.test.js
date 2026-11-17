@@ -72,8 +72,13 @@ beforeEach(() => {
   clean();
   seedNjhpsAllocations();
   njhps = db.prepare(`SELECT * FROM contracts WHERE contract_no = 'PPA/SJVN/NJHPS/001'`).get();
+  // The AFC the station was billing 2026-27 on before the CERC order of
+  // 25.08.2026 — the "as already billed" basis of the Apr–Aug arrear pack. The
+  // revised 17,008,363,000 belongs to the financial year rather than to the
+  // contract, so it sits in hydro_station_tariffs and is what these months
+  // actually bill on; this is only the figure the contract falls back to.
   db.prepare(`
-    UPDATE contracts SET annual_afc = 14615741000, annual_design_energy_mwh = 6612000, normative_aux = 1.2,
+    UPDATE contracts SET annual_afc = 15469579000, annual_design_energy_mwh = 6612000, normative_aux = 1.2,
       free_energy_home_state = 12, napaf_percent = 87, capacity_mw = 1500, status = 'ACTIVE'
     WHERE id = ?
   `).run(njhps.id);
@@ -98,11 +103,21 @@ describe('POST /hydro-billing/from-rea', () => {
     expect(june.bill_kind).toBe('PROVISIONAL');
     expect(june.rea_reference).toBe('NRPC Provisional REA 2026-06');
     // SJVN's June-2026 NJHPS bill: E2 from the REA's D2 free power, E4/E5
-    // carried from April and May, total Rs 1,574,926,027.
+    // carried from April and May, and the station block the printed bill
+    // carries on the revised AFC — AFC 17,008,363,000, ECR 1.479, capacity
+    // 881,084,622 and energy 951,617,758, Rs 1,832,702,380 together. The
+    // printed June pack adds the β incentive of 12,756,272 on top (β 0.600,
+    // certified with the revised REA of 01.07.2026) for 1,845,458,652; a bill
+    // drafted from the account has no certificate on file for the month, so
+    // the run raises it without one and says so.
     expect(june.e2_free_power_kwh).toBe(87739035);
     expect(june.e4_cum_scheduled_kwh).toBe(1445627500);
     expect(june.e5_cum_free_power_kwh).toBe(173475285);
-    expect(Math.round(june.total_charges)).toBe(1574926027);
+    expect(june.a1_afc).toBe(17008363000);
+    expect(june.a12_ecr).toBe(1.479);
+    expect(june.c2_capacity_charge).toBe(881084622);
+    expect(june.ee1_energy_charge).toBe(951617758);
+    expect(june.total_charges).toBe(1832702380);
   });
 
   it('asks for the final account before the provisional, and passes a copied link through', async () => {
@@ -169,7 +184,7 @@ describe('POST /hydro-billing/from-rea', () => {
     }
     expect(job.status).toBe('DONE');
     expect(job.months.map((m) => m.month)).toEqual(['2026-04', '2026-05', '2026-06']);
-    expect(Math.round(bill('2026-06').total_charges)).toBe(1574926027);
+    expect(bill('2026-06').total_charges).toBe(1832702380);
   });
 
   it('says plainly when a background run is unknown', async () => {

@@ -46,6 +46,14 @@ const NOT_A_BENEFICIARY = ['SURRENDERED POWER', 'PG-HVDC-NR'];
 const DELHI_LICENSEES = {
   BRPL: 'BSES RAJDHANI POWER', BYPL: 'BSES YAMUNA POWER', TPDDL: 'TPDDL', NDMC: 'NDMC', MES: 'MES',
 };
+// Which Delhi licensee takes what is left of the state's entitlement. It is a
+// matter of record rather than of size: on every month of the FY 2026-2027
+// pack TPDDL stands at 2.905400 and BSES Yamuna at 2.405400 while BSES
+// Rajdhani carries all the movement — which is also where Rampur's whole Delhi
+// share sits. Reading it off the largest share instead would move the balance
+// onto TPDDL the day Delhi's share of a station fell below about 5.31%, and
+// say nothing about having done so.
+const DELHI_BALANCE_LICENSEE = 'BSES RAJDHANI POWER';
 
 export const AUTO_PREFIX = 'AUTO:';
 const PROVISIONAL_DELHI = 'Delhi split provisional';
@@ -114,7 +122,10 @@ export function checkAgainstSchedule(entitlement, scheduledLu, tolerance = 0.5) 
  * is Table C1 for the station. `delhiSea` is the station's row from Delhi
  * SLDC's account for the same month, when it is out.
  */
-export function buildMonthSheet({ prevRows, entitlement, delhiSea = null, rajasthanShares = null }) {
+export function buildMonthSheet({
+  prevRows, entitlement, delhiSea = null, rajasthanShares = null,
+  delhiBalanceLicensee = DELHI_BALANCE_LICENSEE,
+}) {
   const problems = [];
   const notes = [];
   let provisional = false;
@@ -130,6 +141,10 @@ export function buildMonthSheet({ prevRows, entitlement, delhiSea = null, rajast
       pct_rea: r6(pct),
       pct_incl_free: r6(extra.pct_incl_free ?? pct),
       is_home_state: extra.is_home_state ? 1 : 0,
+      // The row the bill carries its rounding residues on travels with the
+      // sheet: a month derived from the account bills on the same balancing
+      // beneficiary as the month before it.
+      is_rounding_balance: was?.is_rounding_balance ? 1 : 0,
     });
   };
 
@@ -181,8 +196,13 @@ export function buildMonthSheet({ prevRows, entitlement, delhiSea = null, rajast
       if (!members.length) { problems.push(`Delhi has ${pct.toFixed(6)}% but no licensee split is known for it yet`); continue; }
       if (members.length === 1) { add(members[0].beneficiary_name, pct); continue; }
       // Until Delhi SLDC's account is out: the fixed shares stand, and the
-      // licensee that takes the balance takes the balance.
-      const balance = members.reduce((a, r) => (Number(r.pct_rea) > Number(a.pct_rea) ? r : a));
+      // licensee of record takes the balance.
+      const balanceName = String(delhiBalanceLicensee || '').toUpperCase();
+      const balance = members.find((r) => r._name === balanceName);
+      if (!balance) {
+        problems.push(`Delhi is billed through ${members.length} licensees and ${balanceName || 'none of them'} is not among them, so there is no licensee to take the balance of its ${pct.toFixed(6)}%`);
+        continue;
+      }
       const left = r6(pct - members.filter((r) => r !== balance).reduce((a, r) => a + Number(r.pct_rea), 0));
       if (left < 0) { problems.push(`Delhi's ${pct.toFixed(6)}% is less than the fixed licensee shares inside it`); continue; }
       for (const r of members) add(r.beneficiary_name, r === balance ? left : r.pct_rea);
@@ -236,7 +256,16 @@ export function stationKeyFor(contract) {
 }
 
 const dayBefore = (isoDate) => new Date(Date.parse(`${isoDate}T00:00:00Z`) - 86400000).toISOString().slice(0, 10);
-const isAuto = (row) => String(row.source_note || '').startsWith(AUTO_PREFIX);
+/**
+ * Whether a sheet is the platform's own rather than one a person entered.
+ *
+ * A sheet this sync wrote carries the auto prefix on its note; a sheet the
+ * platform was seeded with — the run of monthly sheets the stations' own bills
+ * were raised on — carries SYSTEM_SEED. Neither is the desk's work, so the
+ * account may supersede both. Only a sheet an officer keyed in is left alone.
+ */
+const isAuto = (row) => String(row.source_note || '').startsWith(AUTO_PREFIX)
+  || String(row.created_by || '') === 'SYSTEM_SEED';
 
 function rowsInForce(contractId, monthStart) {
   return db.prepare(`
@@ -259,8 +288,9 @@ function writeSheet(contract, month, rows, sourceNote, actor) {
   const insert = db.prepare(`
     INSERT INTO hydro_beneficiary_allocations
       (id, contract_id, beneficiary_name, beneficiary_id, parent_state, sr_no,
-       pct_incl_free, pct_rea, is_home_state, effective_from, effective_to, source_note, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       pct_incl_free, pct_rea, is_home_state, is_rounding_balance,
+       effective_from, effective_to, source_note, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   db.transaction(() => {
     const next = db.prepare(`
@@ -276,8 +306,8 @@ function writeSheet(contract, month, rows, sourceNote, actor) {
       .run(contract.id, monthStart);
     for (const r of rows) {
       insert.run(newId('HBA'), contract.id, r.beneficiary_name, r.beneficiary_id, r.parent_state, r.sr_no,
-        r.pct_incl_free, r.pct_rea, r.is_home_state, monthStart, next ? dayBefore(next) : null,
-        sourceNote, actor?.user?.id || null);
+        r.pct_incl_free, r.pct_rea, r.is_home_state, r.is_rounding_balance ? 1 : 0,
+        monthStart, next ? dayBefore(next) : null, sourceNote, actor?.user?.id || null);
     }
   })();
   secureLogAudit(actor, {
@@ -380,6 +410,7 @@ export async function syncAllocationFromRea(contract, month, {
     entitlement,
     delhiSea: sea?.stations?.[key] || null,
     rajasthanShares: parseShares(getParam('hydro_rajasthan_discom_shares', DEFAULT_RAJASTHAN_SHARES)),
+    delhiBalanceLicensee: getParam('hydro_delhi_balance_licensee', DELHI_BALANCE_LICENSEE),
   });
   notes.push(...built.notes);
   if (built.problems.length) return { status: 'REFUSED', reason: built.problems.join('; '), notes };
@@ -436,6 +467,7 @@ export async function confirmProvisionalDelhiSplits({ actor = null, fetchDelhiSe
       entitlement: stateTotals(rows),
       delhiSea: row,
       rajasthanShares: parseShares(getParam('hydro_rajasthan_discom_shares', DEFAULT_RAJASTHAN_SHARES)),
+      delhiBalanceLicensee: getParam('hydro_delhi_balance_licensee', DELHI_BALANCE_LICENSEE),
     });
     if (built.problems.length || built.provisional) {
       results.push({ contract_no: contract.contract_no, month, status: 'DISAGREES', reason: [...built.problems, ...built.notes].join('; ') });

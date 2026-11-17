@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId, logAudit } from '../util.js';
+import { newId, logAudit, isCalendarDate } from '../util.js';
 
 // NOC Updation (ERP).
 //
@@ -20,14 +20,56 @@ const WRITE = [...ROLE_GROUPS.TRADING_WRITE];
 const DIRECTIONS = ['INJECTION', 'DRAWAL'];
 const SOURCES = ['CONVENTIONAL', 'RENEWABLE', 'HYDRO', 'SOLAR', 'WIND'];
 
-export const ISSUING_AUTHORITIES = [
-  'NRLDC', 'WRLDC', 'SRLDC', 'ERLDC', 'NERLDC',
-  'HPSLDC', 'PSLDC', 'HSLDC', 'RSLDC', 'UPSLDC', 'UKSLDC', 'DSLDC',
-  'GSLDC', 'MSLDC', 'MPSLDC', 'CSLDC', 'GJSLDC',
-];
+// The five RLDCs and the state SLDCs. The codes already stored are kept as
+// they are; GJ is Gujarat's state code, so GSLDC is read as Goa.
+export const AUTHORITY_NAMES = {
+  NRLDC: 'Northern RLDC', WRLDC: 'Western RLDC', SRLDC: 'Southern RLDC', ERLDC: 'Eastern RLDC', NERLDC: 'North-Eastern RLDC',
+  HPSLDC: 'Himachal Pradesh SLDC', PSLDC: 'Punjab SLDC', HSLDC: 'Haryana SLDC', RSLDC: 'Rajasthan SLDC',
+  UPSLDC: 'Uttar Pradesh SLDC', UKSLDC: 'Uttarakhand SLDC', DSLDC: 'Delhi SLDC', JKSLDC: 'Jammu & Kashmir SLDC',
+  GJSLDC: 'Gujarat SLDC', MSLDC: 'Maharashtra SLDC', MPSLDC: 'Madhya Pradesh SLDC', CSLDC: 'Chhattisgarh SLDC', GSLDC: 'Goa SLDC',
+  WBSLDC: 'West Bengal SLDC', SKSLDC: 'Sikkim SLDC', BSLDC: 'Bihar SLDC', JHSLDC: 'Jharkhand SLDC', OSLDC: 'Odisha SLDC',
+  APSLDC: 'Andhra Pradesh SLDC', TGSLDC: 'Telangana SLDC', KASLDC: 'Karnataka SLDC', KLSLDC: 'Kerala SLDC', TNSLDC: 'Tamil Nadu SLDC',
+  ASLDC: 'Assam SLDC', MESLDC: 'Meghalaya SLDC', TRSLDC: 'Tripura SLDC',
+};
+export const ISSUING_AUTHORITIES = Object.keys(AUTHORITY_NAMES);
 
-const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
-const isTime = (v) => typeof v === 'string' && /^\d{2}:\d{2}$/.test(v);
+// Clearances run in 15-minute blocks: a From hour is a block start, a To hour a block end.
+const BLOCK_STARTS = Array.from({ length: 96 }, (_, i) => `${String(Math.floor(i / 4)).padStart(2, '0')}:${String((i % 4) * 15).padStart(2, '0')}`);
+const BLOCK_ENDS = [...BLOCK_STARTS, '24:00'];
+const MW = /^\d+(\.\d{1,2})?$/;
+const text = (v) => (typeof v === 'string' ? v.trim() : '');
+
+/**
+ * The bid checks read a client's standing clearance from the client master.
+ * The clearance on record that runs latest is the one in force, so the master
+ * follows it whenever one is recorded or cancelled.
+ */
+function syncClientClearance(clientId) {
+  const client = db.prepare('SELECT id, standing_clearance_no, noc_valid_till FROM trading_clients WHERE id = ?').get(clientId);
+  if (!client) return;
+  const latest = db.prepare(`
+    SELECT * FROM noc_updations WHERE client_id = ? AND status = 'ACTIVE'
+    ORDER BY noc_valid_to DESC, created_at DESC LIMIT 1
+  `).get(clientId);
+  // Whether the clearance the master holds now was put there from this register.
+  const fromRegister = !!db.prepare('SELECT 1 FROM noc_updations WHERE client_id = ? AND noc_reference_no = ?')
+    .get(clientId, client.standing_clearance_no || '');
+  if (latest) {
+    // A later clearance entered on the client master itself is not overwritten by an older one here.
+    if (!fromRegister && client.noc_valid_till && client.noc_valid_till > latest.noc_valid_to) return;
+    db.prepare(`
+      UPDATE trading_clients
+      SET noc_valid_till = ?, sldc_name = ?, standing_clearance_no = ?, noar_id = COALESCE(NULLIF(noar_id, ''), ?)
+      WHERE id = ?
+    `).run(latest.noc_valid_to, AUTHORITY_NAMES[latest.issuing_authority] || latest.issuing_authority, latest.noc_reference_no, latest.noar_id, clientId);
+    return;
+  }
+  // The last clearance this register put on the master was cancelled: the master
+  // no longer has a clearance behind it.
+  if (fromRegister) {
+    db.prepare('UPDATE trading_clients SET noc_valid_till = NULL, standing_clearance_no = NULL WHERE id = ?').run(clientId);
+  }
+}
 
 /** Reference data the form needs: the authority list and the clients to pick from. */
 router.get('/meta', requireRole(...READ), (req, res) => {
@@ -42,6 +84,7 @@ router.get('/meta', requireRole(...READ), (req, res) => {
   }
   res.json({
     issuing_authorities: ISSUING_AUTHORITIES,
+    authority_names: AUTHORITY_NAMES,
     directions: DIRECTIONS,
     energy_sources: SOURCES,
     clients,
@@ -82,44 +125,70 @@ router.get('/:id', requireRole(...READ), (req, res) => {
 });
 
 router.post('/', requireRole(...WRITE), (req, res) => {
-  const {
-    client_name, client_id, noar_id, issuing_authority, noc_reference_no,
-    noc_valid_from, noc_valid_to, orders,
-  } = req.body || {};
+  const b = req.body || {};
+  const header = {
+    client_id: text(b.client_id),
+    noar_id: text(b.noar_id),
+    issuing_authority: text(b.issuing_authority).toUpperCase(),
+    noc_reference_no: text(b.noc_reference_no),
+    noc_valid_from: text(b.noc_valid_from),
+    noc_valid_to: text(b.noc_valid_to),
+  };
+  const problems = [];
+  const client = header.client_id
+    ? db.prepare(`SELECT id, name, noar_id FROM trading_clients WHERE id = ? AND status = 'ACTIVE'`).get(header.client_id)
+    : null;
+  if (!header.client_id) problems.push('Choose the client');
+  else if (!client) problems.push('The client is not an active client in the client master');
+  if (!header.noar_id) problems.push('Enter the NOAR Id');
+  else if (header.noar_id.length > 40) problems.push('The NOAR Id is longer than 40 characters');
+  if (!header.issuing_authority) problems.push('Choose the RLDC / SLDC that issued the NOC');
+  else if (!ISSUING_AUTHORITIES.includes(header.issuing_authority)) problems.push(`"${header.issuing_authority}" is not an RLDC or SLDC on the list`);
+  if (!header.noc_reference_no) problems.push('Enter the NOC reference number');
+  else if (header.noc_reference_no.length > 60) problems.push('The NOC reference number is longer than 60 characters');
+  const fromOk = isCalendarDate(header.noc_valid_from);
+  const toOk = isCalendarDate(header.noc_valid_to);
+  if (!fromOk) problems.push(header.noc_valid_from ? `NOC Validity From Date ${header.noc_valid_from} is not a date` : 'Enter the NOC Validity From Date');
+  if (!toOk) problems.push(header.noc_valid_to ? `NOC Validity To Date ${header.noc_valid_to} is not a date` : 'Enter the NOC Validity To Date');
+  if (fromOk && toOk && header.noc_valid_to < header.noc_valid_from) problems.push('NOC Validity To Date cannot be before the From Date');
 
-  const missing = ['client_name', 'client_id', 'noar_id', 'issuing_authority', 'noc_reference_no', 'noc_valid_from', 'noc_valid_to']
-    .filter((k) => !req.body?.[k]);
-  if (missing.length) return res.status(400).json({ error: `Required: ${missing.join(', ')}` });
-  if (!isDate(noc_valid_from) || !isDate(noc_valid_to)) {
-    return res.status(400).json({ error: 'NOC validity dates must be YYYY-MM-DD' });
-  }
-  if (noc_valid_to < noc_valid_from) {
-    return res.status(400).json({ error: 'NOC Validity To Date cannot be before the From Date' });
-  }
-  if (!Array.isArray(orders) || orders.length === 0) {
-    return res.status(400).json({ error: 'At least one order line is required' });
-  }
-
+  const orders = Array.isArray(b.orders) ? b.orders : [];
+  if (!orders.length) problems.push('At least one order line is required');
   const lines = [];
-  for (let i = 0; i < orders.length; i += 1) {
-    const o = orders[i] || {};
-    const at = `order line ${i + 1}`;
+  orders.forEach((raw, i) => {
+    const o = raw || {};
+    const at = `Order line ${i + 1}`;
     const direction = String(o.direction || 'INJECTION').toUpperCase();
     const source = String(o.energy_source || 'CONVENTIONAL').toUpperCase();
-    if (!DIRECTIONS.includes(direction)) return res.status(400).json({ error: `${at}: direction must be one of ${DIRECTIONS.join(', ')}` });
-    if (!SOURCES.includes(source)) return res.status(400).json({ error: `${at}: energy_source must be one of ${SOURCES.join(', ')}` });
-    if (!isDate(o.valid_from) || !isDate(o.valid_to)) return res.status(400).json({ error: `${at}: validity dates must be YYYY-MM-DD` });
-    if (o.valid_to < o.valid_from) return res.status(400).json({ error: `${at}: To date cannot be before the From date` });
+    if (!DIRECTIONS.includes(direction)) problems.push(`${at}: direction must be one of ${DIRECTIONS.join(', ')}`);
+    if (!SOURCES.includes(source)) problems.push(`${at}: energy source must be one of ${SOURCES.join(', ')}`);
+    const vf = text(o.valid_from);
+    const vt = text(o.valid_to);
+    if (!isCalendarDate(vf) || !isCalendarDate(vt)) problems.push(`${at}: enter both validity dates`);
+    else if (vt < vf) problems.push(`${at}: To date cannot be before the From date`);
     // A line outside the NOC's own window is a clearance nobody issued.
-    if (o.valid_from < noc_valid_from || o.valid_to > noc_valid_to) {
-      return res.status(400).json({ error: `${at}: validity must sit inside the NOC validity ${noc_valid_from} to ${noc_valid_to}` });
+    else if (fromOk && toOk && (vf < header.noc_valid_from || vt > header.noc_valid_to)) {
+      problems.push(`${at}: validity must sit inside the NOC validity ${header.noc_valid_from} to ${header.noc_valid_to}`);
     }
-    if (!isTime(o.hour_from) || !isTime(o.hour_to)) return res.status(400).json({ error: `${at}: hours must be HH:MM` });
-    if (o.hour_to <= o.hour_from) return res.status(400).json({ error: `${at}: To hour must be after the From hour` });
-    const mw = Number(o.quantum_mw);
-    if (!Number.isFinite(mw) || mw <= 0) return res.status(400).json({ error: `${at}: quantum (MW) must be a positive number` });
-    lines.push({ direction, source, ...o, quantum_mw: mw, line_no: i + 1 });
-  }
+    const hf = text(o.hour_from);
+    const ht = text(o.hour_to);
+    if (!BLOCK_STARTS.includes(hf) || !BLOCK_ENDS.includes(ht)) problems.push(`${at}: hours must be 15-minute block boundaries (00:00 to 24:00)`);
+    else if (ht <= hf) problems.push(`${at}: To hour must be after the From hour`);
+    const mwText = String(o.quantum_mw ?? '').trim();
+    if (!MW.test(mwText) || Number(mwText) <= 0) problems.push(`${at}: quantum (MW) must be more than 0, to at most two decimal places`);
+    lines.push({ direction, source, valid_from: vf, valid_to: vt, hour_from: hf, hour_to: ht, quantum_mw: Number(mwText), line_no: i + 1 });
+  });
+  if (problems.length) return res.status(400).json({ error: problems[0], problems });
+
+  // The same NOC entered twice would count its MW twice.
+  const dup = db.prepare(`
+    SELECT id FROM noc_updations
+    WHERE issuing_authority = ? AND UPPER(TRIM(noc_reference_no)) = UPPER(?) AND status != 'CANCELLED'
+  `).get(header.issuing_authority, header.noc_reference_no);
+  if (dup) return res.status(409).json({ error: `NOC ${header.noc_reference_no} from ${header.issuing_authority} is already on the register` });
+
+  const { client_id, noar_id, issuing_authority, noc_reference_no, noc_valid_from, noc_valid_to } = header;
+  const client_name = client.name;
 
   const id = newId('NOC');
   const insertNoc = db.prepare(`
@@ -134,11 +203,12 @@ router.post('/', requireRole(...WRITE), (req, res) => {
   `);
   db.transaction(() => {
     insertNoc.run(id, client_name, client_id, noar_id, issuing_authority,
-      noc_reference_no, noc_valid_from, noc_valid_to, req.user?.username || req.user?.id || null);
+      noc_reference_no, noc_valid_from, noc_valid_to, req.user?.name || req.user?.username || req.user?.id || null);
     for (const l of lines) {
       insertLine.run(newId('NOCL'), id, l.line_no, l.direction, l.source,
         l.valid_from, l.valid_to, l.hour_from, l.hour_to, l.quantum_mw);
     }
+    syncClientClearance(client_id);
   })();
 
   logAudit({
@@ -155,11 +225,16 @@ router.post('/', requireRole(...WRITE), (req, res) => {
 router.patch('/:id/cancel', requireRole(...WRITE), (req, res) => {
   const noc = db.prepare('SELECT * FROM noc_updations WHERE id = ?').get(req.params.id);
   if (!noc) return res.status(404).json({ error: 'NOC not found' });
-  if (noc.status === 'CANCELLED') return res.status(400).json({ error: 'This NOC is already cancelled' });
-  db.prepare("UPDATE noc_updations SET status = 'CANCELLED', updated_at = datetime('now') WHERE id = ?").run(noc.id);
+  if (noc.status === 'CANCELLED') return res.status(409).json({ error: 'This NOC is already cancelled' });
+  const reason = text(req.body?.reason);
+  if (reason.length < 3) return res.status(400).json({ error: 'Give the reason the NOC is being cancelled' });
+  db.transaction(() => {
+    db.prepare("UPDATE noc_updations SET status = 'CANCELLED', updated_at = datetime('now') WHERE id = ?").run(noc.id);
+    syncClientClearance(noc.client_id);
+  })();
   logAudit({
     req, user: req.user, action: 'CANCEL_NOC_UPDATION', module: 'TRADING',
-    entityType: 'noc_updations', entityId: noc.id, reason: req.body?.reason,
+    entityType: 'noc_updations', entityId: noc.id, reason,
   });
   res.json(db.prepare('SELECT * FROM noc_updations WHERE id = ?').get(noc.id));
 });

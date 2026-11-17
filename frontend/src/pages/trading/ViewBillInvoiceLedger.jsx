@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import WriteOnly from '../../components/WriteOnly.jsx';
 import * as XLSX from 'xlsx';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
-import { Modal, Field, Card, fmtNumber } from '../../components/ui.jsx';
-import { askConfirm, askText } from '../../lib/dialogs.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { Modal, Field, Card, Badge, fmtNumber } from '../../components/ui.jsx';
+import { askText } from '../../lib/dialogs.js';
 
 function fmtDisplayDate(iso) {
   if (!iso) return '';
@@ -37,6 +38,19 @@ function downloadBlob(filename, blob) {
   URL.revokeObjectURL(url);
 }
 
+// Client names and remarks are typed by people; written into the print window
+// as HTML they would be read as markup.
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// Today on the desk's calendar, for the latest a payment can be dated.
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+// Raised from a settlement, so its value, client and dates are as issued.
+const isGenerated = (r) => r.generated_from === 'SETTLEMENT' || !!r.breakup_json;
+
 const BASE_EXPORT_KEYS = [
   ['#', '_row'],
   ['Client Name', 'client_name'],
@@ -47,6 +61,7 @@ const BASE_EXPORT_KEYS = [
   ['Supply From Date', 'supply_from_date'],
   ['Supply To Date', 'supply_to_date'],
   ['Invoice Generated On', 'invoice_generated_on'],
+  ['Status', 'status'],
 ];
 
 const PAYMENT_EXPORT_KEYS = [
@@ -55,39 +70,61 @@ const PAYMENT_EXPORT_KEYS = [
   ['TDS Rate(%)', 'tds_rate'],
   ['TDS Deducted (Rs)', 'tds_deducted'],
   ['Bank Name', 'bank_name'],
+  ['Outstanding (Rs.)', 'outstanding'],
   ['Remarks', 'remarks'],
 ];
+
+const MONEY_KEYS = ['invoice_amount', 'received_amount', 'tds_deducted', 'outstanding'];
+// The highest TDS rate the Act sets (s.206AA) — the API refuses more.
+const MAX_TDS_RATE = 20;
 
 /**
  * Shared ISET View Bills ledger (CSV / Excel / PDF + search + View/Edit/Cancel).
  * @param {{ billType?: string, title: string, showPaymentColumns?: boolean, product?: string, embedded?: boolean }} props
  */
 export default function ViewBillInvoiceLedger({ billType, title, showPaymentColumns = false, product = null, embedded = false }) {
+  const { user } = useAuth() || {};
+  // Mirrors the API: the desk edits, cancels and raises notes; Finance also
+  // records receipts and raises notes; management and the administrators read.
+  const canEdit = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const canPay = canEdit || user?.role === 'FINANCE_USER';
+  const canNote = canPay;
+
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [showCancelled, setShowCancelled] = useState(false);
   const [sortKey, setSortKey] = useState('invoice_date');
   const [sortDir, setSortDir] = useState('desc');
   const [editRow, setEditRow] = useState(null);
   const [payRow, setPayRow] = useState(null);
+  const [noteRow, setNoteRow] = useState(null);
   const [viewRow, setViewRow] = useState(null);
   const [form, setForm] = useState({});
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(null);   // { type: 'success' | 'error', text }
+  const [formError, setFormError] = useState('');
   const [notes, setNotes] = useState([]);
+  const [reasonCodes, setReasonCodes] = useState([]);
+
+  const say = (type, text) => setMessage(text ? { type, text } : null);
 
   function load() {
     setLoading(true);
     const params = {};
     if (billType) params.bill_type = billType;
     if (product) params.product = product;
+    if (showCancelled) params.status = 'ALL';
     api.viewBillInvoices.list(params)
       .then(setRows)
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
   }
 
-  useEffect(load, [billType, product]);
+  useEffect(load, [billType, product, showCancelled]);
+  useEffect(() => {
+    if (canNote) api.tradingNotes.reference().then((r) => setReasonCodes(r.reason_codes || [])).catch(() => {});
+  }, [canNote]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -113,9 +150,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     else { setSortKey(key); setSortDir('asc'); }
   }
 
-  // Counter + nine invoice columns + five actions, plus the six payment columns
+  // Counter + nine invoice columns + five actions, plus the seven payment columns
   // and the payment action when this ledger shows them.
-  const colCount = showPaymentColumns ? 21 : 14;
+  const colCount = showPaymentColumns ? 22 : 14;
 
   function exportKeys() {
     return showPaymentColumns ? [...BASE_EXPORT_KEYS, ...PAYMENT_EXPORT_KEYS] : BASE_EXPORT_KEYS;
@@ -128,7 +165,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
         if (key === '_row') out[label] = i + 1;
         else if (key.includes('date') || key === 'invoice_generated_on') {
           out[label] = key === 'invoice_generated_on' ? fmtGenerated(r[key]) : fmtDisplayDate(r[key]);
-        } else if (key === 'invoice_amount' || key === 'received_amount' || key === 'tds_deducted') {
+        } else if (MONEY_KEYS.includes(key)) {
           out[label] = r[key] == null ? '' : Number(r[key]).toFixed(2);
         } else out[label] = r[key] ?? '';
       }
@@ -159,13 +196,13 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     const keys = exportKeys().map(([l]) => l);
     const w = window.open('', '_blank');
     if (!w) return;
-    const head = keys.map((k) => `<th>${k}</th>`).join('');
-    const body = data.map((r) => `<tr>${keys.map((k) => `<td>${r[k] ?? ''}</td>`).join('')}</tr>`).join('');
-    w.document.write(`<!doctype html><html><head><title>${title}</title>
+    const head = keys.map((k) => `<th>${escapeHtml(k)}</th>`).join('');
+    const body = data.map((r) => `<tr>${keys.map((k) => `<td>${escapeHtml(r[k])}</td>`).join('')}</tr>`).join('');
+    w.document.write(`<!doctype html><html><head><title>${escapeHtml(title)}</title>
       <style>body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;padding:20px;font-size:13px}
       table{width:100%;border-collapse:collapse} th{background:#101a2e;color:#fff;padding:6px;text-align:left}
       td{border-bottom:1px solid #ddd;padding:6px}</style></head><body>
-      <h1>${title}</h1><table><thead><tr>${head}</tr></thead><tbody>${body || '<tr><td colspan="9">No data</td></tr>'}</tbody></table>
+      <h1>${escapeHtml(title)}</h1><table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${keys.length}">No data</td></tr>`}</tbody></table>
       </body></html>`);
     w.document.close();
     w.focus();
@@ -174,6 +211,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
 
   function openEdit(r) {
     setEditRow(r);
+    setFormError('');
     setForm({
       client_name: r.client_name,
       invoice_amount: r.invoice_amount,
@@ -185,16 +223,25 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     });
   }
 
+  // Each receipt is entered on its own and added to what came before.
   function openPay(r) {
     setPayRow(r);
+    setFormError('');
     setForm({
-      received_amount: r.received_amount ?? '',
-      payment_date: r.payment_date || '',
-      tds_rate: r.tds_rate ?? '',
-      tds_deducted: r.tds_deducted ?? '',
+      received_amount: '',
+      payment_date: todayIso(),
+      tds_rate: '',
+      tds_deducted: '',
       bank_name: r.bank_name || 'SBI',
-      remarks: r.remarks || '',
+      reference: '',
+      remarks: '',
     });
+  }
+
+  function openNote(r) {
+    setNoteRow(r);
+    setFormError('');
+    setForm({ note_type: 'DEBIT', amount: '', tax_amount: '', reason_code: 'RATE_REVISION', reason: '' });
   }
 
   async function openView(r) {
@@ -216,35 +263,34 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       const blob = await api.viewBillInvoices.downloadPdf(r.id);
       downloadBlob(`${r.invoice_no || r.id}.pdf`, blob);
     } catch (err) {
-      setMessage(err.response?.data?.error || 'PDF download failed');
+      say('error', err.response?.data?.error || 'PDF download failed');
     }
   }
 
-  async function raiseNote(r) {
-    const note_type = (await askText('Enter note type: DEBIT or CREDIT', { defaultValue: 'DEBIT' }));
-    if (!note_type || !['DEBIT', 'CREDIT'].includes(note_type.toUpperCase())) return;
-    const amount = Number((await askText('Enter note amount', { defaultValue: '0' })));
-    if (!Number.isFinite(amount) || amount <= 0) return;
-    const reason = (await askText('Enter reason / remarks', { defaultValue: '', required: false })) || '';
-    const tax = Number((await askText('Tax on the note (0 if none)', { defaultValue: '0' })) || 0);
+  async function saveNote(e) {
+    e.preventDefault();
+    setBusy(true);
+    setFormError('');
     try {
       await api.tradingNotes.create({
-        note_type: note_type.toUpperCase(),
-        taxable_amount: amount,
-        tax_amount: Number.isFinite(tax) && tax > 0 ? tax : 0,
-        reason,
-        reason_code: 'RATE_REVISION',
-        client_id: r.client_id || r.clientId || null,
-        billing_period: String(r.supply_from_date || r.invoice_date || '').slice(0, 7),
-        delivery_date: r.supply_from_date || null,
-        quantum_mwh: r.quantum_mwh ?? null,
-        rate_per_unit: r.rate_per_unit ?? null,
-        view_bill_invoice_id: r.id,
+        note_type: form.note_type,
+        taxable_amount: Number(form.amount),
+        tax_amount: Number(form.tax_amount || 0),
+        reason: form.reason.trim(),
+        reason_code: form.reason_code,
+        billing_period: String(noteRow.supply_from_date || noteRow.invoice_date || '').slice(0, 7),
+        delivery_date: noteRow.supply_from_date || null,
+        quantum_mwh: noteRow.quantum_mwh ?? null,
+        rate_per_unit: noteRow.rate_per_unit ?? null,
+        view_bill_invoice_id: noteRow.id,
       });
-      setMessage(`Note drafted for ${r.invoice_no} — it takes effect once someone else approves it in Billing & Settlement`);
-      if (viewRow?.id === r.id) openView(r);
+      say('success', `Note drafted for ${noteRow.invoice_no} — it takes effect once someone else approves it in Billing & Settlement`);
+      setNoteRow(null);
+      if (viewRow?.id === noteRow.id) openView(noteRow);
     } catch (err) {
-      setMessage(err.response?.data?.error || 'Failed to draft the note');
+      setFormError(err.response?.data?.error || 'Failed to draft the note');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -255,21 +301,22 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       await api.tradingNotes.cancel(note.id, { reason });
       if (viewRow) openView(viewRow);
     } catch (err) {
-      setMessage(err.response?.data?.error || 'Failed to cancel note');
+      say('error', err.response?.data?.error || 'Failed to cancel note');
     }
   }
 
   async function saveEdit(e) {
     e.preventDefault();
     setBusy(true);
-    setMessage('');
+    setFormError('');
     try {
-      await api.viewBillInvoices.update(editRow.id, form);
+      // A bill raised from a settlement takes only its remarks.
+      await api.viewBillInvoices.update(editRow.id, isGenerated(editRow) ? { remarks: form.remarks } : form);
+      say('success', `Updated ${editRow.invoice_no}`);
       setEditRow(null);
-      setMessage(`Updated ${editRow.invoice_no}`);
       load();
     } catch (err) {
-      setMessage(err.response?.data?.error || 'Update failed');
+      setFormError(err.response?.data?.error || 'Update failed');
     } finally {
       setBusy(false);
     }
@@ -278,30 +325,30 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
   async function savePay(e) {
     e.preventDefault();
     setBusy(true);
-    setMessage('');
+    setFormError('');
     try {
-      await api.viewBillInvoices.recordPayment(payRow.id, form);
+      const saved = await api.viewBillInvoices.recordPayment(payRow.id, form);
+      const left = saved?.standing?.outstanding;
+      say('success', `Payment saved for ${payRow.invoice_no}${left != null ? ` — ₹${fmtNumber(left, 2)} still outstanding` : ''}`);
       setPayRow(null);
-      setMessage(`Payment saved for ${payRow.invoice_no}`);
       load();
     } catch (err) {
-      setMessage(err.response?.data?.error || 'Payment save failed');
+      setFormError(err.response?.data?.error || 'Payment save failed');
     } finally {
       setBusy(false);
     }
   }
 
   async function cancelInv(r) {
-    if (!(await askConfirm(`Cancel invoice ${r.invoice_no}?`))) return;
-    const reason = (await askText('Cancellation reason', { defaultValue: '' }));
-    if (reason == null) return;
-    setMessage('');
+    const reason = await askText(`Why is ${r.invoice_no} being cancelled? A cancelled invoice cannot be brought back.`, { title: 'Cancel invoice', okLabel: 'Cancel the invoice' });
+    if (!reason || !reason.trim()) return;
+    say(null);
     try {
-      await api.viewBillInvoices.cancel(r.id, { reason });
-      setMessage(`Cancelled ${r.invoice_no}`);
+      await api.viewBillInvoices.cancel(r.id, { reason: reason.trim() });
+      say('success', `Cancelled ${r.invoice_no}`);
       load();
     } catch (err) {
-      setMessage(err.response?.data?.error || 'Cancel failed');
+      say('error', err.response?.data?.error || 'Cancel failed');
     }
   }
 
@@ -327,6 +374,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     );
   };
 
+  const live = (r) => r.status !== 'CANCELLED';
+  const generatedEdit = editRow && isGenerated(editRow);
+
   return (
     <div className={embedded ? undefined : 'report-shell'}>
       <div className="form-section-header" style={{ marginTop: 0 }}>{title}</div>
@@ -337,6 +387,10 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             <button type="button" className="btn btn-sm btn-navy" onClick={exportExcel}>Excel</button>
             <button type="button" className="btn btn-sm btn-navy" onClick={exportPdf}>PDF</button>
           </div>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
+            Show cancelled
+          </label>
           <label className="report-search">
             Search:
             <input
@@ -349,7 +403,11 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
           </label>
         </div>
 
-        {message && <div className="alert alert-success" role="status">{message}</div>}
+        {message && (
+          <div className={`alert ${message.type === 'error' ? 'alert-error' : 'alert-success'}`} role={message.type === 'error' ? 'alert' : 'status'}>
+            {message.text}
+          </div>
+        )}
 
         <div className="report-table-wrap">
           <table className="report-table">
@@ -372,6 +430,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                     <th scope="col" className="num">TDS Rate(%)</th>
                     <th scope="col" className="num">TDS Deducted (Rs)</th>
                     <th scope="col">Bank Name</th>
+                    {sortTh('outstanding', 'Outstanding (Rs.)', 'num')}
                     <th scope="col">Remarks</th>
                   </>
                 )}
@@ -389,10 +448,14 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
               ) : filtered.length === 0 ? (
                 <tr><td className="empty-cell" colSpan={colCount}>No data available in table</td></tr>
               ) : filtered.map((r, i) => (
-                <tr key={r.id}>
+                <tr key={r.id} style={live(r) ? undefined : { opacity: 0.6 }}>
                   <td>{i + 1}</td>
                   <td>{r.client_name}</td>
-                  <td><Link className="btn-link" to={`/invoices/view-bill/${r.id}`}>{r.invoice_no}</Link></td>
+                  <td>
+                    <Link className="btn-link" to={`/invoices/view-bill/${r.id}`}>{r.invoice_no}</Link>
+                    {!live(r) && <> <Badge status="CANCELLED">Cancelled</Badge></>}
+                    {live(r) && r.settlement_basis === 'PROVISIONAL' && <> <Badge type="warning">Provisional</Badge></>}
+                  </td>
                   <td className="num">{fmtNumber(r.invoice_amount, 2)}</td>
                   <td>{fmtDisplayDate(r.invoice_date)}</td>
                   <td>{fmtDisplayDate(r.invoice_due_date)}</td>
@@ -403,9 +466,10 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                     <>
                       <td className="num">{r.received_amount != null ? fmtNumber(r.received_amount, 0) : ''}</td>
                       <td>{fmtDisplayDate(r.payment_date)}</td>
-                      <td className="num">{r.tds_rate != null ? r.tds_rate : ''}</td>
-                      <td className="num">{r.tds_deducted != null ? fmtNumber(r.tds_deducted, 1) : ''}</td>
+                      <td className="num">{r.received_amount != null && r.tds_rate != null ? r.tds_rate : ''}</td>
+                      <td className="num">{r.received_amount != null && r.tds_deducted != null ? fmtNumber(r.tds_deducted, 1) : ''}</td>
                       <td>{r.bank_name || ''}</td>
+                      <td className="num">{live(r) && r.outstanding != null ? fmtNumber(r.outstanding, 2) : ''}</td>
                       <td title={r.remarks || ''}>{r.remarks || ''}</td>
                     </>
                   )}
@@ -414,22 +478,22 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                   </td>
                   {showPaymentColumns && (
                     <td>
-                      {r.received_amount != null ? '—' : (
-                        <button type="button" className="btn-link" onClick={() => openPay(r)}>Payment Details</button>
-                      )}
+                      {!live(r) ? '—'
+                        : !(r.outstanding > 0) ? 'Paid'
+                          : canPay ? <button type="button" className="btn-link" onClick={() => openPay(r)}>Payment Details</button> : '—'}
                     </td>
                   )}
                   <td>
-                    <button type="button" className="btn-link" onClick={() => openEdit(r)}>Edit</button>
+                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => openEdit(r)}>Edit</button> : '—'}
                   </td>
                   <td>
                     <button type="button" className="btn-link" onClick={() => downloadInvoicePdf(r)}>PDF</button>
                   </td>
                   <td>
-                    <button type="button" className="btn-link" onClick={() => raiseNote(r)}>Note</button>
+                    {canNote && live(r) ? <button type="button" className="btn-link" onClick={() => openNote(r)}>Note</button> : '—'}
                   </td>
                   <td>
-                    <WriteOnly><button type="button" className="btn-link" onClick={() => cancelInv(r)}>Cancel</button></WriteOnly>
+                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => cancelInv(r)}>Cancel</button> : '—'}
                   </td>
                 </tr>
               ))}
@@ -467,24 +531,30 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             <div><strong>Status:</strong> {viewRow.status}</div>
             {viewRow.supersedes_invoice_id && <div><strong>Replaces:</strong> {viewRow.supersedes_invoice_id}</div>}
             {viewRow.superseded_by_invoice_id && <div><strong>Replaced By:</strong> {viewRow.superseded_by_invoice_id}</div>}
-            {viewRow.cancel_reason && <div><strong>Cancel Reason:</strong> {viewRow.cancel_reason}</div>}
-            {viewRow.received_amount != null && (
+            {viewRow.cancel_reason && <div><strong>Cancel Reason:</strong> {viewRow.cancel_reason}{viewRow.cancelled_by ? ` (${viewRow.cancelled_by})` : ''}</div>}
+            {Array.isArray(viewRow.payments) && viewRow.payments.length > 0 && (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--slate-200)' }}>
-                <div><strong>Received:</strong> ₹{fmtNumber(viewRow.received_amount, 2)}</div>
-                <div><strong>Payment Date:</strong> {fmtDisplayDate(viewRow.payment_date)}</div>
-                <div><strong>TDS:</strong> {viewRow.tds_rate}% · ₹{fmtNumber(viewRow.tds_deducted, 2)}</div>
-                <div><strong>Bank:</strong> {viewRow.bank_name}</div>
-                <div><strong>Remarks:</strong> {viewRow.remarks || '—'}</div>
+                <div><strong>Payments received</strong></div>
+                {viewRow.payments.map((p) => (
+                  <div key={p.id}>
+                    {fmtDisplayDate(p.payment_date)} · ₹{fmtNumber(p.amount, 2)}
+                    {Number(p.tds_deducted) ? ` + TDS ₹${fmtNumber(p.tds_deducted, 2)}` : ''}
+                    {p.bank_name ? ` · ${p.bank_name}` : ''}
+                  </div>
+                ))}
               </div>
+            )}
+            {viewRow.standing && viewRow.status !== 'CANCELLED' && (
+              <div style={{ marginTop: 8 }}><strong>Outstanding:</strong> ₹{fmtNumber(viewRow.standing.outstanding, 2)}</div>
             )}
             <div style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid var(--slate-200)' }}>
               <div><strong>Debit / Credit Notes</strong></div>
               {notes.length ? notes.map((n) => (
                 <div key={n.id} style={{ marginTop: 6 }}>
                   {n.note_no} · {n.note_type} · ₹{fmtNumber(n.amount, 2)} · {n.status}
-                  {n.status !== 'CANCELLED' && (
+                  {canNote && !['CANCELLED', 'REJECTED', 'SETTLED'].includes(n.status) && (
                     <>
-                      {' '}<WriteOnly><button type="button" className="btn-link" onClick={() => cancelNote(n)}>Cancel</button></WriteOnly>
+                      {' '}<button type="button" className="btn-link" onClick={() => cancelNote(n)}>Cancel</button>
                     </>
                   )}
                 </div>
@@ -497,14 +567,25 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       {editRow && (
         <Modal open onClose={() => setEditRow(null)} title={`Edit · ${editRow.invoice_no}`} width={520}>
           <form onSubmit={saveEdit}>
+            {generatedEdit && (
+              <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>
+                This invoice was raised from the settlement, so its amount, client and dates stay as issued.
+                Correct them with a debit or credit note; only the remarks can be changed here.
+              </div>
+            )}
+            {formError && <div className="alert alert-error" role="alert">{formError}</div>}
             <div style={{ display: 'grid', gap: 12 }}>
-              <Field label="Client Name"><input className="input" value={form.client_name} onChange={(e) => setForm({ ...form, client_name: e.target.value })} /></Field>
-              <Field label="Invoice Amount"><input type="number" step="any" className="input" value={form.invoice_amount} onChange={(e) => setForm({ ...form, invoice_amount: e.target.value })} /></Field>
+              <Field label="Client Name" required>
+                <input className="input" value={form.client_name} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, client_name: e.target.value })} />
+              </Field>
+              <Field label="Invoice Amount" required>
+                <input type="number" step="any" min="0.01" className="input" value={form.invoice_amount} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_amount: e.target.value })} />
+              </Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="Invoice Date"><input type="date" className="input" value={form.invoice_date} onChange={(e) => setForm({ ...form, invoice_date: e.target.value })} /></Field>
-                <Field label="Due Date"><input type="date" className="input" value={form.invoice_due_date} onChange={(e) => setForm({ ...form, invoice_due_date: e.target.value })} /></Field>
-                <Field label="Supply From"><input type="date" className="input" value={form.supply_from_date} onChange={(e) => setForm({ ...form, supply_from_date: e.target.value })} /></Field>
-                <Field label="Supply To"><input type="date" className="input" value={form.supply_to_date} onChange={(e) => setForm({ ...form, supply_to_date: e.target.value })} /></Field>
+                <Field label="Invoice Date" required><input type="date" className="input" value={form.invoice_date} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_date: e.target.value })} /></Field>
+                <Field label="Due Date"><input type="date" className="input" value={form.invoice_due_date} min={form.invoice_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, invoice_due_date: e.target.value })} /></Field>
+                <Field label="Supply From"><input type="date" className="input" value={form.supply_from_date} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_from_date: e.target.value })} /></Field>
+                <Field label="Supply To"><input type="date" className="input" value={form.supply_to_date} min={form.supply_from_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_to_date: e.target.value })} /></Field>
               </div>
               <Field label="Remarks"><input className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
             </div>
@@ -519,19 +600,65 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       {payRow && (
         <Modal open onClose={() => setPayRow(null)} title={`Payment Details · ${payRow.invoice_no}`} width={480}>
           <form onSubmit={savePay}>
+            <p style={{ marginTop: 0 }}>
+              Outstanding: <strong>₹{fmtNumber(payRow.outstanding, 2)}</strong>
+              {payRow.received_amount != null ? ` (₹${fmtNumber(payRow.received_amount, 2)} received so far)` : ''}.
+              Enter this receipt only; it is added to any received before.
+            </p>
+            {formError && <div className="alert alert-error" role="alert">{formError}</div>}
             <div style={{ display: 'grid', gap: 12 }}>
-              <Field label="Received Amount (Rs.)"><input type="number" step="any" className="input" value={form.received_amount} onChange={(e) => setForm({ ...form, received_amount: e.target.value })} required /></Field>
-              <Field label="Date of Payment"><input type="date" className="input" value={form.payment_date} onChange={(e) => setForm({ ...form, payment_date: e.target.value })} required /></Field>
+              <Field label="Received Amount (Rs.)" required><input type="number" step="any" min="0.01" max={payRow.outstanding} className="input" value={form.received_amount} onChange={(e) => setForm({ ...form, received_amount: e.target.value })} required /></Field>
+              <Field label="Date of Payment" required><input type="date" className="input" value={form.payment_date} min={payRow.invoice_date || undefined} max={todayIso()} onChange={(e) => setForm({ ...form, payment_date: e.target.value })} required /></Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="TDS Rate (%)"><input type="number" step="any" className="input" value={form.tds_rate} onChange={(e) => setForm({ ...form, tds_rate: e.target.value })} /></Field>
-                <Field label="TDS Deducted (Rs)"><input type="number" step="any" className="input" value={form.tds_deducted} onChange={(e) => setForm({ ...form, tds_deducted: e.target.value })} /></Field>
+                <Field label="TDS Rate (%)"><input type="number" step="any" min="0" max={MAX_TDS_RATE} className="input" value={form.tds_rate} onChange={(e) => setForm({ ...form, tds_rate: e.target.value })} /></Field>
+                <Field label="TDS Deducted (Rs)"><input type="number" step="any" min="0" className="input" value={form.tds_deducted} onChange={(e) => setForm({ ...form, tds_deducted: e.target.value })} /></Field>
               </div>
-              <Field label="Bank Name"><input className="input" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} /></Field>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Field label="Bank Name"><input className="input" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} /></Field>
+                <Field label="UTR / Reference"><input className="input" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
+              </div>
               <Field label="Remarks"><input className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button type="button" className="btn btn-outline" onClick={() => setPayRow(null)}>Close</button>
               <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Payment'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {noteRow && (
+        <Modal open onClose={() => setNoteRow(null)} title={`Debit / Credit Note · ${noteRow.invoice_no}`} width={480}>
+          <form onSubmit={saveNote}>
+            <p style={{ marginTop: 0 }}>
+              Against {noteRow.client_name}'s invoice of ₹{fmtNumber(noteRow.invoice_amount, 2)}. The note is a draft until someone else approves it in Billing &amp; Settlement.
+            </p>
+            {formError && <div className="alert alert-error" role="alert">{formError}</div>}
+            <div style={{ display: 'grid', gap: 12 }}>
+              <Field label="Note Type" required>
+                <select className="input" value={form.note_type} onChange={(e) => setForm({ ...form, note_type: e.target.value })} required>
+                  <option value="DEBIT">Debit note — the client owes more</option>
+                  <option value="CREDIT">Credit note — the client owes less</option>
+                </select>
+              </Field>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <Field label="Amount (Rs.)" required><input type="number" step="any" min="0.01" className="input" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></Field>
+                <Field label="Tax on the note (Rs.)"><input type="number" step="any" min="0" className="input" value={form.tax_amount} placeholder="0 if none" onChange={(e) => setForm({ ...form, tax_amount: e.target.value })} /></Field>
+              </div>
+              <Field label="Reason" required>
+                <select className="input" value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value })} required>
+                  {(reasonCodes.length ? reasonCodes : ['RATE_REVISION', 'OTHER']).map((c) => (
+                    <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Details" required>
+                <input className="input" value={form.reason} required onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="What the note corrects" />
+              </Field>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setNoteRow(null)}>Close</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Draft the note'}</button>
             </div>
           </form>
         </Modal>

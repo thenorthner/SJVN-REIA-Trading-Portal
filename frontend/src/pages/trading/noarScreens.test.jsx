@@ -14,6 +14,7 @@ vi.mock('../../api/client.js', () => {
     nocUpdation: {
       list: () => Promise.resolve(state.nocs),
       get: () => Promise.resolve(state.detail),
+      meta: () => Promise.resolve({ authority_names: { HPSLDC: 'Himachal Pradesh SLDC' } }),
     },
     bids: { standingClearance: () => (state.clearance ? Promise.resolve(state.clearance) : Promise.reject(new Error('none'))) },
     isetReports: {
@@ -56,11 +57,22 @@ describe('standing clearance registry', () => {
       { id: 'N2', client_id: 'TCL-1', client_name: 'Alpha Discom', noar_id: 'NOAR-1', issuing_authority: 'HPSLDC', noc_reference_no: 'NOC/2', noc_valid_from: iso(-10), noc_valid_to: iso(200), status: 'ACTIVE', order_count: 1, total_quantum_mw: 29.29 },
     ];
     await render(NOARRegistry);
-    // The one that ended five days ago is expired; the other is active.
+    // The one that ended five days ago is expired; the other is active — and
+    // renews it, so the client is covered and nothing is "exposed".
+    expect(host.textContent).toMatch(/Expired/);
+    expect(host.textContent).toMatch(/Renewed/);
+    expect(host.textContent).toMatch(/Active today/);
+    expect(host.textContent).not.toMatch(/Trading is exposed/);
+  });
+
+  it('calls a client exposed only when no later clearance covers it', async () => {
+    state.nocs = [
+      { id: 'N1', client_id: 'TCL-1', client_name: 'Alpha Discom', noar_id: 'NOAR-1', issuing_authority: 'HPSLDC', noc_reference_no: 'NOC/1', noc_valid_from: iso(-120), noc_valid_to: iso(-5), status: 'ACTIVE', order_count: 2, total_quantum_mw: 30 },
+      { id: 'N4', client_id: 'TCL-9', client_name: 'Gamma Power', noar_id: 'NOAR-9', issuing_authority: 'PSLDC', noc_reference_no: 'NOC/4', noc_valid_from: iso(-10), noc_valid_to: iso(200), status: 'ACTIVE', order_count: 1, total_quantum_mw: 10 },
+    ];
+    await render(NOARRegistry);
     expect(host.textContent).toMatch(/Trading is exposed/);
     expect(host.textContent).toMatch(/NOC\/1 for Alpha Discom expired/);
-    expect(host.textContent).toMatch(/Expired/);
-    expect(host.textContent).toMatch(/Active today/);
   });
 
   it('warns about a renewal that falls inside the next thirty days', async () => {
@@ -70,6 +82,20 @@ describe('standing clearance registry', () => {
     await render(NOARRegistry);
     expect(host.textContent).toMatch(/Renewal due/);
     expect(host.textContent).toMatch(/in 9 days/);
+  });
+
+  it('does not count a renewal recorded ahead of its start as in force', async () => {
+    state.nocs = [
+      { id: 'N5', client_id: 'TCL-3', client_name: 'Delta Hydro', noar_id: 'NOAR-5', issuing_authority: 'HPSLDC', noc_reference_no: 'NOC/5', noc_valid_from: iso(-300), noc_valid_to: iso(6), status: 'ACTIVE', order_count: 1, total_quantum_mw: 40 },
+      { id: 'N6', client_id: 'TCL-3', client_name: 'Delta Hydro', noar_id: 'NOAR-5', issuing_authority: 'HPSLDC', noc_reference_no: 'NOC/6', noc_valid_from: iso(7), noc_valid_to: iso(372), status: 'ACTIVE', order_count: 1, total_quantum_mw: 40 },
+    ];
+    await render(NOARRegistry);
+    expect(host.textContent).toMatch(/Not yet in force/);
+    // The renewal is on file, so the expiring one is covered.
+    expect(host.textContent).toMatch(/Renewed/);
+    expect(host.textContent).toMatch(/Himachal Pradesh SLDC/);
+    const activeCard = [...host.querySelectorAll('*')].find((el) => el.children.length && /^Active today/.test(el.textContent));
+    expect(activeCard.textContent).toMatch(/Active today\s*1/);
   });
 
   it('says the register is empty rather than showing invented certificates', async () => {

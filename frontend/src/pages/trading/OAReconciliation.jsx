@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
-import { showAlert } from '../../lib/dialogs.js';
+import { PageHeader, Card, Table, Badge, StatCard, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate } from '../../datetime.js';
 
 const REGION_LABEL = { WR: 'Western', NR: 'Northern', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// '2026-05' → 'May 2026'.
+const monthLabel = (ym) => {
+  const [y, m] = String(ym || '').split('-');
+  return MONTHS[Number(m) - 1] ? `${MONTHS[Number(m) - 1]} ${y}` : ym;
+};
 
 // Actual open-access cost per month, split by charge type, so the cost line reads
 // at a glance rather than needing the table to be totalled up.
@@ -11,17 +17,17 @@ function MonthlyCost({ months }) {
   if (!months.length) return <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>No applications in this period.</p>;
   const max = Math.max(...months.map(m => m.total), 1);
   const parts = [
-    ['ists', '#2563eb', 'ISTS'],
-    ['application_fees', '#16a34a', 'NOAR fee'],
-    ['rldc_fees', '#f59e0b', 'RLDC'],
+    ['ists', 'var(--blue)', 'ISTS'],
+    ['application_fees', 'var(--green)', 'NOAR fee'],
+    ['rldc_fees', 'var(--amber)', 'RLDC'],
   ];
   return (
     <div>
       <div style={{ display: 'grid', gap: 10 }}>
         {months.map(m => (
           <div key={m.month} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 130px', gap: 12, alignItems: 'center' }}>
-            <span style={{ fontSize: 14.5 }}>{m.month}</span>
-            <div style={{ display: 'flex', height: 18, borderRadius: 3, overflow: 'hidden', background: 'var(--slate-100, var(--slate-100))' }}>
+            <span style={{ fontSize: 14.5 }}>{monthLabel(m.month)}</span>
+            <div style={{ display: 'flex', height: 18, borderRadius: 3, overflow: 'hidden', background: 'var(--slate-100)' }}>
               {parts.map(([key, colour, label]) => (
                 m[key] > 0 && (
                   <div key={key} style={{ width: `${(m[key] / max) * 100}%`, background: colour }} title={`${label}: ${fmtCurrency(m[key])}`} />
@@ -47,8 +53,14 @@ export default function OAReconciliation() {
   const [range, setRange] = useState({ from: '', to: '' });
   const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [popup, setPopup] = useState(null);
 
   async function load() {
+    // A half-typed or backwards range is not sent; the full rows stay as they were.
+    if (range.from && range.to && range.to < range.from) {
+      setPopup({ title: 'Check the period', message: `"To" (${fmtDate(range.to)}) is before "From" (${fmtDate(range.from)}).` });
+      return;
+    }
     setLoading(true);
     try {
       const params = {};
@@ -57,7 +69,7 @@ export default function OAReconciliation() {
       const [r, m] = await Promise.all([api.oaCharges.reconcile(params), api.oaCharges.actualsByMonth(params)]);
       setRecon(r); setMonths(m);
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to load reconciliation');
+      setPopup({ title: 'Could not load the reconciliation', message: err.response?.data?.error || err.message });
     } finally {
       setLoading(false);
     }
@@ -95,7 +107,7 @@ export default function OAReconciliation() {
   const appColumns = [
     { key: 'application_no', label: 'Application' },
     { key: 'region', label: 'Corridor', render: r => r.region || '—' },
-    { key: 'application_date', label: 'Date' },
+    { key: 'application_date', label: 'Date', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.application_date)}</span> },
     { key: 'days', label: 'Days', render: r => (r.days > 1 ? <Badge type="primary">{r.days}</Badge> : r.days) },
     { key: 'approved_mwh', label: 'MWh', render: r => fmtNumber(r.approved_mwh, 3) },
     { key: 'ists_actual', label: 'ISTS actual', render: r => fmtCurrency(r.ists_actual) },
@@ -107,12 +119,12 @@ export default function OAReconciliation() {
       label: 'Drift',
       render: r => (r.matched
         ? <span style={{ color: 'var(--slate-400)' }}>—</span>
-        : <strong style={{ color: 'var(--danger, #b91c1c)' }}>{fmtCurrency(r.drift)}</strong>),
+        : <strong style={{ color: 'var(--on-red)' }}>{fmtCurrency(r.drift)}</strong>),
     },
   ];
 
   const monthColumns = [
-    { key: 'month', label: 'Month' },
+    { key: 'month', label: 'Month', render: r => monthLabel(r.month) },
     { key: 'applications', label: 'Applications' },
     { key: 'approved_mwh', label: 'Approved (MWh)', render: r => fmtNumber(r.approved_mwh, 3) },
     { key: 'ists', label: 'ISTS', render: r => fmtCurrency(r.ists) },
@@ -130,15 +142,17 @@ export default function OAReconciliation() {
         subtitle="What each application was actually charged against what the rate master would have priced it at"
       />
 
+      <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
       <Card title="Period">
         <div style={{ display: 'flex', gap: 15, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
-            <input type="date" className="input" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} />
+            <label htmlFor="oa-rec-from" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
+            <input id="oa-rec-from" type="date" className="input" value={range.from} max={range.to || undefined} onChange={e => setRange({ ...range, from: e.target.value })} />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
-            <input type="date" className="input" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />
+            <label htmlFor="oa-rec-to" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
+            <input id="oa-rec-to" type="date" className="input" value={range.to} min={range.from || undefined} onChange={e => setRange({ ...range, to: e.target.value })} />
           </div>
           <button className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear</button>
         </div>

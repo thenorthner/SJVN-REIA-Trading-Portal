@@ -49,9 +49,26 @@ describe('A second arrear on a month', () => {
     const second = await post('/api/hydro-billing/arrears/preview', maker, { contract_id: contract.id, from_month: '2026-06', to_month: '2026-06' });
     const m = second.body.months[0];
     for (const l of m.lines) expect(l.capacity_differential + l.energy_differential).toBeCloseTo(l.differential, 1);
-    // The second revision moves the AFC by the same step as the first, so the
-    // second capacity difference equals the first's.
-    expect(m.capacity_differential).toBeCloseTo(first.body.months[0].capacity_differential, 0);
+    // The second arrear moves only what the first did not: the two steps
+    // together are the whole move from what the month was first billed, never
+    // the second step counted twice.
+    const firstMonth = first.body.months[0];
+    const wholeMove = m.station.after.c5_total_capacity_charge
+      - m.station.before.c5_total_capacity_charge;
+    expect(firstMonth.capacity_differential + m.capacity_differential).toBe(wholeMove);
+    // The two steps are a rupee apart, not equal, although the AFC moves by the
+    // same amount each time: capacity charges are whole rupees on a hydro bill,
+    // and C2 here runs 730,731,176.19 → 803,804,293.81 → 876,877,411.43.
+    expect(firstMonth.capacity_differential).toBe(73073118);
+    expect(m.capacity_differential).toBe(73073117);
+    expect(wholeMove).toBe(146146235);
+    // Each month's column total is the station's own differential, which is how
+    // the real Apr–Aug pack prints it — its June capacity-differential summary
+    // totals 80,867,751, exactly C5 revised less C5 as billed. The residue of
+    // the per-beneficiary rounding sits on the J & K row rather than being left
+    // out of the total.
+    expect(m.lines.reduce((a, l) => a + l.capacity_differential, 0))
+      .toBe(m.capacity_differential);
   });
 });
 
