@@ -115,9 +115,14 @@ export default function ReaDraftingCorridor3D({
     if (result) {
       setAnimatedStage(5);
       const ts = new Date().toLocaleTimeString('en-IN', { hour12: false });
-      const billsCount = (result.months || []).flatMap((m) => m.bills || []).length + (result.bills || []).length;
+      // Only the stations that actually came back with a bill number: the rest
+      // were skipped or held, and saying they were inscribed is not true.
+      const outcomes = (result.months || []).flatMap((m) => m.bills || []).concat(result.bills || []);
+      const billsCount = outcomes.filter((b) => b && b.bill_no).length;
+      const heldCount = outcomes.length - billsCount;
       setLogs((prev) => [
-        `[${ts}] Settlement complete: ${billsCount} draft bill(s) successfully inscribed.`,
+        `[${ts}] Settlement complete: ${billsCount} draft bill(s) successfully inscribed`
+        + `${heldCount ? `; ${heldCount} station(s) not drafted.` : '.'}`,
         ...prev,
       ]);
     } else if (error) {
@@ -131,7 +136,14 @@ export default function ReaDraftingCorridor3D({
 
   const currentStage = result ? 5 : running ? Math.max(animatedStage, stageIndex) : stageIndex;
   const progressPercent = result ? 100 : Math.min(100, Math.round((currentStage / 5) * 100));
-  const billsCreated = (result?.months || []).flatMap((m) => m.bills || []).concat(result?.bills || []);
+  // A month's `bills` lists every station the run considered, not every bill it
+  // raised: a station whose earlier months are unbilled comes back SKIPPED, and
+  // one whose account looks like a re-read of another month comes back HELD.
+  // Counting those as drafted told the desk two bills had been raised when the
+  // run had raised none.
+  const stationOutcomes = (result?.months || []).flatMap((m) => m.bills || []).concat(result?.bills || []);
+  const billsCreated = stationOutcomes.filter((b) => b && b.bill_no);
+  const billsNotDrafted = stationOutcomes.filter((b) => b && !b.bill_no);
 
   return (
     <div style={{
@@ -309,8 +321,14 @@ export default function ReaDraftingCorridor3D({
               </div>
               <div style={{ fontSize: '13.5px', color: '#cbd5e1' }}>
                 {billsCreated.length} Draft Bills Generated
-                {billsCreated.length > 0 && ` (${billsCreated.map(b => b.bill_no || b).join(', ')})`}
+                {billsCreated.length > 0 && ` (${billsCreated.map((b) => b.bill_no).join(', ')})`}
               </div>
+              {billsNotDrafted.map((b, i) => (
+                <div key={`${b.contract_no || b.station_name || i}`} style={{ fontSize: '12.5px', color: '#fcd34d', marginTop: '4px' }}>
+                  {b.station_name || b.contract_no} — {String(b.status || 'not drafted').toLowerCase()}
+                  {(b.reason || b.error) ? `: ${b.reason || b.error}` : ''}
+                </div>
+              ))}
             </div>
           </div>
           {onReset && (

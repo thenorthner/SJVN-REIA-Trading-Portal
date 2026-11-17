@@ -21,7 +21,12 @@ const __dirname = path.dirname(__filename);
 const reaUpload = multer({ dest: 'temp/', limits: { fileSize: 30 * 1024 * 1024 } });
 
 function monthFromFileName(name) {
-  const m = /REA(\d{2})(\d{2})_[PF][A-Z0-9]*\.pdf$/i.exec(String(name).trim());
+  // NRPC reissues a month as a corrigendum when it corrects an account —
+  // "REA1026_P_Corrigendum.pdf" beside the "REA1026_P.pdf" of the day before —
+  // and the corrigendum is the account the month has to be billed on. So
+  // anything after the provisional/final marker is allowed, underscores and
+  // hyphens included; the month printed inside the PDF is checked again anyway.
+  const m = /REA(\d{2})(\d{2})_[PF][-_A-Z0-9]*\.pdf$/i.exec(String(name).trim());
   if (!m) return null;
   const mm = Number(m[1]);
   if (mm < 1 || mm > 12) return null;
@@ -31,6 +36,9 @@ import { getParam } from '../mastersService.js';
 import { secureLogAudit as writeAudit } from '../auditEngine.js';
 import { isThermal, buildThermalBill, rebuildThermalBill, thermalReadiness, thermalTariffFor } from '../services/thermalStationBill.js';
 import { stationDocName } from '../services/hydroDocNo.js';
+import { generateHydroClaimInvoicePdf } from '../scripts/hydroClaimInvoicePdf.js';
+import { generateHydroNotePdf } from '../scripts/hydroNotePdf.js';
+import { reaBeneficiaryEnergy, saveReaBeneficiaryEnergy } from '../services/hydroReaEnergy.js';
 import { stationScope, deskVertical, verticalOfContract, contractOfRecord } from '../services/stationScope.js';
 import { buildDashboard } from '../services/hydroDashboard.js';
 import { deskStatus } from '../services/stationRegisters.js';
@@ -42,8 +50,7 @@ import { sendMail, formatHydroBillEmail } from '../services/mailService.js';
 import {
   addCharge, unclaimedCharges, claimAdditionalCharges, claimTcs, computeTcs,
   listTcsClaims, CHARGE_TYPES, chargeTypesFor, CHARGE_TYPE_LABELS,
-  createSupplementaryBill, supplementaryReasonsFor, emptyBillBlocks, INSERT_BILL, freeBillNo,
-} from '../services/hydroClaims.js';
+  createSupplementaryBill, supplementaryReasonsFor, emptyBillBlocks, INSERT_BILL, freeBillNo, claimArrearWithInterest,} from '../services/hydroClaims.js';
 import {
   bookableBills, preparePosting, postToFinance, reversePosting, getPosting,
   listPostings, notePosting, CATEGORIES, CATEGORY_LABELS, categoryLabel,
@@ -69,7 +76,7 @@ import {
 import {
   computeStationBill, allocateBeneficiaries, getAllocations, priorCumulative,
   deriveAllocationColumns, apportion,
-  financialYearOf, seedNjhpsAllocations, contractForMonth,
+  financialYearOf, monthsOfFinancialYear, seedNjhpsAllocations, contractForMonth,
 } from '../services/hydroStationBill.js';
 
 const router = Router();
@@ -227,47 +234,6 @@ function cleanAllocationFields(body, before = {}) {
     out.beneficiary_name = n;
   }
   return out;
-}
-
-/**
- * Table D2 of the month's account, beneficiary by beneficiary, as held.
- *
- * Null when the month has none, so the caller falls back to the percentage
- * split the way it did before the account was kept.
- */
-function reaBeneficiaryEnergy(contractId, month) {
-  const rows = db.prepare(`
-    SELECT beneficiary_name, scheduled_kwh FROM hydro_rea_beneficiary_energy
-    WHERE contract_id = ? AND period_month = ?
-  `).all(contractId, month);
-  if (!rows.length) return null;
-  return Object.fromEntries(rows.map((r) => [r.beneficiary_name, Number(r.scheduled_kwh)]));
-}
-
-/**
- * Keep the month's table D2, so every later draft of the month bills the energy
- * the month was actually billed on.
- *
- * Written on the way through rather than only when a bill is saved: a preview
- * the desk keyed the account into is the same account as the bill that follows.
- */
-function saveReaBeneficiaryEnergy(contractId, month, energy, { sourceNote = null, actor = null } = {}) {
-  if (!energy || typeof energy !== 'object') return 0;
-  const names = Object.keys(energy).filter((n) => Number.isFinite(Number(energy[n])));
-  if (!names.length) return 0;
-  const up = db.prepare(`
-    INSERT INTO hydro_rea_beneficiary_energy
-      (id, contract_id, period_month, beneficiary_name, scheduled_kwh, source_note, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT (contract_id, period_month, beneficiary_name)
-    DO UPDATE SET scheduled_kwh = excluded.scheduled_kwh, source_note = excluded.source_note,
-      updated_at = datetime('now')
-  `);
-  const tx = db.transaction(() => {
-    for (const n of names) up.run(newId('HRE'), contractId, month, n, Number(energy[n]), sourceNote, actor);
-  });
-  tx();
-  return names.length;
 }
 
 /**
@@ -2753,6 +2719,13 @@ function computeArrear(contract, fromMonth, toMonth, { nrldcFees = null } = {}) 
         capacity_differential: capacity,
         energy_differential: energy,
         nrldc_differential: nrldc,
+        // The charges themselves on the order's AFC, not only the movement:
+        // three of the pack's seven financial-year summaries state what each
+        // beneficiary now stands charged, beside the three that state what the
+        // revision moved.
+        capacity_revised: after.capacity_charge,
+        energy_revised: after.energy_charge_total,
+        nrldc_revised: after.nrldc_fee,
         // The money the arrear moves. Kept as revised less what the month
         // already stands billed at rather than as the sum of the three
         // components, because that is what goes on the account.
@@ -2865,7 +2838,9 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
 
     const id = newId('HSB');
     const billNo = freeBillNo('HAR');
-    const stationName = db.prepare('SELECT name FROM entities WHERE id = ?').get(contract.seller_id)?.name || contract.contract_no;
+    const stationName = stationDocName(contract)
+      || db.prepare('SELECT name FROM entities WHERE id = ?').get(contract.seller_id)?.name
+      || contract.contract_no;
     // A thermal station's AFC is on its own tariff; the hydro lookup showed 0 (Thermal QA run 3).
     const tariff = isThermal(contract) ? (thermalTariffFor(contract.id, a.to_month) || contract) : contractForMonth(contract, a.to_month);
     const insertLine = db.prepare(`
@@ -2974,7 +2949,8 @@ router.get('/supplementary/reasons', requireRole(...READ), (req, res) => {
 router.post('/supplementary', requireRole(...WRITE), (req, res) => {
   try {
     const contract = getContract(req.body.contract_id);
-    const stationName = db.prepare('SELECT name FROM entities WHERE id = ?').get(contract.seller_id)?.name;
+    const stationName = stationDocName(contract)
+      || db.prepare('SELECT name FROM entities WHERE id = ?').get(contract.seller_id)?.name;
     const r = createSupplementaryBill({
       contract: { ...contract, station_name: stationName || contract.contract_no },
       billingMonth: normalizeMonth(req.body.billing_month),
@@ -3188,6 +3164,70 @@ router.post('/:id/issue', requireRole(...WRITE), (req, res) => {
   }
 });
 
+
+/**
+ * The year's saleable scheduled energy, beneficiary by beneficiary and month by
+ * month, as the accounts state it.
+ *
+ * Taken from the account held for each month where there is one, and from what
+ * the month was actually billed where there is not, so a year part-billed
+ * before the accounts were kept still prints in full.
+ */
+function fyEnergyMatrix(contractId, fy) {
+  const out = {};
+  for (const m of monthsOfFinancialYear(fy)) {
+    const held = db.prepare(`
+      SELECT beneficiary_name, scheduled_kwh FROM hydro_rea_beneficiary_energy
+      WHERE contract_id = ? AND period_month = ?
+    `).all(contractId, m);
+    const rows = held.length ? held.map((r) => [r.beneficiary_name, Number(r.scheduled_kwh)]) : db.prepare(`
+      SELECT l.beneficiary_name, l.saleable_energy_kwh AS kwh FROM hydro_bill_lines l
+      JOIN hydro_station_bills b ON b.id = l.bill_id
+      WHERE b.contract_id = ? AND b.billing_month = ? AND b.status <> 'CANCELLED'
+        AND b.bill_kind IN ('PROVISIONAL', 'FINAL')
+      ORDER BY b.created_at DESC
+    `).all(contractId, m).map((r) => [r.beneficiary_name, Number(r.kwh)]);
+    if (rows.length) out[m] = Object.fromEntries(rows);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/**
+ * The weighted allocation in force each month of the year, with the year's own
+ * weighted average beside it — the column the pack closes the allocation sheet
+ * with, weighted by each month's saleable energy rather than by its length,
+ * since that is what the charges were split on.
+ */
+function fyAllocationMatrix(contractId, fy) {
+  const out = {};
+  const energy = fyEnergyMatrix(contractId, fy) || {};
+  for (const m of monthsOfFinancialYear(fy)) {
+    const sheet = db.prepare(`
+      SELECT beneficiary_name, pct_rea, pct_proportionate, is_home_state FROM hydro_beneficiary_allocations
+      WHERE contract_id = ? AND is_active = 1 AND effective_from <= ?
+        AND (effective_to IS NULL OR effective_to >= ?)
+    `).all(contractId, `${m}-01`, `${m}-01`);
+    if (!sheet.length) continue;
+    const fehs = Number(db.prepare('SELECT free_energy_home_state f FROM contracts WHERE id = ?').get(contractId)?.f) || 0;
+    out[m] = Object.fromEntries(sheet.map((r) => {
+      const stated = Number(r.pct_proportionate) || 0;
+      const c = r.is_home_state ? Number(r.pct_rea) - fehs : Number(r.pct_rea);
+      return [r.beneficiary_name, stated > 0 ? stated : Math.round((c / (1 - fehs / 100)) * 1e6) / 1e6];
+    }));
+  }
+  const months = Object.keys(out);
+  if (!months.length) return null;
+  const names = [...new Set(months.flatMap((m) => Object.keys(out[m])))];
+  const weight = (m) => Object.values(energy[m] || {}).reduce((a, b) => a + b, 0);
+  const totalWeight = months.reduce((a, m) => a + weight(m), 0);
+  out.cumulative = Object.fromEntries(names.map((n) => {
+    if (!(totalWeight > 0)) return [n, null];
+    const w = months.reduce((a, m) => a + (out[m][n] || 0) * weight(m), 0);
+    return [n, Math.round((w / totalWeight) * 1e6) / 1e6];
+  }));
+  return out;
+}
+
 /** The bill and its lines, as the printed sheets need them. */
 function loadBillForPrint(id) {
   const bill = db.prepare(`
@@ -3202,10 +3242,22 @@ function loadBillForPrint(id) {
     'SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no',
   ).all(bill.id);
   const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(bill.contract_id);
+  // The month's own detail — the station block on each basis, the sheet it was
+  // split on, the account it stands on — lives inside lines_json, so the sheets
+  // get it unpacked here rather than each reading the column for itself.
   const arrearMonths = bill.bill_kind === 'ARREAR'
     ? db.prepare('SELECT * FROM hydro_arrear_months WHERE arrear_bill_id = ? ORDER BY billing_month').all(bill.id)
+      .map((m) => ({ ...m, ...arrearMonthDetail(m.lines_json) }))
     : [];
-  return { bill, lines, contract, arrearMonths };
+  // An arrear pack opens with the financial year as the account has it: the
+  // saleable energy scheduled to each beneficiary month by month, and the
+  // weighted allocation each of those months was billed on. Both are read
+  // across the whole year rather than only the months restated, because that
+  // is what the desk reconciles the pack against.
+  const fy = bill.bill_kind === 'ARREAR' ? financialYearOf(bill.arrear_to_month || bill.billing_month) : null;
+  const fyEnergy = fy ? fyEnergyMatrix(bill.contract_id, fy) : null;
+  const fyAllocation = fy ? fyAllocationMatrix(bill.contract_id, fy) : null;
+  return { bill, lines, contract, arrearMonths, fyEnergy, fyAllocation };
 }
 
 // POST /hydro-billing/:id/release — approved and issued, now releasable to print.
@@ -3289,6 +3341,120 @@ router.get('/:id/beneficiary-bills/pdf', requireRole(...READ), async (req, res) 
   } catch (err) {
     console.error('Hydro beneficiary bills PDF failed:', err);
     if (!res.headersSent) res.status(500).json({ error: 'Could not render the beneficiary bills' });
+  }
+});
+
+
+/**
+ * POST /hydro-billing/charges/arrear-claim — the arrear a late tariff order
+ * leaves behind, claimed one invoice per beneficiary with the interest beside
+ * it, the way the sixteen invoices of 11.09.2026 were raised.
+ *
+ * Both figures are given rather than derived: the arrear is what the arrear
+ * bill established month by month, and the interest runs back over financial
+ * years the platform holds nothing for.
+ */
+router.post('/charges/arrear-claim', requireRole(...WRITE), (req, res) => {
+  try {
+    const contract = allocationContract(req.body.contract_id);
+    const out = claimArrearWithInterest({
+      contract,
+      billingMonth: normalizeMonth(req.body.billing_month) || req.body.billing_month,
+      billDate: req.body.bill_date || null,
+      orderReference: req.body.order_reference,
+      arrearFromMonth: normalizeMonth(req.body.arrear_from_month) || req.body.arrear_from_month,
+      arrearToMonth: normalizeMonth(req.body.arrear_to_month) || req.body.arrear_to_month,
+      beneficiaries: req.body.beneficiaries,
+      remarks: req.body.remarks || null,
+      preparedBy: req.user?.name || req.user?.email || null,
+      createdBy: req.user?.id || null,
+    });
+    secureLogAudit(req, {
+      action: 'HYDRO_ARREAR_CLAIM_RAISED', module: 'HYDRO', entityType: 'hydro_station_bills',
+      entityId: out.invoices?.[0]?.id || null,
+      afterValue: {
+        order: req.body.order_reference, period: `${req.body.arrear_from_month}..${req.body.arrear_to_month}`,
+        invoices: (out.invoices || []).map((i) => i.bill_no), total: out.total,
+      },
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+/**
+ * The postal block a document is addressed to.
+ *
+ * A beneficiary's address is held on its entity record where it has been
+ * registered; where it has not, the document falls back to the name the bill
+ * carries, which is what the desk writes on the envelope anyway.
+ */
+function addresseeFor(beneficiaryId, beneficiaryName) {
+  // The desk's own address book first: most of a station's beneficiaries are
+  // named by the account and have no entity record behind them.
+  const kept = db.prepare('SELECT address_block FROM hydro_beneficiary_contacts WHERE beneficiary_key = ?')
+    .get(beneficiaryKey(beneficiaryName))?.address_block;
+  if (String(kept || '').trim()) {
+    return { lines: String(kept).split('\n').map((l) => l.trim()).filter(Boolean), gstin: null };
+  }
+  const e = beneficiaryId
+    ? db.prepare('SELECT name, address, gst_no FROM entities WHERE id = ?').get(beneficiaryId)
+    : db.prepare('SELECT name, address, gst_no FROM entities WHERE name = ?').get(beneficiaryName);
+  const address = String(e?.address || '').trim();
+  // An address kept as a block — the designation, the organisation, then the
+  // street — is already the whole block the envelope carries, so it is printed
+  // as it stands. One kept as a single line is put under the name instead.
+  const lines = address.includes('\n')
+    ? address.split('\n').map((l) => l.trim()).filter(Boolean)
+    : [e?.name || beneficiaryName, ...address.split(/\s*,\s*/).filter(Boolean)];
+  return { lines, gstin: e?.gst_no || null };
+}
+
+/**
+ * GET /hydro-billing/:id/claim-invoices/pdf[?line=<line id>] — the "Additional
+ * claimed charges" invoice each beneficiary is sent for a claim bill.
+ *
+ * The claim bill itself states the station's total; this is the one page that
+ * goes to a beneficiary, with the arrear argued in at AE1 and the interest at
+ * IN1, and it is numbered off the station's own running series.
+ */
+router.get('/:id/claim-invoices/pdf', requireRole(...READ), async (req, res) => {
+  const bill = db.prepare('SELECT * FROM hydro_station_bills WHERE id = ?').get(req.params.id);
+  if (!bill) return res.status(404).json({ error: 'Bill not found' });
+  const lines = db.prepare('SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no').all(bill.id);
+  if (!lines.length) return res.status(400).json({ error: `${bill.bill_no} has no beneficiary lines to print` });
+  const lineId = req.query.line ? String(req.query.line) : null;
+  if (lineId && !lines.some((l) => l.id === lineId)) {
+    return res.status(404).json({ error: `${bill.bill_no} has no such beneficiary line` });
+  }
+  const wanted = lineId ? lines.filter((l) => l.id === lineId) : lines;
+  try {
+    await generateHydroClaimInvoicePdf(res, wanted.map((line) => ({
+      bill, line, addressee: addresseeFor(line.beneficiary_id, line.beneficiary_name),
+    })));
+  } catch (err) {
+    console.error('Hydro claim invoice PDF failed:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Could not render the claim invoices' });
+  }
+});
+
+/** GET /hydro-billing/notes/:id/pdf — the debit or credit note itself. */
+router.get('/notes/:id/pdf', requireRole(...READ), async (req, res) => {
+  const note = db.prepare('SELECT * FROM hydro_notes WHERE id = ?').get(req.params.id);
+  if (!note) return res.status(404).json({ error: 'Note not found' });
+  const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(note.contract_id);
+  try {
+    await generateHydroNotePdf(res, {
+      note,
+      stationName: stationDocName(contract)
+        || db.prepare('SELECT name FROM entities WHERE id = ?').get(contract?.seller_id)?.name
+        || contract?.contract_no,
+      addressee: addresseeFor(note.beneficiary_id, note.beneficiary_name),
+    });
+  } catch (err) {
+    console.error('Hydro note PDF failed:', err);
+    if (!res.headersSent) res.status(500).json({ error: 'Could not render the note' });
   }
 });
 

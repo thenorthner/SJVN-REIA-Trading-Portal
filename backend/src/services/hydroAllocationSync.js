@@ -34,6 +34,7 @@ import { getParam } from '../mastersService.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { reaScraper } from './reaScraper.js';
 import { delhiSeaForMonth } from './delhiSldcSea.js';
+import { beneficiaryEnergyFromAccount, saveReaBeneficiaryEnergy } from './hydroReaEnergy.js';
 
 const r6 = (x) => Math.round(Number(x) * 1e6) / 1e6;
 const SAME = 5e-7; // two six-decimal figures are the same figure
@@ -427,7 +428,39 @@ export async function syncAllocationFromRea(contract, month, {
   const delhiNote = built.provisional
     ? `; ${PROVISIONAL_DELHI} — fixed licensee shares carried, pending Delhi SLDC's State Energy Account`
     : (usedSea ? `; Delhi split per Delhi SLDC "${sea.title}", Annexure-2` : '');
-  writeSheet(contract, month, built.rows, `${AUTO_PREFIX} ${account}${delhiNote}`, actor);
+  const sourceNote = `${AUTO_PREFIX} ${account}${delhiNote}`;
+  writeSheet(contract, month, built.rows, sourceNote, actor);
+
+  // The same account states what each state was actually scheduled, and the
+  // energy charge is raised on that rather than on the percentages — so it is
+  // kept for the month while the account is open in front of us, divided among
+  // each state's own parties the way the sheet just divided that state's share.
+  const energyNotes = [];
+  if (station.scheduled_lu) {
+    const sheet = db.prepare(`
+      SELECT beneficiary_name, parent_state, pct_rea, is_home_state
+      FROM hydro_beneficiary_allocations
+      WHERE contract_id = ? AND is_active = 1 AND effective_from = ?
+    `).all(contract.id, `${month}-01`).map((r) => ({
+      ...r,
+      // Column C: the home state's row net of the free power it is given,
+      // which is the share its equity power is billed on.
+      pct_excl_free: r.is_home_state
+        ? r6(Number(r.pct_rea) - (Number(contract.free_energy_home_state) || 0))
+        : Number(r.pct_rea),
+    }));
+    const mapped = beneficiaryEnergyFromAccount(sheet, station.scheduled_lu, { stateOf, homeState: HOME_STATE });
+    if (mapped.problems?.length) energyNotes.push(...mapped.problems);
+    if (mapped.energy) {
+      const kept = saveReaBeneficiaryEnergy(contract.id, month, mapped.energy,
+        { sourceNote: `${account}, Table D2`, actor: actor?.user?.id || null });
+      energyNotes.push(`the account's own energy is held for ${kept} ${kept === 1 ? 'party' : 'parties'}`);
+    }
+  } else {
+    energyNotes.push('the account states no energy by state, so the energy charge falls to the percentage split');
+  }
+  notes.push(...energyNotes);
+
   return { status: 'WRITTEN', provisional: built.provisional, changes, notes, source: account, rows: built.rows.length };
 }
 

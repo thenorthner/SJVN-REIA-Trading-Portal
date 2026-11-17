@@ -54,7 +54,10 @@ export function monthLabel(month) {
 }
 
 /** The same month as a sheet title writes it: "September-2026". */
+// "For the month of April-2026", as every sheet but the station block writes it.
 const monthTitle = (month) => monthLabel(month).replace(' ', '-');
+// The station block's own heading writes it with a comma: "Month: April,2026".
+const monthHeading = (month) => monthLabel(month).replace(' ', ',');
 
 /** And as an FY matrix heads its columns: "Sep-2026". */
 const monthShort = (month) => {
@@ -336,7 +339,7 @@ const STATION_ROWS = [
  */
 function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extraRows = [] }) {
   const y = sheetHead(doc, title, sub,
-    `Month: ${monthTitle(bill.billing_month)}          (F.Y): ${bill.financial_year}`);
+    `Month: ${monthHeading(bill.billing_month)}          (F.Y): ${bill.financial_year}`);
 
   const valueOf = (row, column) => {
     if (row.section) return '';
@@ -371,7 +374,7 @@ function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extr
     rowStyle: (r) => (r.section
       ? { bold: true, fill: NAVY_SOFT }
       : (r.strong ? { bold: true, fill: '#f6f8fc' } : {})),
-    newPage: (d) => { newSheet(d); return sheetHead(d, title, sub, `Month: ${monthTitle(bill.billing_month)}          (F.Y): ${bill.financial_year}`); },
+    newPage: (d) => { newSheet(d); return sheetHead(d, title, sub, `Month: ${monthHeading(bill.billing_month)}          (F.Y): ${bill.financial_year}`); },
   });
 }
 
@@ -670,9 +673,21 @@ function arrearMonthLines(month, lines) {
   return lines.map((l) => ({ ...l, ...(byName.get(l.beneficiary_name) || {}), beneficiary_name: l.beneficiary_name }));
 }
 
-const parseBlocks = (json) => {
-  if (!json) return null;
-  try { return JSON.parse(json); } catch { return null; }
+/**
+ * The station block a month was billed on, and the one it is restated on.
+ *
+ * The arrear keeps both inside the month's own detail — `station.before` and
+ * `station.after` — so the three-column sheet can print the whole A block, the
+ * capacity charge and the energy rows on each basis, the way the issued pack
+ * prints them. A month written before that was kept has only its totals, and
+ * the sheet falls back to the dash it printed then.
+ */
+const monthBlocks = (month) => {
+  const station = arrearMonthDetail(month.lines_json).station;
+  return {
+    basis: station?.before || null,
+    revised: station?.after || null,
+  };
 };
 
 /**
@@ -684,8 +699,7 @@ function drawArrearBreakupSheet(doc, { bill, month, rows, captions }) {
     + `Beneficiaries after revision of AFC of ${bill.station_name} as per ${bill.rea_reference || 'the CERC order'} `
     + `for the month of ${monthTitle(month.billing_month)}`;
   const y = sheetHead(doc, title);
-  const basis = parseBlocks(month.basis_blocks_json);
-  const revised = parseBlocks(month.revised_blocks_json);
+  const { basis, revised } = monthBlocks(month);
   const oldEcr = num3(basis?.a12_ecr ?? bill.prev_a12_ecr);
   const newEcr = num3(revised?.a12_ecr ?? bill.a12_ecr);
   const excessEcr = num3(revised?.a13_ecr_excess ?? bill.a13_ecr_excess);
@@ -783,6 +797,32 @@ function drawArrearPack(doc, { bill, lines, arrearMonths, fyEnergy, fyAllocation
       names, months, fmt: n1, valueAt: (n, m) => fyEnergy?.[m]?.[n] || 0,
     });
   }
+  // What the year's energy splits into against the annual design energy. The
+  // issued pack carries this sheet with its totals left at nil; it is filled
+  // here, since the columns it heads are exactly what the month lines hold.
+  if (fyEnergy) {
+    sheet();
+    // The split is on the restated basis, which the month keeps in its `after`
+    // block; the arrear's own lines carry only the movement.
+    const band = (n, m, f) => Number(at(n, m, 'after')?.[f] ?? at(n, m, f) ?? 0);
+    const excess = (n) => covered.reduce((a, m) => a + band(n, m, 'energy_excess_kwh'), 0);
+    const total = (n) => months.reduce((a, m) => a + Number(fyEnergy?.[m]?.[n] || 0), 0);
+    // The three columns are the year's own energy split in two, so they close:
+    // what is beyond the annual design energy, and everything else.
+    const upto = (n) => total(n) - excess(n);
+    const y = sheetHead(doc, `Beneficiary Wise Breakup of Design Energy as per REA for Fy:${bill.financial_year} (in Kwh)`);
+    grid(doc, y, [
+      { label: 'Sl. No.', share: 8, value: (r, i) => String(i + 1).padStart(2, '0') },
+      { label: 'Name of Beneficiary', share: 32, value: (r) => r },
+      { label: 'Total', align: 'right', share: 20, value: (r) => n1(total(r)) },
+      { label: 'Upto DE', align: 'right', share: 20, value: (r) => n1(upto(r)) },
+      { label: 'In Excess of DE', align: 'right', share: 20, value: (r) => n1(excess(r)) },
+    ], names, {
+      totalCells: ['', 'Total', n1(names.reduce((a, n) => a + total(n), 0)),
+        n1(names.reduce((a, n) => a + upto(n), 0)), n1(names.reduce((a, n) => a + excess(n), 0))],
+      newPage: (d) => { newSheet(d); return sheetHead(d, `Beneficiary Wise Breakup of Design Energy as per REA for Fy:${bill.financial_year} (in Kwh)`); },
+    });
+  }
   if (fyAllocation) {
     sheet({ landscape: true });
     const y = sheetHead(doc, `Beneficiaries-wise breakup of Weighted % Capacity Allocation During FY: ${bill.financial_year} (in %)`);
@@ -802,8 +842,7 @@ function drawArrearPack(doc, { bill, lines, arrearMonths, fyEnergy, fyAllocation
 
   arrearMonths.forEach((month) => {
     sheet();
-    const basis = parseBlocks(month.basis_blocks_json);
-    const revised = parseBlocks(month.revised_blocks_json);
+    const { basis, revised } = monthBlocks(month);
     const monthBill = { ...bill, ...(revised || {}), billing_month: month.billing_month };
     drawStationSheet(doc, {
       bill: monthBill,

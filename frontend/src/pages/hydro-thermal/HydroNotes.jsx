@@ -86,6 +86,24 @@ export default function HydroNotes({ vertical = 'HYDRO' }) {
     }
   }
 
+  /**
+   * The note as it goes to the beneficiary, on SJVN's stationery.
+   *
+   * A draft prints too: the desk reads the document before approving it, which
+   * is the point of a draft.
+   */
+  async function downloadNote(note) {
+    try {
+      await api.hydroBilling.downloadNote(note.id, note.note_no);
+    } catch (e) {
+      setPopup({
+        tone: 'error',
+        title: `Could not print ${note.note_no}`,
+        message: e?.message || 'The note could not be rendered.',
+      });
+    }
+  }
+
   function approve(note) {
     setPopup({
       tone: 'info',
@@ -140,14 +158,19 @@ export default function HydroNotes({ vertical = 'HYDRO' }) {
         </div>
       </div>
     )},
-    { key: 'actions', header: '', render: (n) => (canWrite && n.status === 'DRAFT' ? (
+    { key: 'actions', header: '', render: (n) => (
       <div style={{ display: 'flex', gap: 6 }}>
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => approve(n)}>Approve</button>
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => { setRejecting(n); setRejectReason(''); }}>
-          {n.created_by === user?.id ? 'Withdraw' : 'Reject'}
-        </button>
+        {canWrite && n.status === 'DRAFT' && (
+          <>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => approve(n)}>Approve</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setRejecting(n); setRejectReason(''); }}>
+              {n.created_by === user?.id ? 'Withdraw' : 'Reject'}
+            </button>
+          </>
+        )}
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadNote(n)}>Print</button>
       </div>
-    ) : null) },
+    ) },
   ];
 
   const pending = notes.filter((n) => n.status === 'DRAFT').length;

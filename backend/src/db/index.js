@@ -1436,6 +1436,8 @@ function migrateHydroArrearNrldcDifferential() {
  * rather than parallel ones, and bill_kind has to admit them. SQLite cannot
  * ALTER a CHECK, so the table is rebuilt from schema.sql the way invoices is.
  */
+const INDEX_WHERE = "WHERE bill_kind NOT IN ('REVISION','ARREAR','SUPPLEMENTARY','TCS','PTC','ADDITIONAL') AND status <> 'CANCELLED'";
+
 function migrateHydroBillClaimKinds() {
   const t = db.prepare(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='hydro_station_bills'",
@@ -1467,6 +1469,18 @@ function migrateHydroArrearKinds() {
   const t = db.prepare(
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='hydro_station_bills'",
   ).get();
+  // The index is re-cut on its own as well: a database rebuilt before claim
+  // invoices were raised per beneficiary still carries the narrower rule, which
+  // lets only one ADDITIONAL bill stand on a month.
+  const idx = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_hydro_bill_station_month'",
+  ).get();
+  if (idx && !idx.sql.includes("'ADDITIONAL'")) {
+    db.exec('DROP INDEX IF EXISTS idx_hydro_bill_station_month');
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_hydro_bill_station_month
+      ON hydro_station_bills (contract_id, billing_month, bill_kind)
+      ${INDEX_WHERE}`);
+  }
   if (!t || t.sql.includes("'ARREAR'")) return;
 
   db.exec('PRAGMA foreign_keys=OFF');
@@ -1476,7 +1490,7 @@ function migrateHydroArrearKinds() {
     db.exec('DROP INDEX IF EXISTS idx_hydro_bill_station_month');
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_hydro_bill_station_month
       ON hydro_station_bills (contract_id, billing_month, bill_kind)
-      WHERE bill_kind NOT IN ('REVISION','ARREAR','SUPPLEMENTARY','TCS','PTC') AND status <> 'CANCELLED'`);
+      ${INDEX_WHERE}`);
   } finally {
     db.exec('PRAGMA legacy_alter_table=OFF');
     db.exec('PRAGMA foreign_keys=ON');
@@ -1500,7 +1514,7 @@ function migrateHydroTcsIndex() {
   db.exec('DROP INDEX IF EXISTS idx_hydro_bill_station_month');
   db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_hydro_bill_station_month
     ON hydro_station_bills (contract_id, billing_month, bill_kind)
-    WHERE bill_kind NOT IN ('REVISION','ARREAR','SUPPLEMENTARY','TCS','PTC') AND status <> 'CANCELLED'`);
+    WHERE bill_kind NOT IN ('REVISION','ARREAR','SUPPLEMENTARY','TCS','PTC','ADDITIONAL') AND status <> 'CANCELLED'`);
 }
 try {
   migrateHydroTcsIndex();
@@ -1619,6 +1633,11 @@ function migrateHydroBillLifecycle() {
   if (lineCols.length && !lineCols.includes('adjustment_amount')) {
     db.exec('ALTER TABLE hydro_bill_lines ADD COLUMN adjustment_amount REAL NOT NULL DEFAULT 0');
     db.exec('ALTER TABLE hydro_bill_lines ADD COLUMN interest_amount REAL NOT NULL DEFAULT 0');
+  }
+  // The postal block a beneficiary's documents are addressed to.
+  const contactCols = db.prepare("SELECT name FROM pragma_table_info('hydro_beneficiary_contacts')").all().map((r) => r.name);
+  if (contactCols.length && !contactCols.includes('address_block')) {
+    db.exec('ALTER TABLE hydro_beneficiary_contacts ADD COLUMN address_block TEXT');
   }
   // The date the document itself carries. An arrear, a claim invoice or a note
   // is dated the day the desk raises it with the beneficiary — the real

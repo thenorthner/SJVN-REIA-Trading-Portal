@@ -205,8 +205,13 @@ def parse_rea(text):
         paf = float(paf_match.group(1)) if paf_match else None
         energy_lu = float(energy_match.group(1)) if energy_match else None
         
-        # 1 Lakh Units (LU) = 1,00,000 kWh = 100 MWh
-        energy_mwh = round(energy_lu * 100, 2) if energy_lu is not None else None
+        # 1 Lakh Units (LU) = 1,00,000 kWh = 100 MWh. The account states LU to six
+        # decimals, so the MWh figure needs four to be the same number: Rampur's
+        # October 2026 schedule is 1211.220475 LU, which is 121122.0475 MWh and
+        # not 121122.05. Rounded to two, the energy charged to the beneficiaries
+        # no longer adds up to the station's own saleable energy and the bill is
+        # refused — two and a half kWh of it.
+        energy_mwh = round(energy_lu * 100, 4) if energy_lu is not None else None
 
         # Table D2 lists each beneficiary's scheduled energy; the home state's
         # free power is the second figure on its row ("GOHP NJHEP 877.390350
@@ -294,7 +299,7 @@ def parse_sldc_sea(text):
                             energy_lu = data_numbers[j + 1]
                             station_entry['discom_allocations'][discom] = {
                                 'energy_lu': energy_lu,
-                                'energy_mwh': round(energy_lu * 100, 2)
+                                'energy_mwh': round(energy_lu * 100, 4)
                             }
                     
                     results.append(station_entry)
@@ -313,7 +318,7 @@ def parse_sldc_sea(text):
                 'station_id': 'TOTAL',
                 'station_name': 'Grand Total',
                 'energy_lu': float(match.group(1)),
-                'energy_mwh': round(float(match.group(1)) * 100, 2),
+                'energy_mwh': round(float(match.group(1)) * 100, 4),
             })
             break
     

@@ -23,7 +23,7 @@ import { isRealDay } from './realDay.js';
 import db from '../db/index.js';
 import { newId, genInvoiceNo } from '../util.js';
 import { getAllocations, apportion, financialYearOf } from './hydroStationBill.js';
-import { nextStationDocNo } from './hydroDocNo.js';
+import { nextStationDocNo, stationDocName } from './hydroDocNo.js';
 
 /**
  * A claim is billed in whole rupees.
@@ -312,7 +312,7 @@ export function claimAdditionalCharges({
       id,
       bill_no: billNo,
       contract_id: contract.id,
-      station_name: contract.station_name || contract.contract_no,
+      station_name: stationDocName(contract, contract.station_name || contract.contract_no),
       billing_month: billingMonth,
       financial_year: financialYearOf(billingMonth),
       bill_kind: 'ADDITIONAL',
@@ -388,6 +388,21 @@ export function claimAdditionalCharges({
  * What this does is hold them against the right beneficiary, number each
  * invoice on the station's own series and date them all the same day.
  */
+
+/** Every month from `from` to `to`, inclusive, as YYYY-MM. */
+function monthsBetween(from, to) {
+  const out = [];
+  let [y, m] = String(from).split('-').map(Number);
+  const [ty, tm] = String(to).split('-').map(Number);
+  // An arrear runs over a period, not a lifetime; a hundred months is already
+  // more than eight years of it.
+  for (let i = 0; i < 120 && (y < ty || (y === ty && m <= tm)); i += 1) {
+    out.push(`${y}-${String(m).padStart(2, '0')}`);
+    m += 1; if (m > 12) { m = 1; y += 1; }
+  }
+  return out;
+}
+
 export function claimArrearWithInterest({
   contract, billingMonth, billDate = null, orderReference,
   arrearFromMonth, arrearToMonth, beneficiaries,
@@ -419,16 +434,52 @@ export function claimArrearWithInterest({
   }
 
   const invoiceDate = claimInvoiceDate(billDate);
-  const allocations = getAllocations(contract.id, billingMonth, Number(contract.free_energy_home_state) || 0);
+  // An arrear reaches back over the months it restates, and a beneficiary that
+  // has since dropped off the sheet still has arrear to be invoiced for: in
+  // September 2026 Uttarakhand held none of Nathpa Jhakri, yet it was invoiced
+  // for the period from April 2024. So the parties are taken from every sheet
+  // the arrear period touches, not from the month the claim is raised in.
+  const fehs = Number(contract.free_energy_home_state) || 0;
+  const seen = new Map();
+  for (const m of monthsBetween(arrearFromMonth, arrearToMonth).concat(billingMonth)) {
+    let rows = [];
+    try { rows = getAllocations(contract.id, m, fehs); } catch { rows = []; }
+    for (const r of rows) {
+      const key = String(r.beneficiary_name).trim().toUpperCase();
+      if (!seen.has(key)) seen.set(key, r);
+    }
+  }
+  // A beneficiary whose share predates the sheets this platform holds — the
+  // arrear of 11.09.2026 reaches back to April 2024, two financial years before
+  // the first sheet here — is still owed an invoice. Where the station has
+  // billed it before, or carries an account for it, that is share enough: the
+  // arrear and the interest are given figures, and no percentage is applied to
+  // them. Anything else is refused, so a mistyped name cannot be invoiced.
+  const known = db.prepare(`
+    SELECT DISTINCT beneficiary_name, beneficiary_id FROM hydro_bill_lines l
+    JOIN hydro_station_bills b ON b.id = l.bill_id WHERE b.contract_id = ?
+    UNION
+    SELECT DISTINCT beneficiary_name, beneficiary_id FROM hydro_ledger_docs WHERE contract_id = ?
+  `).all(contract.id, contract.id);
+  for (const r of known) {
+    const key = String(r.beneficiary_name).trim().toUpperCase();
+    if (!seen.has(key)) seen.set(key, { ...r, sr_no: null, off_sheet: true });
+  }
+
+  const allocations = [...seen.values()];
   if (!allocations.length) {
-    throw Object.assign(new Error('No beneficiary allocation is in force for this station and month'), { status: 400 });
+    throw Object.assign(new Error('No beneficiary allocation is in force for this station over the arrear period'), { status: 400 });
   }
 
   const claims = beneficiaries.map((b) => {
     const name = String(b.beneficiary_name || '').trim();
     const alloc = allocations.find((a) => String(a.beneficiary_name).trim().toUpperCase() === name.toUpperCase());
     if (!alloc) {
-      throw Object.assign(new Error(`${name || '(unnamed)'} is not a beneficiary of ${contract.contract_no} in ${billingMonth}`), { status: 400 });
+      throw Object.assign(new Error(
+        `${name || '(unnamed)'} is not a beneficiary of ${contract.contract_no}: it is on no sheet from `
+        + `${arrearFromMonth} to ${arrearToMonth}, has never been billed by the station and holds no `
+        + 'account on it — so there is nothing to raise an arrear against',
+      ), { status: 400 });
     }
     const adjustment = money(b.arrear_amount);
     const interest = money(b.interest_amount);
@@ -456,7 +507,7 @@ export function claimArrearWithInterest({
         id,
         bill_no: billNo,
         contract_id: contract.id,
-        station_name: contract.station_name || contract.contract_no,
+        station_name: stationDocName(contract, contract.station_name || contract.contract_no),
         billing_month: billingMonth,
         financial_year: financialYearOf(billingMonth),
         bill_kind: 'ADDITIONAL',
@@ -611,7 +662,7 @@ export function createSupplementaryBill({
       id,
       bill_no: billNo,
       contract_id: contract.id,
-      station_name: contract.station_name || contract.contract_no,
+      station_name: stationDocName(contract, contract.station_name || contract.contract_no),
       billing_month: billingMonth,
       financial_year: financialYearOf(billingMonth),
       bill_kind: 'SUPPLEMENTARY',
@@ -730,7 +781,7 @@ export function claimTcs({
       id,
       bill_no: billNo,
       contract_id: contract.id,
-      station_name: contract.station_name || contract.contract_no,
+      station_name: stationDocName(contract, contract.station_name || contract.contract_no),
       billing_month: billingMonth,
       financial_year: financialYearOf(billingMonth),
       bill_kind: 'TCS',

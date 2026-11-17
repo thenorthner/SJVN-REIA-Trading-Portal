@@ -1404,6 +1404,14 @@ export const api = {
     // Each beneficiary's own bill, one page apiece, in a single PDF.
     downloadBeneficiaryBills: (id, billNo) =>
       api.reports.downloadPdf(`/hydro-billing/${id}/beneficiary-bills/pdf`, `${String(billNo || id).replace(/[^\w.-]+/g, '_')}_beneficiary_bills.pdf`),
+    // The "Additional claimed charges" invoice a claim bill sends a beneficiary.
+    downloadClaimInvoices: (id, billNo) =>
+      api.reports.downloadPdf(`/hydro-billing/${id}/claim-invoices/pdf`, `${String(billNo || id).replace(/[^\w.-]+/g, '_')}_claim_invoice.pdf`),
+    // The debit or credit note itself, on SJVN's stationery.
+    downloadNote: (id, noteNo) =>
+      api.reports.downloadPdf(`/hydro-billing/notes/${id}/pdf`, `${String(noteNo || id).replace(/[^\w.-]+/g, '_')}.pdf`),
+    // The arrear a late tariff order leaves, one invoice per beneficiary.
+    claimArrear: (body) => p('/hydro-billing/charges/arrear-claim', body),
     // Emailing the bill to its beneficiaries, and the record of each send.
     recipients: (id) => g(`/hydro-billing/${id}/recipients`),
     send: (id, body) => p(`/hydro-billing/${id}/send`, body || {}),

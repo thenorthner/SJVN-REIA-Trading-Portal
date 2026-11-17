@@ -234,6 +234,24 @@
         "cd frontend && VITE_REIA_BETA=0 VITE_API_TARGET=http://localhost:4070 npx vite --port 5187 --strictPort"
       ],
       "port": 5187
+    },
+    {
+      "name": "backend-hydro",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd backend && PORT=4080 node src/server.js"
+      ],
+      "port": 4080
+    },
+    {
+      "name": "frontend-hydro",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "cd frontend && VITE_REIA_BETA=0 VITE_API_TARGET=http://localhost:4080 npx vite --port 5188 --strictPort"
+      ],
+      "port": 5188
     }
   ]
 }

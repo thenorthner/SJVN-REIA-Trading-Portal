@@ -19,7 +19,12 @@ import ReaFetchLog from './ReaFetchLog.jsx';
 
 /** "…REA0826_P.pdf" / "…Rea0625_F.pdf" → "2026-08" / "2025-06". */
 export function monthFromReaLink(link) {
-  const m = /REA(\d{2})(\d{2})_[PF][A-Z0-9]*\.pdf$/i.exec(String(link).trim());
+  // NRPC reissues a month as a corrigendum when it corrects an account —
+  // "REA1026_P_Corrigendum.pdf" beside the "REA1026_P.pdf" of the day before —
+  // and the corrigendum is the account the month has to be billed on. So
+  // anything after the provisional/final marker is allowed, underscores and
+  // hyphens included; the month printed inside the PDF is checked again anyway.
+  const m = /REA(\d{2})(\d{2})_[PF][-_A-Z0-9]*\.pdf$/i.exec(String(link).trim());
   if (!m) return null;
   const mm = Number(m[1]);
   if (mm < 1 || mm > 12) return null;

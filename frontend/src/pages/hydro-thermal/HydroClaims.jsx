@@ -107,6 +107,19 @@ export default function HydroClaims({ vertical = 'HYDRO' }) {
     if (r) setChargeForm(null);
   }
 
+  /**
+   * The "Additional claimed charges" invoice the beneficiaries are sent — one
+   * page each, with the arrear at AE1 and the interest at IN1.
+   */
+  async function downloadClaimInvoice(row) {
+    setError('');
+    try {
+      await api.hydroBilling.downloadClaimInvoices(row.claimed_bill_id, row.bill_no);
+    } catch (e) {
+      setError(e.response?.data?.error || e.message || 'The invoice could not be rendered.');
+    }
+  }
+
   async function doClaim(e) {
     e.preventDefault();
     const r = await run(
@@ -254,6 +267,11 @@ export default function HydroClaims({ vertical = 'HYDRO' }) {
                   { key: 'amount', header: 'Amount', render: (r) => fmtCurrency(r.amount) },
                   { key: 'bill_no', header: 'Claimed on', render: (r) => r.bill_no || '—' },
                   { key: 'status', header: 'Bill status', render: (r) => (r.status ? <Badge status={r.status} label={r.status} /> : '—') },
+                  // The invoice the beneficiary is actually sent, headed
+                  // "Additional claimed charges".
+                  { key: 'invoice', header: '', render: (r) => (r.claimed_bill_id ? (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => downloadClaimInvoice(r)}>Invoice</button>
+                  ) : null) },
                 ]}
                 rows={charges.claimed}
               />
