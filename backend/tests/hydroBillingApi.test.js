@@ -413,6 +413,27 @@ describe('raising a bill', () => {
     expect(r.body.bill_kind).toBe('FINAL');
   });
 
+  // A month runs forward — provisional, then final, then restated by a
+  // revision. Going back to a provisional bill on a month already closed would
+  // bill it twice: the unique index stops a second bill of the same kind, and
+  // this stops the other way round.
+  it('refuses a provisional bill on a month already closed by a final one', async () => {
+    const final = await create({ bill_kind: 'FINAL' });
+    expect(final.status).toBe(200);
+    const r = await create();
+    expect(r.status).toBe(400);
+    expect(r.body.error).toContain(final.body.bill_no);
+    expect(r.body.error).toMatch(/already closed/);
+    expect(r.body.error).toMatch(/revision/);
+  });
+
+  it('still lets the closed month be restated by a revision', async () => {
+    await create({ bill_kind: 'FINAL' });
+    const r = await create({ bill_kind: 'REVISION', revision_reason: 'Beta factor certified by NRPC' });
+    expect(r.status).toBe(200);
+    expect(r.body.bill_kind).toBe('REVISION');
+  });
+
   it('carries the cumulative energy forward from the month already billed', async () => {
     await post('/api/hydro-billing', reia, {
       contract_id: contract.id,

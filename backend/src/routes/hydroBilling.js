@@ -817,6 +817,24 @@ function saveBill(contract, month, kind, body, req) {
       actor: req?.user?.id || null,
     });
   }
+  // A month runs forward: billed on the provisional account, closed on the
+  // final one, and restated after that by a revision. Going back to a
+  // provisional bill on a month already closed would bill it twice over — the
+  // unique index stops a second bill of the same kind, but not this.
+  if (kind === 'PROVISIONAL') {
+    const closed = db.prepare(`
+      SELECT bill_no FROM hydro_station_bills
+      WHERE contract_id = ? AND billing_month = ? AND bill_kind = 'FINAL' AND status <> 'CANCELLED'
+      ORDER BY created_at DESC LIMIT 1
+    `).get(contract.id, month);
+    if (closed) {
+      throw Object.assign(new Error(
+        `${month} is already closed on ${closed.bill_no} — restate it with a revision rather than `
+        + 'billing it again provisionally',
+      ), { status: 400 });
+    }
+  }
+
   const { bill, lines, sources } = computeFor(contract, month, body);
   const { revises, prevTotal, prevNrldc } = resolveRevision(contract, month, body);
   if (kind === 'REVISION' && !body.revision_reason) {
