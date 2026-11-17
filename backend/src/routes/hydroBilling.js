@@ -35,7 +35,7 @@ function monthFromFileName(name) {
 import { getParam } from '../mastersService.js';
 import { secureLogAudit as writeAudit } from '../auditEngine.js';
 import { isThermal, buildThermalBill, rebuildThermalBill, thermalReadiness, thermalTariffFor } from '../services/thermalStationBill.js';
-import { stationDocName } from '../services/hydroDocNo.js';
+import { stationDocName, setStationDocCounter, stationDocSeries } from '../services/hydroDocNo.js';
 import { generateHydroClaimInvoicePdf } from '../scripts/hydroClaimInvoicePdf.js';
 import { generateHydroNotePdf } from '../scripts/hydroNotePdf.js';
 import { reaBeneficiaryEnergy, saveReaBeneficiaryEnergy } from '../services/hydroReaEnergy.js';
@@ -2410,6 +2410,41 @@ router.post('/fi/:postingId/reverse', requireRole(...WRITE), (req, res) => {
 // ─── A station's tariff constants, year by year ──────────────────────────────
 
 // GET /hydro-billing/tariffs?contract_id= — the years on file for a station.
+/**
+ * GET /hydro-billing/doc-series — where the station's document run stands, and
+ * POST — where the desk says it stands.
+ *
+ * SJVN numbers every document it despatches for a station on one ascending run
+ * per financial year: the September 2026 claim invoices took 123 to 138 and the
+ * debit note 156. A platform starting that run at 1 would hand a beneficiary a
+ * number it has already seen on another document, so the desk sets the run to
+ * where it has actually reached before the first document goes out.
+ */
+router.get('/doc-series', requireRole(...READ), (req, res) => {
+  try {
+    const contract = allocationContract(req.query.contract_id);
+    const onDate = String(req.query.on_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    res.json(stationDocSeries(contract, onDate));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
+router.post('/doc-series', requireRole(...WRITE), (req, res) => {
+  try {
+    const contract = allocationContract(req.body.contract_id);
+    const onDate = String(req.body.on_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const next = setStationDocCounter(contract, onDate, req.body.next_number);
+    secureLogAudit(req, {
+      action: 'HYDRO_DOC_SERIES_SET', module: 'HYDRO', entityType: 'contracts', entityId: contract.id,
+      afterValue: { contract_no: contract.contract_no, on_date: onDate, next_number: next },
+    });
+    res.json(stationDocSeries(contract, onDate));
+  } catch (err) {
+    res.status(err.status || 400).json({ error: err.message });
+  }
+});
+
 router.get('/tariffs', requireRole(...READ), (req, res) => {
   if (!req.query.contract_id) return res.status(400).json({ error: 'contract_id is required' });
   res.json(db.prepare(`

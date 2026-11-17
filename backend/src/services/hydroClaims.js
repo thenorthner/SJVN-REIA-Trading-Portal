@@ -454,12 +454,23 @@ export function claimArrearWithInterest({
   // the first sheet here — is still owed an invoice. Where the station has
   // billed it before, or carries an account for it, that is share enough: the
   // arrear and the interest are given figures, and no percentage is applied to
-  // them. Anything else is refused, so a mistyped name cannot be invoiced.
+  // them.
+  //
+  // A party the desk has written a postal address for counts too. NDMC is on
+  // the September 2026 pack and on no sheet here: Delhi SLDC's account splits
+  // Delhi between TPDDL, BSES Rajdhani and BSES Yamuna now, and NDMC's share is
+  // older than anything this platform holds. Putting its address in the desk's
+  // own book is the deliberate act that says it is a real counterparty of this
+  // station; a name with none of the three is refused, so a typo cannot be
+  // invoiced.
   const known = db.prepare(`
     SELECT DISTINCT beneficiary_name, beneficiary_id FROM hydro_bill_lines l
     JOIN hydro_station_bills b ON b.id = l.bill_id WHERE b.contract_id = ?
     UNION
     SELECT DISTINCT beneficiary_name, beneficiary_id FROM hydro_ledger_docs WHERE contract_id = ?
+    UNION
+    SELECT beneficiary_name, NULL FROM hydro_beneficiary_contacts
+    WHERE TRIM(COALESCE(address_block, '')) <> ''
   `).all(contract.id, contract.id);
   for (const r of known) {
     const key = String(r.beneficiary_name).trim().toUpperCase();
@@ -477,8 +488,9 @@ export function claimArrearWithInterest({
     if (!alloc) {
       throw Object.assign(new Error(
         `${name || '(unnamed)'} is not a beneficiary of ${contract.contract_no}: it is on no sheet from `
-        + `${arrearFromMonth} to ${arrearToMonth}, has never been billed by the station and holds no `
-        + 'account on it — so there is nothing to raise an arrear against',
+        + `${arrearFromMonth} to ${arrearToMonth}, has never been billed by the station, holds no `
+        + 'account on it and has no address in the desk\'s book — so there is nothing to raise an '
+        + 'arrear against. Add its address under the beneficiary contacts if it is one.',
       ), { status: 400 });
     }
     const adjustment = money(b.arrear_amount);
@@ -532,9 +544,12 @@ export function claimArrearWithInterest({
         beneficiary_id: claim.alloc.beneficiary_id || null,
         parent_state: claim.alloc.parent_state || null,
         pct_incl_free: claim.alloc.pct_incl_free ?? null,
-        pct_rea: claim.alloc.pct_rea,
-        pct_excl_free: claim.alloc.pct_excl_free,
-        pct_proportionate: claim.alloc.pct_proportionate,
+        // A party whose share is older than any sheet here carries none: the
+        // invoice is an arrear and an interest figure, and no percentage is
+        // applied to either. Nil rather than null, so the column still adds up.
+        pct_rea: claim.alloc.pct_rea ?? 0,
+        pct_excl_free: claim.alloc.pct_excl_free ?? 0,
+        pct_proportionate: claim.alloc.pct_proportionate ?? 0,
         adjustment_amount: claim.adjustment,
         interest_amount: claim.interest,
         total_charges: claim.total,

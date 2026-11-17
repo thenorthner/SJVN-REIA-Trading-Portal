@@ -39,7 +39,20 @@ export default function HydroAdjustmentBills({ vertical = 'HYDRO' }) {
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [supp, setSupp] = useState({ billing_month: thisMonth(), amount: '', reason: 'CHANGE_IN_LAW', particulars: '', order_reference: '', beneficiary_name: '' });
 
+  // The arrear a late tariff order leaves behind, invoiced one beneficiary at a
+  // time. The arrear and the interest are both entered: the arrear is what the
+  // arrear bill established month by month, and the interest runs back over
+  // years this platform holds no account for.
+  const [claim, setClaim] = useState({
+    billing_month: thisMonth(), bill_date: '', order_reference: '',
+    arrear_from_month: '', arrear_to_month: '', remarks: '',
+  });
+  const [claimRows, setClaimRows] = useState({});
+
   const [tariffs, setTariffs] = useState([]);
+  // The run the station's despatched documents are numbered on.
+  const [series, setSeries] = useState(null);
+  const [seriesNext, setSeriesNext] = useState('');
   const [tariffForm, setTariffForm] = useState({ financial_year: '', annual_afc: '', ecr_excess_rate: '', napaf_percent: '', annual_design_energy_mwh: '', normative_aux: '', order_ref: '' });
 
   const fail = (title, err) => setPopup({ tone: 'error', title, message: err?.response?.data?.error || err?.message || 'Something went wrong' });
@@ -60,6 +73,7 @@ export default function HydroAdjustmentBills({ vertical = 'HYDRO' }) {
       .catch(() => setBills([]));
     api.hydroBilling.accounts({ contract_id: stationId }).then((a) => setBeneficiaries((a || []).map((x) => x.beneficiary_name))).catch(() => setBeneficiaries([]));
     api.hydroBilling.tariffs(stationId).then((t) => setTariffs(t || [])).catch(() => setTariffs([]));
+    api.hydroBilling.docSeries({ contract_id: stationId }).then(setSeries).catch(() => setSeries(null));
   }, [stationId]);
   useEffect(loadBills, [loadBills]);
   useEffect(() => { setPreview(null); }, [stationId, arrear.from_month, arrear.to_month]);
@@ -90,6 +104,36 @@ export default function HydroAdjustmentBills({ vertical = 'HYDRO' }) {
       setPopup({ tone: 'success', title: `${r.bill_no} saved as a draft`, message: `Arrear of ${fmtCurrency(r.total_differential)} over ${r.months.length} month(s). Send it for approval from Monthly Bills & Approval.` });
     } catch (err) {
       fail('The arrear bill was not saved', err);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveArrearClaim(e) {
+    e.preventDefault();
+    const beneficiaries = Object.entries(claimRows)
+      .map(([name, v]) => ({
+        beneficiary_name: name,
+        arrear_amount: Number(v.arrear || 0),
+        interest_amount: Number(v.interest || 0),
+      }))
+      .filter((b) => b.arrear_amount !== 0);
+    if (!beneficiaries.length) {
+      setPopup({ tone: 'error', title: 'Nothing to claim', message: 'Enter the arrear for at least one beneficiary. A beneficiary with no arrear is left out rather than invoiced for nothing.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.hydroBilling.claimArrear({ contract_id: stationId, ...claim, beneficiaries });
+      setClaimRows({});
+      load();
+      setPopup({
+        tone: 'success',
+        title: `${r.invoices.length} invoice(s) raised`,
+        message: `${r.invoices[0]?.bill_no} to ${r.invoices[r.invoices.length - 1]?.bill_no}. Arrear ${fmtCurrency(r.arrear_total)} with ${fmtCurrency(r.interest_total)} of interest. Each is a draft until it goes through approval.`,
+      });
+    } catch (err) {
+      setPopup({ tone: 'error', title: 'The claim was not raised', message: err.response?.data?.error || err.message });
     } finally {
       setBusy(false);
     }
@@ -156,6 +200,7 @@ export default function HydroAdjustmentBills({ vertical = 'HYDRO' }) {
       <Tabs style={{ marginBottom: 16 }}>
         <Tab active={view === 'arrear'} onClick={() => setView('arrear')}>Arrear bill</Tab>
         <Tab active={view === 'supplementary'} onClick={() => setView('supplementary')}>Supplementary bill</Tab>
+        {vertical !== 'THERMAL' && <Tab active={view === 'arrear-claim'} onClick={() => setView('arrear-claim')}>Arrear claimed per beneficiary</Tab>}
         {vertical !== 'THERMAL' && <Tab active={view === 'tariff'} onClick={() => setView('tariff')}>Tariff by financial year</Tab>}
       </Tabs>
 
@@ -265,6 +310,100 @@ export default function HydroAdjustmentBills({ vertical = 'HYDRO' }) {
             </Field>
             {canWrite && (
               <button type="submit" className="btn btn-primary" disabled={busy || !stationId}>{busy ? 'Saving…' : 'Save supplementary bill as draft'}</button>
+            )}
+          </form>
+        </Card>
+      )}
+
+      {view === 'arrear-claim' && (
+        <Card title="Arrear claimed beneficiary by beneficiary">
+          <ol style={{ margin: '0 0 14px', paddingLeft: 20, fontSize: 14.5, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            <li>Use this where the order reaches back past the months this platform holds — the arrear bill restates months it can recompute, this invoices the rest.</li>
+            <li>Each beneficiary gets its own invoice, headed &ldquo;Additional claimed charges&rdquo;, numbered on the station&rsquo;s own running series.</li>
+            <li>The interest is entered, not worked out: it runs over financial years with no account here to derive it from.</li>
+          </ol>
+          <form onSubmit={saveArrearClaim} noValidate>
+            <div className="form-grid">
+              <Field label="Month the claim is raised in" required>
+                <input type="month" value={claim.billing_month} onChange={(e) => setClaim({ ...claim, billing_month: e.target.value })} />
+              </Field>
+              <Field label="Date on the invoices">
+                <input type="date" value={claim.bill_date} onChange={(e) => setClaim({ ...claim, bill_date: e.target.value })} />
+              </Field>
+              <Field label="Arrear from month" required>
+                <input type="month" value={claim.arrear_from_month} onChange={(e) => setClaim({ ...claim, arrear_from_month: e.target.value })} />
+              </Field>
+              <Field label="Arrear to month" required>
+                <input type="month" value={claim.arrear_to_month} onChange={(e) => setClaim({ ...claim, arrear_to_month: e.target.value })} />
+              </Field>
+            </div>
+            <Field label="Order the arrear arises from (printed on every invoice)" required>
+              <input value={claim.order_reference} onChange={(e) => setClaim({ ...claim, order_reference: e.target.value })}
+                placeholder="e.g. CERC order dt. 25.08.2026 in Petition no 699/GT/2025 of NJHPS for the period 2024-29" />
+            </Field>
+            <Field label="Particulars (printed on the invoices)">
+              <textarea rows={2} value={claim.remarks} onChange={(e) => setClaim({ ...claim, remarks: e.target.value })} />
+            </Field>
+
+            <Table
+              columns={[
+                { key: 'name', header: 'Beneficiary', render: (b) => b },
+                { key: 'arrear', header: 'Arrear (₹)', render: (b) => (
+                  <input type="number" step="0.01" style={{ width: 150 }} value={claimRows[b]?.arrear ?? ''}
+                    onChange={(e) => setClaimRows({ ...claimRows, [b]: { ...claimRows[b], arrear: e.target.value } })} />
+                ) },
+                { key: 'interest', header: 'Interest (₹)', render: (b) => (
+                  <input type="number" step="0.01" min="0" style={{ width: 150 }} value={claimRows[b]?.interest ?? ''}
+                    onChange={(e) => setClaimRows({ ...claimRows, [b]: { ...claimRows[b], interest: e.target.value } })} />
+                ) },
+                { key: 'total', header: 'Invoice total', render: (b) => fmtCurrency(
+                  Number(claimRows[b]?.arrear || 0) + Number(claimRows[b]?.interest || 0),
+                ) },
+              ]}
+              rows={beneficiaries}
+              emptyMessage="Choose a station to list its beneficiaries."
+            />
+            {canWrite && (
+              <button type="submit" className="btn btn-primary" style={{ marginTop: 12 }} disabled={busy || !stationId}>
+                {busy ? 'Raising…' : 'Raise the invoices as drafts'}
+              </button>
+            )}
+          </form>
+        </Card>
+      )}
+
+      {view === 'tariff' && series && (
+        <Card title="Document numbers for this station" style={{ marginBottom: 16 }}>
+          <p style={{ margin: '0 0 10px', fontSize: 14.5, color: 'var(--text-muted)' }}>
+            Every document the desk despatches for this station — a claim invoice, a debit or credit
+            note — is numbered on one run per financial year. The next one out is{' '}
+            <strong>{series.next_document_no}</strong>
+            {series.last_issued_number ? ` (the last issued was ${series.prefix}${series.last_issued_number})` : ' (none issued yet)'}.
+            Where the desk has been numbering by hand, set the run to where it has reached, so a
+            beneficiary is never handed a number it has already seen.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setBusy(true);
+              try {
+                const r = await api.hydroBilling.setDocSeries({ contract_id: stationId, next_number: Number(seriesNext) });
+                setSeries(r); setSeriesNext('');
+                setPopup({ tone: 'success', title: 'Document run set', message: `The next document for this station is ${r.next_document_no}.` });
+              } catch (err) {
+                setPopup({ tone: 'error', title: 'The run was not changed', message: err.response?.data?.error || err.message });
+              } finally { setBusy(false); }
+            }}
+            noValidate
+          >
+            <div className="form-grid">
+              <Field label="Next number to issue">
+                <input type="number" min="1" step="1" value={seriesNext}
+                  onChange={(e) => setSeriesNext(e.target.value)} placeholder={String(series.next_number)} />
+              </Field>
+            </div>
+            {canWrite && (
+              <button type="submit" className="btn btn-outline" disabled={busy || !seriesNext}>Set the run</button>
             )}
           </form>
         </Card>

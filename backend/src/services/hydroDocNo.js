@@ -122,6 +122,37 @@ export function nextStationDocNo(contract, onDate) {
 }
 
 /**
+ * Where a station's run stands for the financial year a date falls in: the code
+ * and year the numbers carry, the next number that would go out, and the last
+ * document that actually did.
+ */
+export function stationDocSeries(contract, onDate) {
+  const code = stationDocCode(contract);
+  const fy = docFinancialYearShort(onDate);
+  const scope = `${code}/${fy}`;
+  const row = db.prepare('SELECT next_seq FROM invoice_counters WHERE series_type = ? AND client_code = ?')
+    .get(STATION_DOC_SERIES, scope);
+  const prefix = `SJVN/${fy}/${code}/`;
+  const last = db.prepare(`
+    SELECT bill_no AS no FROM hydro_station_bills WHERE contract_id = ? AND bill_no LIKE ?
+    UNION ALL
+    SELECT note_no AS no FROM hydro_notes WHERE contract_id = ? AND note_no LIKE ?
+  `).all(contract.id, `${prefix}%`, contract.id, `${prefix}%`)
+    .map((r) => Number(String(r.no).slice(prefix.length)))
+    .filter((n) => Number.isFinite(n))
+    .sort((a, b) => b - a)[0] ?? null;
+  return {
+    contract_no: contract.contract_no,
+    station_code: code,
+    financial_year: fy,
+    prefix,
+    next_number: row?.next_seq ?? 1,
+    next_document_no: `${prefix}${row?.next_seq ?? 1}`,
+    last_issued_number: last,
+  };
+}
+
+/**
  * Start a station's run at the number the desk has actually reached.
  *
  * A series that begins at 1 on a station already issuing /156 would hand out

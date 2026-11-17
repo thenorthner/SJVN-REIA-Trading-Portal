@@ -1412,6 +1412,9 @@ export const api = {
       api.reports.downloadPdf(`/hydro-billing/notes/${id}/pdf`, `${String(noteNo || id).replace(/[^\w.-]+/g, '_')}.pdf`),
     // The arrear a late tariff order leaves, one invoice per beneficiary.
     claimArrear: (body) => p('/hydro-billing/charges/arrear-claim', body),
+    // Where the station's one document run per financial year stands.
+    docSeries: (params) => g('/hydro-billing/doc-series', params),
+    setDocSeries: (body) => p('/hydro-billing/doc-series', body),
     // Emailing the bill to its beneficiaries, and the record of each send.
     recipients: (id) => g(`/hydro-billing/${id}/recipients`),
     send: (id, body) => p(`/hydro-billing/${id}/send`, body || {}),
