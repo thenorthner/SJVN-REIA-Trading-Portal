@@ -58,7 +58,12 @@ function periodPhrase(fromMonth, toMonth) {
 
 /** "11.09.2026" — the date form the invoice carries. */
 function dmy(date) {
-  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  // The invoice is dated the way the issued ones are — "dtd-06.10.2026". A bill
+  // that carries no date of its own falls back to when it was raised, and that
+  // is a timestamp, so the date is read off the front of it rather than the
+  // whole string having to be a date: an invoice went out reading
+  // "dtd-2026-10-19 01:35:19".
+  const m = String(date || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}.${m[2]}.${m[1]}` : String(date || '');
 }
 

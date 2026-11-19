@@ -63,7 +63,17 @@ function rename(from, to, contractId, { keepContact = false } = {}) {
     const n = db.prepare(`SELECT COUNT(*) n FROM ${table} WHERE ${where}`).get(from, contractId).n;
     if (!n) continue;
     touched += n;
-    if (!DRY) db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${where}`).run(to, from, contractId);
+    if (DRY) continue;
+    try {
+      db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${where}`).run(to, from, contractId);
+    } catch (e) {
+      // A row under the new name is already there — a sheet written from an
+      // account before the register was corrected leaves one behind. The
+      // corrected name is the one that counts, so the stale row goes.
+      if (!/UNIQUE/i.test(String(e.message))) throw e;
+      db.prepare(`DELETE FROM ${table} WHERE ${where}`).run(from, contractId);
+      console.log(`    (dropped ${n} stale "${from}" row(s) from ${table}; "${to}" already held them)`);
+    }
   }
   // The address book is keyed on the name a document prints, so it follows the
   // rename. Where the old name is still printed — Nathpa Jhakri goes on calling

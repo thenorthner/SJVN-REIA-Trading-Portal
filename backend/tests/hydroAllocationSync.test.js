@@ -320,6 +320,31 @@ describe('bringing a station\'s sheet into line with the REA', () => {
     expect(await confirmProvisionalDelhiSplits({ fetchDelhiSea: withSea })).toEqual([]);
   });
 
+  it("keeps the register's own names, serials and state shares through a sync", async () => {
+    // The account settles the percentages and nothing else. The name a
+    // beneficiary is printed under, the serial the desk lists it at, its
+    // published share of its state and the row the sheet balances on are the
+    // register's, and a sheet written from an account used to drop all four —
+    // which put Rampur's October sheet back to "TPDDL" at serial 14 with no
+    // state share, and sent the Rajasthan energy back to being split on the
+    // rounded allocation column.
+    const before = sheet(njhps.id, '2026-09-01');
+    expect(before.length).toBeGreaterThan(0);
+    const held = new Map(before.map((r) => [r.beneficiary_name, r]));
+    expect([...held.values()].some((r) => r.pct_state_share > 0)).toBe(true);
+
+    const r = await syncAllocationFromRea(njhps, '2026-09', { fetchDelhiSea: noSea });
+    expect(r.status).toBe('WRITTEN');
+
+    for (const row of sheet(njhps.id, '2026-09-01')) {
+      const was = held.get(row.beneficiary_name);
+      expect(was, `${row.beneficiary_name} is not a name the register knows`).toBeTruthy();
+      expect(row.sr_no, `${row.beneficiary_name} serial`).toBe(was.sr_no);
+      expect(row.pct_state_share, `${row.beneficiary_name} state share`).toBe(was.pct_state_share);
+      expect(row.is_rounding_balance, `${row.beneficiary_name} balancing row`).toBe(was.is_rounding_balance);
+    }
+  });
+
   it('corrects a carried Delhi split that Delhi SLDC publishes differently', async () => {
     await syncAllocationFromRea(njhps, '2026-09', { fetchDelhiSea: noSea });
     const moved = async () => ({

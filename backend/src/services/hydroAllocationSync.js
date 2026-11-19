@@ -284,14 +284,57 @@ function rowsInForce(contractId, monthStart) {
  * months were billed on it and can be re-read against it. A sheet already
  * dated later is left alone, and this one ends the day before that begins.
  */
+/**
+ * What the register says about a beneficiary, as against what the account says.
+ *
+ * The Regional Energy Account settles the percentages, and that is all it
+ * settles. The name a beneficiary is printed under, the serial the desk's own
+ * register lists it at, its published share of its state and whether it is the
+ * row the sheet balances on are the register's, and they are the same from one
+ * month to the next. A sheet written from the account used to drop all four,
+ * so the next account to arrive quietly put Rampur's October sheet back to
+ * "TPDDL" at serial 14 with no state share — and the Rajasthan energy went back
+ * to being split on the rounded allocation column.
+ */
+// One party, more than one name. The account and Delhi SLDC call the Delhi
+// licensee TPDDL; Rampur's own sheets print it in full. A register lookup that
+// went on the letters alone would miss, and the sheet would come back from the
+// account under the account's name — which is how Rampur's October sheet lost
+// "TATA POWER DELHI DISTRIBUTION" and got TPDDL back.
+const SAME_PARTY = [
+  ['TPDDL', 'TATA POWER DELHI DISTRIBUTION', 'TATA POWER DELHI DIS'],
+  ['J&K', 'J & K'],
+];
+
+function registerDetail(contractId, monthStart) {
+  const rows = db.prepare(`
+    SELECT beneficiary_name, sr_no, pct_state_share, is_rounding_balance
+    FROM hydro_beneficiary_allocations
+    WHERE contract_id = ? AND is_active = 1 AND effective_from <= ?
+    ORDER BY effective_from
+  `).all(contractId, monthStart);
+  const key = (n) => String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Every spelling of a party points at the one it is printed under here.
+  const alias = new Map();
+  for (const group of SAME_PARTY) {
+    for (const n of group) alias.set(key(n), key(group[0]));
+  }
+  const canon = (n) => alias.get(key(n)) || key(n);
+  // Later sheets win, so the newest spelling and serial are the ones carried.
+  const out = new Map();
+  for (const r of rows) out.set(canon(r.beneficiary_name), r);
+  return { get: (n) => out.get(canon(n)) || null };
+}
+
 function writeSheet(contract, month, rows, sourceNote, actor) {
   const monthStart = `${month}-01`;
+  const register = registerDetail(contract.id, monthStart);
   const insert = db.prepare(`
     INSERT INTO hydro_beneficiary_allocations
       (id, contract_id, beneficiary_name, beneficiary_id, parent_state, sr_no,
-       pct_incl_free, pct_rea, is_home_state, is_rounding_balance,
+       pct_incl_free, pct_rea, pct_state_share, is_home_state, is_rounding_balance,
        effective_from, effective_to, source_note, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   db.transaction(() => {
     const next = db.prepare(`
@@ -306,8 +349,12 @@ function writeSheet(contract, month, rows, sourceNote, actor) {
     db.prepare('DELETE FROM hydro_beneficiary_allocations WHERE contract_id = ? AND effective_from = ?')
       .run(contract.id, monthStart);
     for (const r of rows) {
-      insert.run(newId('HBA'), contract.id, r.beneficiary_name, r.beneficiary_id, r.parent_state, r.sr_no,
-        r.pct_incl_free, r.pct_rea, r.is_home_state, r.is_rounding_balance ? 1 : 0,
+      const held = register.get(r.beneficiary_name);
+      insert.run(newId('HBA'), contract.id,
+        held?.beneficiary_name || r.beneficiary_name, r.beneficiary_id, r.parent_state,
+        held?.sr_no ?? r.sr_no,
+        r.pct_incl_free, r.pct_rea, held?.pct_state_share ?? null, r.is_home_state,
+        (held ? held.is_rounding_balance : r.is_rounding_balance) ? 1 : 0,
         monthStart, next ? dayBefore(next) : null, sourceNote, actor?.user?.id || null);
     }
   })();
