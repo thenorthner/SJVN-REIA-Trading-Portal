@@ -2918,7 +2918,15 @@ router.post('/arrears', requireRole(...WRITE), (req, res) => {
         billing_month: a.to_month,
         financial_year: financialYearOf(a.to_month),
         bill_kind: 'ARREAR',
-        rea_reference: req.body.order_reference || null,
+        // The order the arrear is raised under heads every sheet of the pack.
+        // The desk may name it on the request; otherwise it is the order the
+        // tariff now on record was set by, which is the same thing. The merged
+        // contract carries the tariff's figures but not its order, so the row
+        // is read for itself.
+        rea_reference: req.body.order_reference
+          || db.prepare('SELECT order_ref FROM hydro_station_tariffs WHERE contract_id = ? AND financial_year = ?')
+            .get(contract.id, financialYearOf(a.to_month))?.order_ref
+          || null,
         revision_reason: reason,
         ...emptyBillBlocks(contract),
         a1_afc: Number(tariff.annual_afc) || 0,
@@ -3282,6 +3290,16 @@ function fyAllocationMatrix(contractId, fy) {
 }
 
 /** The bill and its lines, as the printed sheets need them. */
+/** The register's own serial and state share for a station-month, by name. */
+function sheetDetailFor(contractId, month) {
+  const rows = db.prepare(`
+    SELECT beneficiary_name, sr_no, pct_state_share FROM hydro_beneficiary_allocations
+    WHERE contract_id = ? AND is_active = 1
+      AND effective_from <= ? AND (effective_to IS NULL OR effective_to >= ?)
+  `).all(contractId, `${month}-01`, `${month}-01`);
+  return new Map(rows.map((r) => [r.beneficiary_name, r]));
+}
+
 function loadBillForPrint(id) {
   const bill = db.prepare(`
     SELECT b.*, c.contract_no, r.bill_no AS revises_bill_no
@@ -3315,7 +3333,19 @@ function loadBillForPrint(id) {
   // get it unpacked here rather than each reading the column for itself.
   const arrearMonths = bill.bill_kind === 'ARREAR'
     ? db.prepare('SELECT * FROM hydro_arrear_months WHERE arrear_bill_id = ? ORDER BY billing_month').all(bill.id)
-      .map((m) => ({ ...m, ...arrearMonthDetail(m.lines_json) }))
+      .map((m) => {
+        const detail = arrearMonthDetail(m.lines_json);
+        // The month keeps the figures it was billed on; the serial it is listed
+        // under and the state share it is grouped by belong to the register,
+        // not to the month, so both are read off the sheet in force rather than
+        // out of a basis bill raised before the register was last corrected.
+        const sheet = sheetDetailFor(bill.contract_id, m.billing_month);
+        const lines = detail.lines.map((l) => {
+          const r = sheet.get(l.beneficiary_name);
+          return r ? { ...l, sr_no: r.sr_no ?? l.sr_no, pct_state_share: r.pct_state_share } : l;
+        });
+        return { ...m, ...detail, lines };
+      })
     : [];
   // An arrear pack opens with the financial year as the account has it: the
   // saleable energy scheduled to each beneficiary month by month, and the

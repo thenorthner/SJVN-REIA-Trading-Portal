@@ -517,7 +517,21 @@ function drawAllocationSheet(doc, { bill, lines, reaReference, month }) {
  * printed shares do not reproduce the printed allocations, because BRPL carries
  * the remainder of the state's share rather than a fixed slice of it.
  */
-function drawDiscomSheets(doc, { bill, lines, month }) {
+/** A title and its period line, without the masthead, for a table continuing
+ *  down a page the masthead already heads. */
+function blockHead(doc, y, title, sub) {
+  const W = contentW(doc);
+  doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(9).text(title, M, y, { width: W, align: 'center' });
+  let cur = doc.y + 2;
+  if (sub) {
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(sub, M, cur, { width: W, align: 'center' });
+    cur = doc.y + 2;
+  }
+  doc.fillColor(INK);
+  return cur + 6;
+}
+
+function drawDiscomSheets(doc, { bill, lines, month, startY = null }) {
   const fehs = trimPct(bill.a4_fehs_pct);
   const byState = new Map();
   lines.forEach((l) => {
@@ -526,16 +540,28 @@ function drawDiscomSheets(doc, { bill, lines, month }) {
     byState.get(l.parent_state).push(l);
   });
   let drawn = 0;
+  // The issued sheets set a state's discoms under the allocation table on the
+  // same page — Rampur's October bill carries the Rajasthan sheet there, and
+  // the Nathpa Jhakri arrear carries Delhi's and Rajasthan's both. A table only
+  // takes a page of its own when the page it belongs under cannot hold it.
+  let cursor = startY;
   byState.forEach((members, state) => {
     if (!hasStateSheet(members)) return;
-    newSheet(doc);
-    drawn += 1;
     const title = `Weighted Avg. %age Capacity Allocations to Discoms of ${state} for FY: ${bill.financial_year},`;
     const sub = `Period: ${monthPeriod(month, bill.a8_days_in_month)}`;
-    const y = sheetHead(doc, title, sub);
+    const needed = 46 + (members.length + 2) * 15;
+    let y;
+    if (cursor != null && cursor + needed <= PAGE_H - M) {
+      y = blockHead(doc, cursor + 10, title, sub);
+    } else {
+      newSheet(doc);
+      drawn += 1;
+      cursor = null;
+      y = sheetHead(doc, title, sub);
+    }
     const sum = (k) => Math.round(members.reduce((a, r) => a + (Number(r[k]) || 0), 0) * 1e6) / 1e6;
     const shareTotal = members.reduce((a, r) => a + (Number(r.pct_state_share) || 0), 0);
-    grid(doc, y, [
+    const endY = grid(doc, y, [
       { label: 'Sr. No.', share: 8, value: (r, i) => i + 1 },
       { label: `${state} Discoms`, share: 34, value: (r) => r.beneficiary_name },
       { label: '%age Share', align: 'right', share: 16, value: (r) => (r.pct_state_share == null ? '—' : num3(r.pct_state_share)) },
@@ -544,8 +570,9 @@ function drawDiscomSheets(doc, { bill, lines, month }) {
     ], members, {
       fontSize: 6.8,
       totalCells: ['', 'TOTAL', shareTotal ? num3(shareTotal) : '—', pct6(sum('pct_incl_free')), pct6(sum('pct_proportionate'))],
-      newPage: (d) => { newSheet(d); return sheetHead(d, title, sub); },
+      newPage: (d) => { newSheet(d); drawn += 1; cursor = null; return sheetHead(d, title, sub); },
     });
+    cursor = endY;
   });
   return drawn;
 }
@@ -730,7 +757,13 @@ function drawRevisionBreakupSheet(doc, { bill, lines, month, prevByName, caption
  * rather than being worked out again from a tariff that has since moved.
  */
 function arrearMonthLines(month, lines) {
-  const stored = arrearMonthDetail(month.lines_json).lines;
+  // `month.lines` is what the caller unpacked and corrected — the serial and
+  // the state share come off the register in force rather than out of a basis
+  // bill raised before the register was last put right. Only a month handed
+  // over unopened is parsed here.
+  const stored = Array.isArray(month.lines) && month.lines.length
+    ? month.lines
+    : arrearMonthDetail(month.lines_json).lines;
   const byName = new Map(stored.map((l) => [l.beneficiary_name, l]));
   return lines.map((l) => ({ ...l, ...(byName.get(l.beneficiary_name) || {}), beneficiary_name: l.beneficiary_name }));
 }
@@ -924,11 +957,11 @@ function drawArrearPack(doc, { bill, lines, arrearMonths, fyEnergy, fyAllocation
     const rows = monthLines.get(month.billing_month) || [];
     if (rows.some((r) => r.pct_proportionate != null)) {
       sheet();
-      drawAllocationSheet(doc, {
+      const allocEnd = drawAllocationSheet(doc, {
         bill: monthBill, lines: rows, month: month.billing_month,
         reaReference: month.rea_reference || null,
       });
-      drawDiscomSheets(doc, { bill: monthBill, lines: rows, month: month.billing_month });
+      drawDiscomSheets(doc, { bill: monthBill, lines: rows, month: month.billing_month, startY: allocEnd });
     }
     if (rows.some((r) => r.nrldc_fee != null && Number(r.nrldc_fee) !== 0)) {
       sheet();
@@ -1149,8 +1182,8 @@ export function drawHydroStationBill(doc, payload) {
     extraRows,
   });
   sheet();
-  drawAllocationSheet(doc, { bill, lines, month: bill.billing_month, reaReference: bill.rea_reference });
-  drawDiscomSheets(doc, { bill, lines, month: bill.billing_month });
+  const allocEnd = drawAllocationSheet(doc, { bill, lines, month: bill.billing_month, reaReference: bill.rea_reference });
+  drawDiscomSheets(doc, { bill, lines, month: bill.billing_month, startY: allocEnd });
 
   if (Number(bill.nrldc_total_fee) > 0) {
     sheet();

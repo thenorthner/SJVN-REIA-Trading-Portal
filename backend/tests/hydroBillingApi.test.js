@@ -932,11 +932,14 @@ describe('release, print and despatch', () => {
     expect(r.headers['content-type']).toMatch(/application\/pdf/);
     expect(r.body.slice(0, 5).toString()).toBe('%PDF-');
     // Six sheets, in the order the despatched bill carries them: the station's
-    // own charges, the weighted average capacity allocation, a sheet for each
+    // own charges, the weighted average capacity allocation, a table for each
     // state the REA splits between discoms — Delhi and Rajasthan — then the
     // NRLDC fees passed through (JUNE carries a fee) and the beneficiary-wise
     // breakup of capacity and energy charges.
-    expect(r.body.toString('latin1').match(/\/Type\s*\/Page[^s]/g).length).toBe(6);
+    //
+    // Four pages, not six: the issued sheets set a state's discoms under the
+    // allocation table on the same page, and both of them fit there.
+    expect(r.body.toString('latin1').match(/\/Type\s*\/Page[^s]/g).length).toBe(4);
     const headings = pdfText(r.body).map((l) => l.trim());
     const sheets = [
       'Provisional bill for Energy supply from NATHPA JHAKRI HPS',
