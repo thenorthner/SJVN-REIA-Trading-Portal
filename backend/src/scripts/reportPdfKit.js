@@ -61,6 +61,20 @@ export function roundedRect(doc, x, y, w, h, r, fill) {
  * Header band. Repeated on every page so a detached sheet still identifies
  * itself and the period it covers.
  */
+/**
+ * Shorten a single line until it fits, ending in an ellipsis.
+ *
+ * The right of the masthead is set on one line against the left block, and a
+ * long line there runs back over the department's name — which is what a hydro
+ * bill carrying its REA reference does. Trimmed, it stops short instead.
+ */
+function fitOneLine(doc, text, width) {
+  let s = String(text ?? '');
+  if (!s || doc.widthOfString(s) <= width) return s;
+  while (s.length > 1 && doc.widthOfString(`${s}…`) > width) s = s.slice(0, -1);
+  return `${s.trimEnd()}…`;
+}
+
 export function header(doc, { vertical, title, subtitle, generatedAt }) {
   const CONTENT_W = contentW(doc);
   doc.rect(0, 0, pageW(doc), 66).fill(NAVY);
@@ -69,9 +83,18 @@ export function header(doc, { vertical, title, subtitle, generatedAt }) {
   }
   doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(14).text('SJVN Limited', M + 54, 14, { lineBreak: false });
   doc.font('Helvetica').fontSize(8).fillColor('#c5d4ea').text(vertical, M + 54, 32, { lineBreak: false });
-  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11).text(title, M, 14, { width: CONTENT_W, align: 'right', lineBreak: false });
-  doc.font('Helvetica').fontSize(8).fillColor('#c5d4ea').text(subtitle, M, 30, { width: CONTENT_W, align: 'right', lineBreak: false });
-  doc.fontSize(7).text(`Generated ${generatedAt}`, M, 44, { width: CONTENT_W, align: 'right', lineBreak: false });
+  // What the left block takes, plus a gap, is not the right block's to use.
+  const leftW = 54 + Math.max(
+    doc.font('Helvetica-Bold').fontSize(14).widthOfString('SJVN Limited'),
+    doc.font('Helvetica').fontSize(8).widthOfString(String(vertical ?? '')),
+  );
+  const rightW = Math.max(120, CONTENT_W - leftW - 16);
+  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(11);
+  doc.text(fitOneLine(doc, title, rightW), M, 14, { width: CONTENT_W, align: 'right', lineBreak: false });
+  doc.font('Helvetica').fontSize(8).fillColor('#c5d4ea');
+  doc.text(fitOneLine(doc, subtitle, rightW), M, 30, { width: CONTENT_W, align: 'right', lineBreak: false });
+  doc.fontSize(7);
+  doc.text(fitOneLine(doc, `Generated ${generatedAt}`, rightW), M, 44, { width: CONTENT_W, align: 'right', lineBreak: false });
 }
 
 export function kpiBand(doc, y, items) {

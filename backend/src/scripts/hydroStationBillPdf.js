@@ -23,9 +23,16 @@
  */
 import {
   M, PAGE_W, PAGE_H, CONTENT_W, NAVY, NAVY_SOFT, INK, MUTED,
-  roundedRect, header, sectionTitle, table, notes, pageNumbers, newDoc, contentW,
+  roundedRect, header, sectionTitle, table, notes, pageNumbers, newDoc, contentW, LOGO_PATH,
 } from './reportPdfKit.js';
+import fs from 'fs';
 import { arrearMonthDetail } from '../services/hydroLedger.js';
+
+// SJVN's accent against the navy, used as a hairline and on the total row.
+const ACCENT = '#c8a24a';
+// Every second row carries the faintest tint, so the eye holds its place across
+// a sheet nineteen columns wide.
+const ZEBRA = '#fafbfd';
 
 // The issued sheets group in international notation — 883,760,005.00, never
 // 88,37,60,005 — and they always carry the trailing decimals: money to two
@@ -94,18 +101,31 @@ function monthPeriod(month, days) {
  */
 function sheetHead(doc, title, sub, sub2) {
   const W = contentW(doc);
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(11)
-    .text('SJVN LIMITED', M, 28, { width: W, align: 'center', lineBreak: false });
-  doc.font('Helvetica').fontSize(8.5)
-    .text('Commercial & System Operation Department', M, 43, { width: W, align: 'center', lineBreak: false });
-  let y = 60;
-  doc.font('Helvetica-Bold').fontSize(8.5).text(title, M, y, { width: W, align: 'center' });
+  // The masthead: SJVN's own blue, the logo, and the department that issues the
+  // sheet. The wording and the order below it are the issued bill's; only the
+  // dressing is ours, so a beneficiary reconciling against its own copy still
+  // reads the same lines in the same places.
+  const bandH = 34;
+  doc.save().rect(0, 0, doc.page.width, bandH).fill(NAVY).restore();
+  try {
+    if (fs.existsSync(LOGO_PATH)) doc.image(LOGO_PATH, M, 7, { height: 20 });
+  } catch { /* the sheet prints without it */ }
+  doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(12)
+    .text('SJVN LIMITED', M, 8, { width: W, align: 'center', lineBreak: false });
+  doc.font('Helvetica').fontSize(7.8).fillColor('#c7d6ec')
+    .text('Commercial & System Operation Department', M, 22, { width: W, align: 'center', lineBreak: false });
+  // A hairline of SJVN's accent under the band, so the sheet reads as one piece.
+  doc.save().rect(0, bandH, doc.page.width, 1.6).fill(ACCENT).restore();
+
+  let y = bandH + 11;
+  doc.fillColor(NAVY).font('Helvetica-Bold').fontSize(9).text(title, M, y, { width: W, align: 'center' });
   y = doc.y + 2;
   [sub, sub2].filter(Boolean).forEach((s) => {
-    doc.font('Helvetica').fontSize(8).text(s, M, y, { width: W, align: 'center' });
+    doc.fillColor(MUTED).font('Helvetica').fontSize(8).text(s, M, y, { width: W, align: 'center' });
     y = doc.y + 2;
   });
-  return y + 5;
+  doc.fillColor(INK);
+  return y + 6;
 }
 
 /** A fresh sheet. The wide ones (A..O, A..S, the FY matrices) only fit across. */
@@ -215,9 +235,9 @@ function grid(doc, y, cols, rows, opts = {}) {
         cur += bandH;
       }
     }
-    cur += at(cols.map((c) => c.label ?? ''), cur, { bold: true, colour: NAVY, fill: NAVY_SOFT });
+    cur += at(cols.map((c) => c.label ?? ''), cur, { bold: true, colour: '#ffffff', fill: NAVY });
     if (cols.some((c) => c.letter)) {
-      cur += at(cols.map((c) => c.letter ?? ''), cur, { bold: true, colour: NAVY, fill: '#f6f8fc' });
+      cur += at(cols.map((c) => c.letter ?? ''), cur, { bold: true, colour: NAVY, fill: NAVY_SOFT });
     }
     return cur;
   };
@@ -234,12 +254,18 @@ function grid(doc, y, cols, rows, opts = {}) {
     if (cur + h > bottom) {
       cur = drawHead(opts.newPage ? opts.newPage(doc) : 84);
     }
-    cur += at(texts, cur, { bold: style.bold, fill: style.fill });
+    const rowTop = cur;
+    cur += at(texts, cur, {
+      bold: style.bold, colour: style.colour, fill: style.fill || (idx % 2 ? ZEBRA : null),
+    });
+    if (style.rule) doc.save().rect(M, rowTop, W, 1.2).fill(style.rule).restore();
     doc.moveTo(M, cur).lineTo(M + W, cur).strokeColor('#e8edf5').lineWidth(0.5).stroke();
   });
   if (opts.totalCells) {
     if (cur + 16 > bottom) cur = drawHead(opts.newPage ? opts.newPage(doc) : 84);
-    cur += at(opts.totalCells, cur, { bold: true, fill: NAVY_SOFT });
+    const top = cur;
+    cur += at(opts.totalCells, cur, { bold: true, colour: '#ffffff', fill: NAVY });
+    doc.save().rect(M, top, W, 1.2).fill(ACCENT).restore();
   }
   return cur;
 }
@@ -324,7 +350,7 @@ const STATION_ROWS = [
   { section: 'Energy Charges' },
   { code: 'EE1', label: 'Energy Charges for the energy upto the Saleable Design Energy for the month in Rs. = [( ECR in Rs./kwh) X (Ex-bus Saleable Scheduled Energy up to Annual Ex-bus Saleable Design Energy)] (E8*A12)', field: 'ee1_energy_charge', fmt: money0 },
   { code: 'EE2', label: 'Energy Charges for Energy in excess of Annual Ex-bus Saleable Design Energy in Rs. [{ Ex-bus Saleable Scheduled Energy in excess of Annual Ex-bus Saleable Design Energy in kwh } X Energy Charge Rate (Rs./kwh)] (E7*A13)', field: 'ee2_excess_energy_charge', fmt: money0 },
-  { code: '', label: 'Total Charges in Rupees (C5 + EE1 + EE2)', field: 'total_charges', fmt: money0, strong: true },
+  { code: '', label: 'Total Charges in Rupees (C5 + EE1 + EE2)', field: 'total_charges', fmt: money0, strong: true, grand: true },
 ];
 
 /**
@@ -371,9 +397,13 @@ function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extr
   ];
   return grid(doc, y, cols, rows, {
     fontSize: 6.6,
-    rowStyle: (r) => (r.section
-      ? { bold: true, fill: NAVY_SOFT }
-      : (r.strong ? { bold: true, fill: '#f6f8fc' } : {})),
+    rowStyle: (r) => {
+      // The figure the whole sheet is for carries the navy; the three bands
+      // the issued sheet breaks the A / C / E blocks with carry the tint.
+      if (r.grand) return { bold: true, fill: NAVY, colour: '#ffffff', rule: ACCENT };
+      if (r.section) return { bold: true, fill: NAVY_SOFT, colour: NAVY };
+      return r.strong ? { bold: true, fill: '#eef2f8' } : {};
+    },
     newPage: (d) => { newSheet(d); return sheetHead(d, title, sub, `Month: ${monthHeading(bill.billing_month)}          (F.Y): ${bill.financial_year}`); },
   });
 }
