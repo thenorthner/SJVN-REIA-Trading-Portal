@@ -388,7 +388,9 @@ export function computeStationBill({
   nrldcTotalFee = 0,
   ursNrKwh = 0,
 }) {
-  if (!/^\d{4}-\d{2}$/.test(String(periodMonth || ''))) {
+  // A month, not just four digits and two: "2026-13" used to go through and be
+  // billed as a thirteenth month of the year.
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(periodMonth || ''))) {
     throw new Error(`billing_month must be YYYY-MM, got "${periodMonth}"`);
   }
 

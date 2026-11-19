@@ -44,6 +44,10 @@ const n1 = (v) => grouped(v, 1);
 const n3 = (v) => grouped(v, 3);
 const money0 = (v) => grouped(v, 2);
 const int0 = (v) => grouped(v, 0);
+// A count, written the way the issued sheets write it: the installed capacity
+// is "1500", not "1,500". Nathpa Jhakri is the only station on file whose
+// figure reaches four digits, which is why it took a second station to show.
+const plain = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? '—' : String(Math.round(Number(v))));
 const pct6 = (v) => (v == null || v === '' ? '—' : Number(v).toFixed(6));
 const num3 = (v) => (v == null || v === '' ? '—' : Number(v).toFixed(3));
 // AUX and FEHS print to one decimal on the issued sheet — "1.2" and "12.0".
@@ -188,19 +192,46 @@ function grid(doc, y, cols, rows, opts = {}) {
       : Math.floor((W * (c.share || 1)) / shares));
   });
   const xOf = (i) => M + w.slice(0, i).reduce((a, b) => a + b, 0);
+  /**
+   * A figure that will not fit its column, made to fit rather than cut.
+   *
+   * A money column is cut for one beneficiary's share and a station's whole
+   * month is four digits longer, so the widest cells on the tightest sheets —
+   * the twelve-month matrices of an arrear pack, the twenty columns of a
+   * restatement — ran over the edge and the paise came off the end:
+   * "1,142,482,893." went out on Nathpa Jhakri's September bill. The grouping
+   * goes first, since that is what the issued sheets drop on their own total
+   * rows, and only then the type size, down to a floor below which it would be
+   * unreadable. Nothing is ever cut.
+   */
+  const fitFigure = (text, width, bold) => {
+    const raw = String(text ?? '');
+    const font = bold ? 'Helvetica-Bold' : 'Helvetica';
+    const wide = (t, size) => { doc.font(font).fontSize(size); return doc.widthOfString(t) > width; };
+    if (!/^-?[\d,]+(\.\d+)?$/.test(raw) || !wide(raw, fontSize)) return { text: raw, size: fontSize };
+    const plainText = raw.replace(/,/g, '');
+    if (!wide(plainText, fontSize)) return { text: plainText, size: fontSize };
+    let size = fontSize;
+    while (size > 4.2 && wide(plainText, size - 0.2)) size -= 0.2;
+    return { text: plainText, size: Math.max(4.2, size - 0.2) };
+  };
+
   const at = (texts, yy, { bold, colour, fill } = {}) => {
     doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
-    const h = Math.max(...texts.map((t, i) => doc.heightOfString(String(t ?? ''), {
-      width: w[i] - pad * 2, align: cols[i].align || 'left',
-    }))) + 5;
+    const cells = texts.map((t, i) => fitFigure(t, w[i] - pad * 2, bold));
+    const h = Math.max(...cells.map((cell, i) => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(cell.size);
+      return doc.heightOfString(cell.text, { width: w[i] - pad * 2, align: cols[i].align || 'left' });
+    })) + 5;
     if (fill) roundedRect(doc, M, yy, W, h, 1, fill);
-    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
-    texts.forEach((t, i) => {
+    cells.forEach((cell, i) => {
+      doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(cell.size);
       doc.fillColor(typeof colour === 'function' ? colour(i) : (colour || INK));
-      doc.text(String(t ?? ''), xOf(i) + pad, yy + 2.5, {
+      doc.text(cell.text, xOf(i) + pad, yy + 2.5, {
         width: w[i] - pad * 2, align: cols[i].align || 'left',
       });
     });
+    doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(fontSize);
     return h;
   };
 
@@ -328,7 +359,7 @@ const STATION_ROWS = [
   { code: 'A4', label: 'Free Energy for Home State, in % (FEHS)', field: 'a4_fehs_pct', fmt: num1 },
   { code: 'A5', label: 'Annual Ex-bus Design Energy [ DE X (100-AUX )/100 ] in MWH', field: 'a5_ex_bus_design_energy_mwh', fmt: n3 },
   { code: 'A6', label: 'Annual Ex-bus Saleable Design Energy = [ DE X (100-AUX ) X ( 100-FEHS ) / 10000 ] in MWH', field: 'a6_ex_bus_saleable_design_energy_mwh', fmt: n3 },
-  { code: 'A7', label: 'Installed Capacity (IC) in MW', field: 'a7_installed_capacity_mw', fmt: int0 },
+  { code: 'A7', label: 'Installed Capacity (IC) in MW', field: 'a7_installed_capacity_mw', fmt: plain },
   { code: 'A8', label: 'Number of Days in the month (NDM)', field: 'a8_days_in_month', fmt: int0 },
   { code: 'A9', label: 'Number of Days in the year (NDY)', field: 'a9_days_in_year', fmt: int0 },
   // A10 is the same count as A8 and is printed on every issued sheet: the
@@ -669,15 +700,25 @@ function drawBreakupSheet(doc, { bill, lines, month }) {
     { label: 'Total Charges for the month (Rs)', letter: 'I = B+H', align: 'right', share: 12, value: (r) => money0(r.total_charges) },
   ];
   const pctTotal = lines.reduce((a, r) => a + (Number(r.pct_proportionate) || 0), 0);
-  const totalCells = ['', 'TOTAL', pct6(pctTotal), money0(bill.c5_total_capacity_charge)];
+  // The total row writes its figures without thousands separators, as the
+  // issued sheets do. A station's whole month runs to thirteen characters
+  // grouped and the column is cut for a beneficiary's share of it, so Nathpa
+  // Jhakri's energy total went out as "1,142,482,893." with the paise clipped
+  // off the end. Ungrouped it fits, and it is what the issued sheet prints.
+  const ungrouped = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(2));
+  const ungrouped1 = (v) => (v == null || v === '' || Number.isNaN(Number(v)) ? '—' : Number(v).toFixed(1));
+  const totalCells = ['', 'TOTAL', pct6(pctTotal), ungrouped(bill.c5_total_capacity_charge)];
   if (regulated) {
-    totalCells.push(n1(lines.reduce((a, r) => a + Number(r.actual_scheduled_energy_kwh || 0), 0)), n1(bill.urs_nr_kwh));
+    totalCells.push(
+      ungrouped1(lines.reduce((a, r) => a + Number(r.actual_scheduled_energy_kwh || 0), 0)),
+      ungrouped1(bill.urs_nr_kwh),
+    );
   }
   totalCells.push(
-    n1(bill.e3_saleable_scheduled_kwh), n1(bill.e8_upto_design_kwh), n1(bill.e7_excess_kwh),
-    money0(bill.ee1_energy_charge), money0(bill.ee2_excess_energy_charge),
-    money0(Number(bill.ee1_energy_charge) + Number(bill.ee2_excess_energy_charge)),
-    money0(bill.total_charges),
+    ungrouped1(bill.e3_saleable_scheduled_kwh), ungrouped1(bill.e8_upto_design_kwh), ungrouped1(bill.e7_excess_kwh),
+    ungrouped(bill.ee1_energy_charge), ungrouped(bill.ee2_excess_energy_charge),
+    ungrouped(Number(bill.ee1_energy_charge) + Number(bill.ee2_excess_energy_charge)),
+    ungrouped(bill.total_charges),
   );
   return grid(doc, y, cols, lines, {
     fontSize: 6, totalCells,

@@ -41,10 +41,30 @@ export function daysInMonth(periodMonth) {
 // March, and the twelve NDM/NDY would then not add to one AFC. Left as it is
 // until the desk confirms which year CERC means; it is a decision, not an
 // oversight.
+/**
+ * The days in the financial year a month falls in — NDY, which the capacity
+ * charge is divided by.
+ *
+ * It is the financial year's count, not the calendar year's, and the two part
+ * company around a leap February. 2027-28 runs from 1 April 2027 to 31 March
+ * 2028 and holds 29 February 2028, so every month of it is divided by 366 —
+ * including April to December 2027, which fall in a calendar year that is not
+ * a leap year at all. 2028-29 holds February 2029 and is divided by 365, even
+ * though it opens in a leap calendar year. Read off the calendar year instead,
+ * a month of 2028-29 was divided by 366 and the station was short about a
+ * quarter of a percent of its fixed charges for the year.
+ *
+ * No issued bill shows the difference: 2025-26 and 2026-27 both hold an
+ * ordinary February and come to 365 either way.
+ */
 export function daysInYear(periodMonth) {
-  const m = String(periodMonth || '').match(/^(\d{4})-/);
-  const y = m ? Number(m[1]) : new Date().getFullYear();
-  return ((y % 4 === 0 && y % 100 !== 0) || y % 400 === 0) ? 366 : 365;
+  const m = String(periodMonth || '').match(/^(\d{4})-(\d{2})/);
+  const now = new Date();
+  const y = m ? Number(m[1]) : now.getFullYear();
+  const mo = m ? Number(m[2]) : now.getMonth() + 1;
+  // The February inside the financial year is the one that decides it.
+  const feb = (mo >= 4 ? y : y - 1) + 1;
+  return ((feb % 4 === 0 && feb % 100 !== 0) || feb % 400 === 0) ? 366 : 365;
 }
 
 /** Resolve annual AFC: prefer annual_afc, else legacy capacity_charges_total * 12. */
