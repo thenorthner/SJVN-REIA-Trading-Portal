@@ -195,7 +195,7 @@ if (d2) note(`the account's own energy for ${d2} beneficiary-month(s)`);
 // The sixteen invoices of 11.09.2026 carry the block each beneficiary is
 // addressed by, in the order the breakup prints them.
 const ADDRESS_ORDER = ['CHANDIGARH', 'TPDDL', 'BSES RAJDHANI POWER', 'BSES YAMUNA POWER', 'GoHP',
-  'HPSEB', 'HARYANA', 'J & K', 'PUNJAB', 'MPPMCL', 'AJMER VVNL', 'JAIPUR VVNL', 'JODHPUR VVNL',
+  'HPSEB', 'HARYANA', 'J&K', 'PUNJAB', 'MPPMCL', 'AJMER VVNL', 'JAIPUR VVNL', 'JODHPUR VVNL',
   'UTTARAKHAND', 'UTTAR PRADESH', 'NDMC'];
 const key = (n) => String(n || '').trim().toUpperCase();
 let addr = 0;

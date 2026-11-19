@@ -54,7 +54,7 @@ const NAME_TABLES = [
   ['hydro_rea_beneficiary_energy', 'beneficiary_name', true],
   ['hydro_bill_lines', 'beneficiary_name', false],
 ];
-function rename(from, to, contractId) {
+function rename(from, to, contractId, { keepContact = false } = {}) {
   let touched = 0;
   for (const [table, col, hasContract] of NAME_TABLES) {
     const where = hasContract
@@ -65,20 +65,28 @@ function rename(from, to, contractId) {
     touched += n;
     if (!DRY) db.prepare(`UPDATE ${table} SET ${col} = ? WHERE ${where}`).run(to, from, contractId);
   }
-  // The address book is keyed on the name, so it moves with it.
+  // The address book is keyed on the name a document prints, so it follows the
+  // rename. Where the old name is still printed — Nathpa Jhakri goes on calling
+  // Tata Power Delhi Distribution "TPDDL" — the entry is copied rather than
+  // moved, so that both documents have somewhere to post to.
   const held = db.prepare('SELECT * FROM hydro_beneficiary_contacts WHERE beneficiary_key = ?').get(from.toUpperCase());
   if (held && !db.prepare('SELECT 1 FROM hydro_beneficiary_contacts WHERE beneficiary_key = ?').get(to.toUpperCase())) {
     touched += 1;
     if (!DRY) {
-      db.prepare(`UPDATE hydro_beneficiary_contacts SET beneficiary_key = ?, beneficiary_name = ?,
-        updated_at = datetime('now') WHERE beneficiary_key = ?`).run(to.toUpperCase(), to, from.toUpperCase());
+      if (keepContact) {
+        db.prepare(`INSERT INTO hydro_beneficiary_contacts (beneficiary_key, beneficiary_name, email, address_block, updated_by)
+          VALUES (?, ?, ?, ?, 'SHEET_DETAIL')`).run(to.toUpperCase(), to, held.email || '', held.address_block || null);
+      } else {
+        db.prepare(`UPDATE hydro_beneficiary_contacts SET beneficiary_key = ?, beneficiary_name = ?,
+          updated_at = datetime('now') WHERE beneficiary_key = ?`).run(to.toUpperCase(), to, from.toUpperCase());
+      }
     }
   }
   if (touched) note(`"${from}" to read "${to}" (${touched} row(s))`);
 }
 rename('J & K', 'J&K', njhps.id);
 rename('J & K', 'J&K', rhps.id);
-rename('TPDDL', 'TATA POWER DELHI DISTRIBUTION', rhps.id);
+rename('TPDDL', 'TATA POWER DELHI DISTRIBUTION', rhps.id, { keepContact: true });
 
 // ── 2. the serial each sheet numbers its beneficiaries with ─────────────────
 //
