@@ -315,6 +315,12 @@ function signatureBlock(doc, y, bill) {
  * one column on an ordinary bill and three on a restatement — column A off the
  * basis bill, column B off this one, column C the difference between them.
  */
+/**
+ * A provisional sheet states four of these rows without their formula and a
+ * final or restated one with it — `short` is the provisional's wording. The
+ * figure is the same either way; it is the issued sheets that are written this
+ * way, and a beneficiary reading two of them side by side notices.
+ */
 const STATION_ROWS = [
   { code: 'A1', label: 'Annual Fixed Charges "AFC" in Rs. (as approved by CERC)', field: 'a1_afc', fmt: money0 },
   { code: 'A2', label: 'Annual Design Energy (DE) in MWH', field: 'a2_design_energy_mwh', fmt: n3 },
@@ -330,11 +336,11 @@ const STATION_ROWS = [
   // both so a beneficiary can see they are the same number for the month.
   { code: 'A10', label: 'Number of Days in the month (N)', field: 'a8_days_in_month', fmt: int0 },
   { code: 'A11', label: 'Normative Annual Plant Availability Factor in % (NAPAF)', field: 'a11_napaf_pct', fmt: num3 },
-  { code: 'A12', label: 'Energy Charge Rate (ECR) for Energy upto Annual Ex-bus Saleable Design Energy in Rs/kwh. [ECR = AFC x 0.5 x 10 / { DE in MWH x (100-AUX) x (100-FEHS) }]', field: 'a12_ecr', fmt: num3 },
-  { code: 'A13', label: 'Energy Charge Rate for Energy in excess of Annual Ex-bus Saleable Design Energy in Rs/kwh.', field: 'a13_ecr_excess', fmt: num3 },
+  { code: 'A12', label: 'Energy Charge Rate (ECR) for Energy upto Annual Ex-bus Saleable Design Energy in Rs/kwh. [ECR = AFC x 0.5 x 10 / { DE in MWH x (100-AUX) x (100-FEHS) }]', short: 'Energy Charge Rate (ECR) for Energy upto Annual Ex-bus Saleable Design Energy', field: 'a12_ecr', fmt: num3 },
+  { code: 'A13', label: 'Energy Charge Rate for Energy in excess of Annual Ex-bus Saleable Design Energy in Rs/kwh.', short: 'Energy Charge Rate for Energy in excess of Annual Ex-bus Saleable Design Energy', field: 'a13_ecr_excess', fmt: num3 },
   { section: 'Capacity Charges ( inclusive of incentive )' },
-  { code: 'C1', label: 'Plant Availability Factor achieved during the month (PAFM) [ PAFM = 10000 X # DCi / { N x IC x (100-Aux) } ]%', field: 'c1_pafm_pct', fmt: num3 },
-  { code: 'C2', label: 'Capacity Charge ( inclusive of incentive) for the month in Rupees ( AFC X 0.5 X NDM / NDY X ( PAFM / NAPAF )', field: 'c2_capacity_charge', fmt: money0 },
+  { code: 'C1', label: 'Plant Availability Factor achieved during the month (PAFM) [ PAFM = 10000 X # DCi / { N x IC x (100-Aux) } ]%', short: 'Plant Availability Factor achieved during the month (PAFM)', field: 'c1_pafm_pct', fmt: num3 },
+  { code: 'C2', label: 'Capacity Charge ( inclusive of incentive) for the month ( AFC X 0.5 X NDM / NDY X ( PAFM / NAPAF )', short: 'Capacity Charge ( inclusive of incentive) for the month in Rupees', field: 'c2_capacity_charge', fmt: money0 },
   { code: 'C3', label: 'Beta Factor, as per REA, which shall be in the range from 0 to 1', field: 'c3_beta_factor', fmt: num3, nullText: '0.000' },
   { code: 'C4', label: 'Incentive on account of Beta Factor { (3% x Beta Factor x 0.5 x AFC) / 12 }', field: 'c4_beta_incentive', fmt: money0 },
   { code: 'C5', label: 'Total Capacity Charges including Incentives on account of Beta Factor', field: 'c5_total_capacity_charge', fmt: money0, strong: true },
@@ -363,9 +369,20 @@ const STATION_ROWS = [
  * own row (the total, and the capacity and energy split of it) so the column
  * is filled even when the basis bill's own blocks were not kept.
  */
+/**
+ * The month-and-year line under the title, in the form the kind of bill carries
+ * it. A provisional sheet heads "Month: September-2026   (F.Y): 2026-2027" and
+ * a final or restated one "Month: September,2026   FY: 2026-2027" — the same
+ * line, written two ways, and the issued sheets are consistent about which goes
+ * with which.
+ */
+const stationPeriodLine = (bill) => (bill.bill_kind === 'PROVISIONAL'
+  ? `Month: ${monthTitle(bill.billing_month)}          (F.Y): ${bill.financial_year}`
+  : `Month: ${monthHeading(bill.billing_month)}          FY: ${bill.financial_year}`);
+
 function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extraRows = [] }) {
-  const y = sheetHead(doc, title, sub,
-    `Month: ${monthHeading(bill.billing_month)}          (F.Y): ${bill.financial_year}`);
+  const provisional = bill.bill_kind === 'PROVISIONAL';
+  const y = sheetHead(doc, title, sub, stationPeriodLine(bill));
 
   const valueOf = (row, column) => {
     if (row.section) return '';
@@ -389,7 +406,7 @@ function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extr
 
   const cols = [
     { label: 'Sr. No.', share: 7, value: (r) => (r.section ? '' : r.code) },
-    { label: 'Description', share: 46, value: (r) => (r.section ? r.section : r.label) },
+    { label: 'Description', share: 46, value: (r) => (r.section ? r.section : (provisional && r.short ? r.short : r.label)) },
     ...columns.map((c) => ({
       label: c.caption, letter: c.letter, align: 'right', share: Math.max(14, 47 / columns.length),
       value: (r) => (r.custom ? r.custom(c) : valueOf(r, c)),
@@ -404,7 +421,7 @@ function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extr
       if (r.section) return { bold: true, fill: NAVY_SOFT, colour: NAVY };
       return r.strong ? { bold: true, fill: '#eef2f8' } : {};
     },
-    newPage: (d) => { newSheet(d); return sheetHead(d, title, sub, `Month: ${monthHeading(bill.billing_month)}          (F.Y): ${bill.financial_year}`); },
+    newPage: (d) => { newSheet(d); return sheetHead(d, title, sub, stationPeriodLine(bill)); },
   });
 }
 
@@ -417,6 +434,21 @@ function drawStationSheet(doc, { bill, title, sub, columns, overrides = {}, extr
  * except where the state has a single discom on the REA: Rampur's Delhi share
  * is all BRPL, and the issued sheet names BRPL rather than Delhi.
  */
+/**
+ * A state is folded into one row only where it has a sheet of its own to be
+ * unfolded on.
+ *
+ * Rajasthan is billed as one entitlement and split between three discoms on
+ * published shares, so the allocation sheet carries "RAJASTHAN" and the shares
+ * are set out on the state's own sheet. Delhi's licensees hold their shares in
+ * their own right — the issued sheet lists BSES Rajdhani and Tata Power Delhi
+ * Distribution as beneficiaries and prints no Delhi sheet at all. What tells
+ * the two apart is whether the state publishes shares to divide on, so that is
+ * what this reads.
+ */
+const hasStateSheet = (members) => members.length > 1
+  && members.every((m) => m.pct_state_share != null && Number(m.pct_state_share) > 0);
+
 function allocationRows(lines) {
   const out = [];
   const byState = new Map();
@@ -426,9 +458,8 @@ function allocationRows(lines) {
     byState.get(key).push(l);
   });
   byState.forEach((members, key) => {
-    if (members.length === 1) {
-      const l = members[0];
-      out.push({ sr_no: l.sr_no, name: l.beneficiary_name, ...l });
+    if (!hasStateSheet(members)) {
+      members.forEach((l) => out.push({ sr_no: l.sr_no, name: l.beneficiary_name, ...l }));
       return;
     }
     const sum = (k) => Math.round(members.reduce((a, r) => a + (Number(r[k]) || 0), 0) * 1e6) / 1e6;
@@ -463,9 +494,10 @@ function drawAllocationSheet(doc, { bill, lines, reaReference, month }) {
   const rows = allocationRows(lines);
   const sum = (k) => Math.round(rows.reduce((a, r) => a + (Number(r[k]) || 0), 0) * 1e6) / 1e6;
   const cols = [
-    // Numbered down the sheet as printed: the stored serial follows the discom
-    // rows, which this sheet folds back into their states.
-    { label: 'Sr. No.', share: 7, value: (r, i) => i + 1 },
+    // The serial the master holds, not a count down the page: the issued sheet
+    // numbers its beneficiaries out of the desk's own register, so Rampur's
+    // runs 2..11 and then jumps to 15 and 17 for the two Delhi licensees.
+    { label: 'Sr. No.', share: 7, value: (r, i) => r.sr_no ?? i + 1 },
     { label: 'Name of Beneficiaries', share: 26, value: (r) => r.name },
     { label: `Wtd. Avg. %age Capacity Allocation (Including ${trimPct(fehs)}% Free Power)`, letter: 'A', align: 'right', share: 17, value: (r) => pct6(r.pct_incl_free) },
     { label: `Wtd. Avg. %age Capacity Allocation of GoHP including ${equity ? `${equity}% ` : ''}equity and ${trimPct(fehs)}% Free Power after allocating SoR share to HPSEB`, letter: 'B', align: 'right', share: 17, value: (r) => pct6(r.pct_rea) },
@@ -495,7 +527,7 @@ function drawDiscomSheets(doc, { bill, lines, month }) {
   });
   let drawn = 0;
   byState.forEach((members, state) => {
-    if (members.length < 2) return;
+    if (!hasStateSheet(members)) return;
     newSheet(doc);
     drawn += 1;
     const title = `Weighted Avg. %age Capacity Allocations to Discoms of ${state} for FY: ${bill.financial_year},`;
@@ -595,7 +627,7 @@ function drawBreakupSheet(doc, { bill, lines, month }) {
   const cols = [
     { label: 'Sr. No.', share: 5, value: (r, i) => i + 1 },
     { label: 'Name of Beneficiaries', share: 17, value: (r) => r.beneficiary_name },
-    { label: `Weighted Avg. % capacity Allocation (after excluding of ${num3(bill.a4_fehs_pct)}% free power)`, letter: 'A', align: 'right', share: 9, value: (r) => pct6(r.pct_proportionate) },
+    { label: `Weighted Avg. % capacity Allocation (after excluding of ${trimPct(bill.a4_fehs_pct)}% free power)`, letter: 'A', align: 'right', share: 9, value: (r) => pct6(r.pct_proportionate) },
     { label: 'Capacity Charges (inclusive of Incentive) for the month (Rs)', letter: 'B', align: 'right', share: 12, value: (r) => money0(r.capacity_charge) },
     ...(regulated ? [
       { group: kwh, label: 'Scheduled on the beneficiary\'s share', align: 'right', share: 10, value: (r) => n1(r.actual_scheduled_energy_kwh) },

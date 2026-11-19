@@ -469,7 +469,7 @@ describe("scheduled energy from the REA's table D2", () => {
     GoHP: 160854925.0,
     HPSEB: 18059872.5,
     HARYANA: 42049640.0,
-    'J & K': 54274947.5,
+    'J&K': 54274947.5,
     PUNJAB: 83039017.5,
     MPPMCL: 1262165.0,
     'AJMER VVNL': 20543860.7,
@@ -513,7 +513,7 @@ describe("scheduled energy from the REA's table D2", () => {
     GoHP: { capacity: 223460224, energy: 237904434 },
     HPSEB: { capacity: 25088487, energy: 26710551 },
     HARYANA: { capacity: 58411376, energy: 62191418 },
-    'J & K': { capacity: 75398071, energy: 80272648 },
+    'J&K': { capacity: 75398071, energy: 80272648 },
     PUNJAB: { capacity: 115354797, energy: 122814707 },
     MPPMCL: { capacity: 1755325, energy: 1866742 },
     'AJMER VVNL': { capacity: 28544389, energy: 30384370 },
@@ -535,7 +535,7 @@ describe("scheduled energy from the REA's table D2", () => {
     // J & K is the row the sheet balances on: its own 54,274,947.5 kWh at 1.479
     // round to 80,272,647, and the printed 80,272,648 carries the rupee the rest
     // of the column leaves over.
-    const jk = lines.find((l) => l.beneficiary_name === 'J & K');
+    const jk = lines.find((l) => l.beneficiary_name === 'J&K');
     expect(jk.energy_charge_total - Math.round(54274947.5 * 1.479)).toBe(1);
   });
 
@@ -572,23 +572,23 @@ describe("scheduled energy from the REA's table D2", () => {
   });
 
   it('matches a name spelt the way the REA prints it', () => {
-    const { 'J & K': jk, CHANDIGARH: ch, ...rest } = D2_JUNE;
+    const { 'J&K': jk, CHANDIGARH: ch, ...rest } = D2_JUNE;
     const { lines } = build({ scheduledEnergy: { ...rest, 'J&K': jk, Chandigarh: ch } });
-    expect(lines.find((l) => l.beneficiary_name === 'J & K').actual_scheduled_energy_kwh).toBe(jk);
+    expect(lines.find((l) => l.beneficiary_name === 'J&K').actual_scheduled_energy_kwh).toBe(jk);
     expect(lines.find((l) => l.beneficiary_name === 'CHANDIGARH').actual_scheduled_energy_kwh).toBe(ch);
   });
 
   it('refuses one beneficiary given twice under two spellings', () => {
-    expect(() => build({ scheduledEnergy: { ...D2_JUNE, 'J&K': 1 } })).toThrow(/given twice, as "J & K" and "J&K"/);
+    expect(() => build({ scheduledEnergy: { ...D2_JUNE, 'J & K': 1 } })).toThrow(/given twice, as "J&K" and "J & K"/);
   });
 
   it('will not guess between two beneficiaries whose names differ only in punctuation', () => {
     const bill = computeStationBill({ contract: NJHPS, ...JUNE });
-    // Rename one party so the station has both "J & K" and "J&K"; "j & k" then
+    // Rename one party so the station has both "J&K" and "J & K"; "j & k" then
     // reads as either, and has to be refused rather than given to one of them.
     const allocs = getAllocations(contractId, '2026-06', 12)
-      .map((r) => (r.beneficiary_name === 'TPDDL' ? { ...r, beneficiary_name: 'J&K' } : r));
-    const { TPDDL: t, 'J & K': jk, ...rest } = D2_JUNE;
+      .map((r) => (r.beneficiary_name === 'TPDDL' ? { ...r, beneficiary_name: 'J & K' } : r));
+    const { TPDDL: t, 'J&K': jk, ...rest } = D2_JUNE;
     expect(() => allocateBeneficiaries(bill, allocs, { scheduledEnergy: { ...rest, 'J&K': t, 'j & k': jk } }))
       .toThrow(/more than one beneficiary/);
   });
@@ -745,7 +745,7 @@ describe('station bill — RHPS (Rampur) August 2026', () => {
     GoHP: { energy: 82745229.3, capacity: 132427745, total: 333084926 },
     HPSEB: { energy: 8908603.2, capacity: 14257546, total: 35860909 },
     HARYANA: { energy: 17485945.0, capacity: 27981793, total: 70385210 },
-    'J & K': { energy: 23806705.0, capacity: 38104535, total: 95835793 },
+    'J&K': { energy: 23806705.0, capacity: 38104535, total: 95835793 },
     PUNJAB: { energy: 23871030.0, capacity: 38210476, total: 96097724 },
     MPPMCL: { energy: 505127.5, capacity: 800243, total: 2025177 },
     'AJMER VVNL': { energy: 8919218.6, capacity: 14273967, total: 35903072 },

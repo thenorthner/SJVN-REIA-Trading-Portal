@@ -547,7 +547,8 @@ function resolveActualEnergy(bill, allocations, weights, scheduledEnergy, balanc
     return apportion(bill.e3_saleable_scheduled_kwh, weights, kwh, balanceIndex);
   }
 
-  // The REA prints "J&K" where the allocation sheet says "J & K", and
+  // The REA and the allocation sheet do not always spell a beneficiary the same
+  // way — "J & K" against "J&K", and
   // "Chandigarh" where it says "CHANDIGARH". Making the desk retype a pasted
   // column to match is how a figure lands on the wrong row, so a name that is
   // not an exact match is matched on its letters and digits alone. Two
@@ -744,7 +745,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.976546, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.976546, pct_proportionate: 3.382439 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 4.270000, pct_rea: 4.270000, pct_proportionate: 4.852273 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 8.688484, pct_rea: 8.688484, pct_proportionate: 9.873277, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 8.688484, pct_rea: 8.688484, pct_proportionate: 9.873277, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 10.130000, pct_rea: 10.130000, pct_proportionate: 11.511364 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.175009, pct_rea: 0.175009, pct_proportionate: 0.198874 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 3.042442, pct_rea: 3.042442, pct_proportionate: 3.457321 },
@@ -762,7 +763,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.470000, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.470000, pct_proportionate: 2.806818 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 5.536364, pct_rea: 5.536364, pct_proportionate: 6.291323 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 7.844242, pct_rea: 7.844242, pct_proportionate: 8.913911, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 7.844242, pct_rea: 7.844242, pct_proportionate: 8.913911, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 10.130000, pct_rea: 10.130000, pct_proportionate: 11.511364 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.175009, pct_rea: 0.175009, pct_proportionate: 0.198874 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.973830, pct_rea: 2.973830, pct_proportionate: 3.379353 },
@@ -780,7 +781,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.470000, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.470000, pct_proportionate: 2.806818 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 5.750689, pct_rea: 5.750689, pct_proportionate: 6.534874 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 7.423054, pct_rea: 7.423054, pct_proportionate: 8.435290, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 7.423054, pct_rea: 7.423054, pct_proportionate: 8.435290, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 11.356856, pct_rea: 11.356856, pct_proportionate: 12.905518 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.172814, pct_rea: 0.172814, pct_proportionate: 0.196380 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.810239, pct_rea: 2.810239, pct_proportionate: 3.193453 },
@@ -798,7 +799,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.470000, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.470000, pct_proportionate: 2.806818 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 5.752865, pct_rea: 5.752865, pct_proportionate: 6.537347 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435993, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435993, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 12.206011, pct_rea: 12.206011, pct_proportionate: 13.870467 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.171351, pct_rea: 0.171351, pct_proportionate: 0.194717 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.785446, pct_rea: 2.785446, pct_proportionate: 3.165280 },
@@ -815,7 +816,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.470000, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.470000, pct_proportionate: 2.806818 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 5.752865, pct_rea: 5.752865, pct_proportionate: 6.537347 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435994, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435994, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 12.206011, pct_rea: 12.206011, pct_proportionate: 13.870467 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.171351, pct_rea: 0.171351, pct_proportionate: 0.194717 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.807906, pct_rea: 2.807906, pct_proportionate: 3.190802 },
@@ -832,7 +833,7 @@ const NJHPS_SHEETS = [
     { sr_no: 5, beneficiary_name: 'GoHP', pct_incl_free: 36.470000, pct_rea: 34.000000, pct_proportionate: 25.000000, is_home_state: 1 },
     { sr_no: 6, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.470000, pct_proportionate: 2.806818 },
     { sr_no: 7, beneficiary_name: 'HARYANA', pct_incl_free: 5.752865, pct_rea: 5.752865, pct_proportionate: 6.537347 },
-    { sr_no: 8, beneficiary_name: 'J & K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435994, is_rounding_balance: 1 },
+    { sr_no: 8, beneficiary_name: 'J&K', pct_incl_free: 7.423675, pct_rea: 7.423675, pct_proportionate: 8.435994, is_rounding_balance: 1 },
     { sr_no: 9, beneficiary_name: 'PUNJAB', pct_incl_free: 12.206011, pct_rea: 12.206011, pct_proportionate: 13.870467 },
     { sr_no: 10, beneficiary_name: 'MPPMCL', pct_incl_free: 0.171351, pct_rea: 0.171351, pct_proportionate: 0.194717 },
     { sr_no: 11, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.807906, pct_rea: 2.807906, pct_proportionate: 3.190802 },
@@ -856,7 +857,7 @@ const RHPS_AUGUST = [
   { sr_no: 2, beneficiary_name: 'GoHP', pct_incl_free: 41.910000, pct_rea: 39.100000, is_home_state: 1 },
   { sr_no: 3, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.810000 },
   { sr_no: 4, beneficiary_name: 'HARYANA', pct_incl_free: 5.514893, pct_rea: 5.514893 },
-  { sr_no: 5, beneficiary_name: 'J & K', pct_incl_free: 7.509969, pct_rea: 7.509969, is_rounding_balance: 1 },
+  { sr_no: 5, beneficiary_name: 'J&K', pct_incl_free: 7.509969, pct_rea: 7.509969, is_rounding_balance: 1 },
   { sr_no: 6, beneficiary_name: 'PUNJAB', pct_incl_free: 7.530850, pct_rea: 7.530850 },
   { sr_no: 7, beneficiary_name: 'MPPMCL', pct_incl_free: 0.157719, pct_rea: 0.157719 },
   { sr_no: 8, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.813236, pct_rea: 2.813236 },
@@ -877,7 +878,7 @@ const RHPS_SEPTEMBER = [
   { sr_no: 2, beneficiary_name: 'GoHP', pct_incl_free: 41.910000, pct_rea: 39.100000, pct_proportionate: 30.000000, is_home_state: 1 },
   { sr_no: 3, beneficiary_name: 'HPSEB', pct_incl_free: 0.000000, pct_rea: 2.810000, pct_proportionate: 3.229885 },
   { sr_no: 4, beneficiary_name: 'HARYANA', pct_incl_free: 5.514893, pct_rea: 5.514893, pct_proportionate: 6.338957 },
-  { sr_no: 5, beneficiary_name: 'J & K', pct_incl_free: 7.509969, pct_rea: 7.509969, pct_proportionate: 8.632149, is_rounding_balance: 1 },
+  { sr_no: 5, beneficiary_name: 'J&K', pct_incl_free: 7.509969, pct_rea: 7.509969, pct_proportionate: 8.632149, is_rounding_balance: 1 },
   { sr_no: 6, beneficiary_name: 'PUNJAB', pct_incl_free: 7.530850, pct_rea: 7.530850, pct_proportionate: 8.656149 },
   { sr_no: 7, beneficiary_name: 'MPPMCL', pct_incl_free: 0.157719, pct_rea: 0.157719, pct_proportionate: 0.181286 },
   { sr_no: 8, beneficiary_name: 'AJMER VVNL', parent_state: 'RAJASTHAN', pct_incl_free: 2.813236, pct_rea: 2.813236, pct_proportionate: 3.233605 },
@@ -912,9 +913,33 @@ export function seedNjhpsAllocations() {
     + seedStationAllocations('PPA/SJVN/RHPS/001', RHPS_SHEETS, RHPS_SOURCE);
 }
 
+/**
+ * A discom's published share of its own state, as that state's sheet prints it.
+ *
+ * It is a standing figure rather than a monthly one — Rajasthan has divided
+ * 27.090 / 38.220 / 34.690 across every sheet seen — so it is held here beside
+ * the sheets rather than repeated on each of their rows. Two things read it:
+ * the "%age Share" column of the state's own sheet, and the division of that
+ * state's scheduled energy between its discoms.
+ *
+ * A state with no entry here is one whose parties hold their shares in their
+ * own right, and whose beneficiaries the allocation sheet therefore lists
+ * directly instead of folding into a state row — Delhi on Rampur, where the
+ * issued sheet names BSES Rajdhani and Tata Power Delhi Distribution and prints
+ * no Delhi sheet at all.
+ */
+const STATE_SHARES = {
+  'PPA/SJVN/NJHPS/001': {
+    'AJMER VVNL': 27.090, 'JAIPUR VVNL': 38.220, 'JODHPUR VVNL': 34.690,
+    TPDDL: 30.680, 'BSES RAJDHANI POWER': 43.920, 'BSES YAMUNA POWER': 25.400,
+  },
+  'PPA/SJVN/RHPS/001': { 'AJMER VVNL': 27.090, 'JAIPUR VVNL': 38.220, 'JODHPUR VVNL': 34.690 },
+};
+
 function seedStationAllocations(contractNo, sheets, sourceNotes) {
   const contract = db.prepare('SELECT id FROM contracts WHERE contract_no = ?').get(contractNo);
   if (!contract) return 0;
+  const shares = STATE_SHARES[contractNo] || {};
 
   const exists = db.prepare(`
     SELECT 1 FROM hydro_beneficiary_allocations
@@ -923,9 +948,9 @@ function seedStationAllocations(contractNo, sheets, sourceNotes) {
   const insert = db.prepare(`
     INSERT INTO hydro_beneficiary_allocations
       (id, contract_id, beneficiary_name, parent_state, sr_no, pct_incl_free, pct_rea,
-       pct_proportionate, is_home_state, is_rounding_balance, effective_from, effective_to,
-       source_note, created_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYSTEM_SEED')
+       pct_proportionate, pct_state_share, is_home_state, is_rounding_balance, effective_from,
+       effective_to, source_note, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYSTEM_SEED')
   `);
 
   let added = 0;
@@ -936,6 +961,7 @@ function seedStationAllocations(contractNo, sheets, sourceNotes) {
         insert.run(
           newId('HBA'), contract.id, a.beneficiary_name, a.parent_state || null, a.sr_no,
           a.pct_incl_free, a.pct_rea, a.pct_proportionate ?? null,
+          shares[a.beneficiary_name] ?? null,
           a.is_home_state ? 1 : 0, a.is_rounding_balance ? 1 : 0,
           effectiveFrom, effectiveTo, sourceNotes[effectiveFrom] || null,
         );

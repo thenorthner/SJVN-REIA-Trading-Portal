@@ -3424,6 +3424,13 @@ CREATE TABLE IF NOT EXISTS hydro_beneficiary_allocations (
   -- rupees of capacity charge on that beneficiary. So where the sheet states
   -- the column it is held, and it is derived only where the sheet does not.
   pct_proportionate REAL,
+  -- A discom's published share of its own state, as the state's sheet prints
+  -- it: Rajasthan's 27.090 / 38.220 / 34.690. Two things read it — the "%age
+  -- Share" column of the state's own sheet, and the division of the state's
+  -- scheduled energy between its discoms. Dividing that energy on the rounded
+  -- six-decimal allocation column instead moves four tenths of a kWh between
+  -- Jaipur and Jodhpur, and a rupee of energy charge with it.
+  pct_state_share REAL,
   effective_from TEXT NOT NULL,
   effective_to TEXT,
   source_note TEXT,
@@ -3448,6 +3455,13 @@ CREATE TABLE IF NOT EXISTS hydro_rea_beneficiary_energy (
   period_month TEXT NOT NULL,           -- YYYY-MM
   beneficiary_name TEXT NOT NULL,
   scheduled_kwh REAL NOT NULL,
+  -- ACCOUNT where the figure is the account's own — the regional account's
+  -- state row, the Delhi SLDC's licensee split, Himachal's split between GoHP
+  -- and HPSEBL — and DERIVED where this platform worked it out from the state's
+  -- lump. Neither the Delhi split nor the Himachal one is in the regional
+  -- account, so a sync must leave an ACCOUNT row alone rather than replacing it
+  -- with a derivation that cannot reproduce it.
+  source TEXT NOT NULL DEFAULT 'DERIVED',
   source_note TEXT,                     -- e.g. "REA dated 01.07.2026, Table D2"
   created_by TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -3456,6 +3470,25 @@ CREATE TABLE IF NOT EXISTS hydro_rea_beneficiary_energy (
 );
 CREATE INDEX IF NOT EXISTS idx_hydro_rea_energy_month
   ON hydro_rea_beneficiary_energy(contract_id, period_month);
+
+-- The "In case of any discrepancy, contact the following" block at the foot of
+-- every issued sheet. Three officers of the station's commercial desk, printed
+-- in slot order, so a beneficiary with a query has a name and a number on the
+-- document rather than having to find one.
+CREATE TABLE IF NOT EXISTS hydro_station_officers (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL REFERENCES contracts(id),
+  slot INTEGER NOT NULL,                -- 1, 2, 3 — left to right as printed
+  name TEXT NOT NULL,
+  designation TEXT,
+  phone TEXT,
+  mobile TEXT,
+  fax TEXT,
+  updated_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (contract_id, slot)
+);
 
 CREATE INDEX IF NOT EXISTS idx_hydro_alloc_contract
   ON hydro_beneficiary_allocations (contract_id, effective_from);

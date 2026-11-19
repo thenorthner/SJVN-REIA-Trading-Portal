@@ -1280,6 +1280,48 @@ function migrateRampurTariffConstants() {
 }
 
 /**
+ * Three details the issued sheets carry that the master did not hold.
+ *
+ * - `pct_state_share` is a discom's published share of its own state —
+ *   Rajasthan's 27.090 / 38.220 / 34.690. The allocation sheet prints it, and
+ *   the state's scheduled energy is divided on it. Dividing on the rounded
+ *   six-decimal allocation column instead moves four tenths of a kWh between
+ *   Jaipur and Jodhpur, which is a rupee of energy charge on each of them.
+ * - `hydro_rea_beneficiary_energy.source` separates a figure the desk took from
+ *   an account — the Delhi SLDC's licensee split, Himachal's own split between
+ *   GoHP and HPSEBL — from one this platform derived. Neither split is in the
+ *   regional account, so a derivation must never overwrite the account's own.
+ * - `hydro_station_officers` is the "In case of any discrepancy, contact the
+ *   following" block at the foot of every issued sheet.
+ */
+function migrateHydroSheetDetail() {
+  const cols = db.prepare('PRAGMA table_info(hydro_beneficiary_allocations)').all().map((c) => c.name);
+  if (cols.length && !cols.includes('pct_state_share')) {
+    db.exec('ALTER TABLE hydro_beneficiary_allocations ADD COLUMN pct_state_share REAL');
+  }
+  const energyCols = db.prepare('PRAGMA table_info(hydro_rea_beneficiary_energy)').all().map((c) => c.name);
+  if (energyCols.length && !energyCols.includes('source')) {
+    db.exec("ALTER TABLE hydro_rea_beneficiary_energy ADD COLUMN source TEXT NOT NULL DEFAULT 'DERIVED'");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS hydro_station_officers (
+      id TEXT PRIMARY KEY,
+      contract_id TEXT NOT NULL REFERENCES contracts(id),
+      slot INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      designation TEXT,
+      phone TEXT,
+      mobile TEXT,
+      fax TEXT,
+      updated_by TEXT,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE (contract_id, slot)
+    );
+  `);
+}
+
+/**
  * Nathpa Jhakri's tariff constants, from the station's own bills.
  *
  * The demo seed carried an AFC of 14,615,741,000 that appears on no bill SJVN
@@ -1405,7 +1447,7 @@ function migrateHydroAllocationRoundingBalance() {
   if (db.prepare('SELECT 1 FROM platform_meta WHERE key = ?').get(MARKER)) return;
   db.prepare(`
     UPDATE hydro_beneficiary_allocations SET is_rounding_balance = 1, updated_at = datetime('now')
-    WHERE beneficiary_name = 'J & K'
+    WHERE beneficiary_name IN ('J&K', 'J & K')
       AND contract_id IN (
         SELECT id FROM contracts WHERE contract_no IN ('PPA/SJVN/NJHPS/001','PPA/SJVN/RHPS/001')
       )
@@ -1674,6 +1716,7 @@ try {
 
 try {
   migrateHydroAllocationRoundingBalance();
+  migrateHydroSheetDetail();
   migrateHydroArrearNrldcDifferential();
 } catch (e) {
   console.error('Hydro allocation/arrear column migration failed:', e.message);

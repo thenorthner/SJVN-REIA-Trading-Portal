@@ -35,7 +35,7 @@ const PRODUCTION = JSON.parse(
 );
 
 /** The row every column of a hydro bill is balanced on — J & K, on both stations. */
-const BALANCE_ROW = 'J & K';
+const BALANCE_ROW = 'J&K';
 
 /** A percentage the station carries to more decimals than its sheet prints. */
 const PCT_TOLERANCE = 1e-6;
@@ -653,7 +653,7 @@ describe('the rounding residue of every column', () => {
     const { allocations, bill, beneficiaries } = raise(column);
     const expected = PRODUCTION_RESIDUES[label];
     const at = allocations.findIndex((r) => r.is_rounding_balance === 1);
-    bills.is('the balancing row is J & K', allocations[at].beneficiary_name === BALANCE_ROW ? 1 : 0, 1);
+    bills.is('the balancing row is J&K', allocations[at].beneficiary_name === BALANCE_ROW ? 1 : 0, 1);
 
     // What each row would be taken on its own, before anything is balanced:
     // the capacity charge on column D, the energy charge on that beneficiary's

@@ -3291,10 +3291,25 @@ function loadBillForPrint(id) {
     WHERE b.id = ?
   `).get(id);
   if (!bill) return null;
-  const lines = db.prepare(
-    'SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no',
-  ).all(bill.id);
+  // The discom's published share of its state is a property of the sheet rather
+  // than of the line, so it is read off the master in force for the month. Two
+  // sheets print from it: the state's own sheet shows it as "%age Share", and
+  // the allocation sheet folds a state's discoms into one row only where that
+  // state has such a sheet to fold them into.
+  const lines = db.prepare(`
+    SELECT l.*, a.pct_state_share
+    FROM hydro_bill_lines l
+    LEFT JOIN hydro_beneficiary_allocations a
+      ON a.contract_id = ? AND a.is_active = 1
+      AND a.beneficiary_name = l.beneficiary_name
+      AND a.effective_from <= ? AND (a.effective_to IS NULL OR a.effective_to >= ?)
+    WHERE l.bill_id = ? ORDER BY l.sr_no
+  `).all(bill.contract_id, `${bill.billing_month}-01`, `${bill.billing_month}-01`, bill.id);
   const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(bill.contract_id);
+  // The "in case of any discrepancy" block at the foot of every sheet.
+  bill.discrepancy_contacts = db.prepare(
+    'SELECT name, designation, phone, mobile, fax FROM hydro_station_officers WHERE contract_id = ? ORDER BY slot',
+  ).all(bill.contract_id);
   // The month's own detail — the station block on each basis, the sheet it was
   // split on, the account it stands on — lives inside lines_json, so the sheets
   // get it unpacked here rather than each reading the column for itself.

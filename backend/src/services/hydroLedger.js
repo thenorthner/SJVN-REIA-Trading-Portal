@@ -133,7 +133,7 @@ export function dueDateFor(contract, billDate, state = null) {
  */
 const BENEFICIARY_STATES = {
   GOHP: 'Himachal Pradesh', HPSEB: 'Himachal Pradesh', HPSEBL: 'Himachal Pradesh',
-  'J & K': 'Jammu and Kashmir', MPPMCL: 'Madhya Pradesh',
+  'J&K': 'Jammu and Kashmir', 'J & K': 'Jammu and Kashmir', MPPMCL: 'Madhya Pradesh',
   TPDDL: 'Delhi', 'BSES RAJDHANI POWER': 'Delhi', 'BSES YAMUNA POWER': 'Delhi', NDMC: 'Delhi',
   'AJMER VVNL': 'Rajasthan', 'JAIPUR VVNL': 'Rajasthan', 'JODHPUR VVNL': 'Rajasthan',
 };
