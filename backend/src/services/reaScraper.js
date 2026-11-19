@@ -123,16 +123,17 @@ async function downloadPdf(rpcKey, period, dataType = 'PROVISIONAL', urlOverride
   const fileName = `REA_${rpcKey}_${period}_${dataType}.pdf`;
   let filePath = path.join(dir, fileName);
 
-  // If local cached file already exists, reuse it directly without failing on external portal 404
+  // A month already downloaded is read from disk rather than fetched again, so
+  // a portal 404 does not lose an account already in hand.
+  //
+  // Only the file for the account actually asked for, though. Reaching for any
+  // PDF in the month's folder hands back the provisional account when the final
+  // one is asked for, and it is then recorded as final: October 2026's final
+  // REA does not exist — nrpc.gov.in answers 404 for it — yet the month was
+  // logged as having one, and the bill went out as a final bill on a
+  // provisional account.
   if (!urlOverride) {
-    if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) {
-      // Check if there is any other valid .pdf in this period's directory
-      const existingFiles = fs.readdirSync(dir).filter(f => f.toLowerCase().endsWith('.pdf') && fs.statSync(path.join(dir, f)).size > 0);
-      if (existingFiles.length > 0) {
-        filePath = path.join(dir, existingFiles[0]);
-      }
-    }
-    
+
     if (fs.existsSync(filePath) && fs.statSync(filePath).size > 0) {
       console.log(`[REA Scraper] Using locally cached REA file: ${filePath}`);
       const fileSize = fs.statSync(filePath).size;
