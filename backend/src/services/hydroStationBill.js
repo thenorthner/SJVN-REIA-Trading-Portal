@@ -34,6 +34,7 @@ import {
   daysInMonth, daysInYear, resolveAnnualAfc, PAFM_CAP_PCT,
 } from './cercHydroBilling.js';
 import { computeBetaFromAnnualAfc } from './betaFactor.js';
+import { canonicalKey } from './hydroBeneficiaryNames.js';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
@@ -555,11 +556,14 @@ function resolveActualEnergy(bill, allocations, weights, scheduledEnergy, balanc
   // column to match is how a figure lands on the wrong row, so a name that is
   // not an exact match is matched on its letters and digits alone. Two
   // beneficiaries that would read the same that way are never guessed between.
-  const nameKey = (s) => String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  // Matched on the letters and digits alone, and on the names one party is
+  // known by: the account writes TPDDL where Rampur's sheet prints Tata Power
+  // Delhi Distribution in full, and a month's energy entered under one of them
+  // has to reach the beneficiary listed under the other.
   const exact = new Set(allocations.map((r) => r.beneficiary_name));
   const byKey = new Map();
   for (const r of allocations) {
-    const k = nameKey(r.beneficiary_name);
+    const k = canonicalKey(r.beneficiary_name);
     byKey.set(k, byKey.has(k) ? null : r.beneficiary_name); // null: more than one reads this way
   }
 
@@ -567,7 +571,7 @@ function resolveActualEnergy(bill, allocations, weights, scheduledEnergy, balanc
   const pastedAs = {};
   const strays = [];
   for (const [name, value] of Object.entries(scheduledEnergy)) {
-    const match = exact.has(name) ? name : byKey.get(nameKey(name));
+    const match = exact.has(name) ? name : byKey.get(canonicalKey(name));
     if (match === null) {
       throw new Error(`"${name}" could be more than one beneficiary of this station — enter it exactly as the allocation names it`);
     }

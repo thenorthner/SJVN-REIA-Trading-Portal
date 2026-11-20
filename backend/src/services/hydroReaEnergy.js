@@ -21,6 +21,7 @@
  */
 import db from '../db/index.js';
 import { newId } from '../util.js';
+import { canonicalKey } from './hydroBeneficiaryNames.js';
 
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 /** kWh is carried to the tenth the account states. */
@@ -87,8 +88,25 @@ export function saveReaBeneficiaryEnergy(contractId, month, energy, {
       source_note = excluded.source_note, updated_at = datetime('now')
     WHERE hydro_rea_beneficiary_energy.source <> 'ACCOUNT' OR excluded.source = 'ACCOUNT'
   `);
+  // One party, one row. The same beneficiary can reach this under two names —
+  // the account writes TPDDL where the station's sheet prints Tata Power Delhi
+  // Distribution in full — and two rows for one party means the month's energy
+  // is given twice and the bill is refused. The row already held is renamed to
+  // whatever the sheet now calls it, keeping its figure if it came from an
+  // account.
+  const held = db.prepare(
+    'SELECT id, beneficiary_name, source FROM hydro_rea_beneficiary_energy WHERE contract_id = ? AND period_month = ?',
+  ).all(contractId, month);
+  const byParty = new Map(held.map((r) => [canonicalKey(r.beneficiary_name), r]));
+  const rename = db.prepare(
+    "UPDATE hydro_rea_beneficiary_energy SET beneficiary_name = ?, updated_at = datetime('now') WHERE id = ?",
+  );
   const tx = db.transaction(() => {
-    for (const n of names) up.run(newId('HRE'), contractId, month, n, num(energy[n]), kind, sourceNote, actor);
+    for (const n of names) {
+      const same = byParty.get(canonicalKey(n));
+      if (same && same.beneficiary_name !== n) rename.run(n, same.id);
+      up.run(newId('HRE'), contractId, month, n, num(energy[n]), kind, sourceNote, actor);
+    }
   });
   tx();
   return names.length;
@@ -165,7 +183,13 @@ export function beneficiaryEnergyFromAccount(sheetRows, scheduledLu, {
     .filter(([name]) => !/^GOHP\b/i.test(String(name)))
     .map(([name, lu]) => [String(name).toUpperCase(), num(lu) * LU_TO_KWH]);
 
-  const known = fixed && typeof fixed === 'object' ? fixed : {};
+  // Keyed by party, so a figure entered under one of a beneficiary's names is
+  // found when the sheet lists it under another.
+  const known = {};
+  if (fixed && typeof fixed === 'object') {
+    for (const [name, value] of Object.entries(fixed)) known[canonicalKey(name)] = value;
+  }
+  const heldFor = (name) => known[canonicalKey(name)];
   const rows = sheetRows.map((r) => ({
     name: r.beneficiary_name,
     state: String((stateOf ? stateOf(r) : r.parent_state || r.beneficiary_name) || '').toUpperCase(),
@@ -184,10 +208,10 @@ export function beneficiaryEnergyFromAccount(sheetRows, scheduledLu, {
 
     // A party the desk has entered from an account keeps that figure; only what
     // is left of the state's energy is divided among the rest.
-    const held = members.filter((m) => Number.isFinite(Number(known[m.name])));
-    const open = members.filter((m) => !Number.isFinite(Number(known[m.name])));
-    held.forEach((m) => { energy[m.name] = kwh(known[m.name]); });
-    const rest = kwh(kWh - held.reduce((a, m) => a + kwh(known[m.name]), 0));
+    const held = members.filter((m) => Number.isFinite(Number(heldFor(m.name))));
+    const open = members.filter((m) => !Number.isFinite(Number(heldFor(m.name))));
+    held.forEach((m) => { energy[m.name] = kwh(heldFor(m.name)); });
+    const rest = kwh(kWh - held.reduce((a, m) => a + kwh(heldFor(m.name)), 0));
     if (!open.length) {
       if (rest !== 0) {
         problems.push(

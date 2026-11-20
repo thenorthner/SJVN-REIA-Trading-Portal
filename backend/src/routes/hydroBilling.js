@@ -1036,15 +1036,29 @@ async function importReaMonth(rpc, month, stationIds, link = null) {
   // (…REA0826_P.pdf provisional, …Rea0625_F.pdf final); without one, the
   // final account is tried first, then the provisional.
   const types = link ? [/_F\.pdf$/i.test(link) ? 'FINAL' : 'PROVISIONAL'] : ['FINAL', 'PROVISIONAL'];
+  // An account already on file is used before any attempt to go and get one.
+  // Checking as we went meant the month's own provisional account — uploaded
+  // by hand minutes earlier — was never looked at, because fetching the final
+  // one first failed and took the whole import down with it. On an install
+  // with no reach to NRPC, or for a month whose pages have come down, that
+  // left the desk unable to draft anything at all.
   for (const type of types) {
     if (held(type)) return { data_type: type, imported: false, notes };
+  }
+  for (const type of types) {
     const run = () => reaScraper.triggerManual(rpc, month, type, { url: link });
     try {
       const r = await run();
       if (held(type)) return { data_type: type, imported: true, stations_parsed: r.parsedStations, notes };
       notes.push(`${type} REA parsed ${r.parsedStations} station(s) but none matched a hydro station contract`);
     } catch (err) {
-      if (/not found \(404\)/.test(err.message)) { notes.push(`${type} REA not published${link ? ' at the link given' : ''}`); continue; }
+      // Not published, not on the portal, nothing cached — whatever the words,
+      // it means this kind of account cannot be had, so the next kind is
+      // tried rather than the import failing outright.
+      if (/not found|not published|was not found/i.test(err.message)) {
+        notes.push(`${type} REA not published${link ? ' at the link given' : ''}`);
+        continue;
+      }
       if (/already processed/.test(err.message)) {
         // Processed before the station contracts existed, so nothing landed
         // for them. Re-running is safe: the save skips any row already held.

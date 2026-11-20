@@ -35,6 +35,7 @@ import { secureLogAudit } from '../auditEngine.js';
 import { reaScraper } from './reaScraper.js';
 import { delhiSeaForMonth } from './delhiSldcSea.js';
 import { beneficiaryEnergyFromAccount, reaAccountEnergy, saveReaBeneficiaryEnergy } from './hydroReaEnergy.js';
+import { canonicalKey } from './hydroBeneficiaryNames.js';
 
 const r6 = (x) => Math.round(Number(x) * 1e6) / 1e6;
 const SAME = 5e-7; // two six-decimal figures are the same figure
@@ -296,16 +297,6 @@ function rowsInForce(contractId, monthStart) {
  * "TPDDL" at serial 14 with no state share — and the Rajasthan energy went back
  * to being split on the rounded allocation column.
  */
-// One party, more than one name. The account and Delhi SLDC call the Delhi
-// licensee TPDDL; Rampur's own sheets print it in full. A register lookup that
-// went on the letters alone would miss, and the sheet would come back from the
-// account under the account's name — which is how Rampur's October sheet lost
-// "TATA POWER DELHI DISTRIBUTION" and got TPDDL back.
-const SAME_PARTY = [
-  ['TPDDL', 'TATA POWER DELHI DISTRIBUTION', 'TATA POWER DELHI DIS'],
-  ['J&K', 'J & K'],
-];
-
 function registerDetail(contractId, monthStart) {
   const rows = db.prepare(`
     SELECT beneficiary_name, sr_no, pct_state_share, is_rounding_balance
@@ -313,17 +304,10 @@ function registerDetail(contractId, monthStart) {
     WHERE contract_id = ? AND is_active = 1 AND effective_from <= ?
     ORDER BY effective_from
   `).all(contractId, monthStart);
-  const key = (n) => String(n || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  // Every spelling of a party points at the one it is printed under here.
-  const alias = new Map();
-  for (const group of SAME_PARTY) {
-    for (const n of group) alias.set(key(n), key(group[0]));
-  }
-  const canon = (n) => alias.get(key(n)) || key(n);
   // Later sheets win, so the newest spelling and serial are the ones carried.
   const out = new Map();
-  for (const r of rows) out.set(canon(r.beneficiary_name), r);
-  return { get: (n) => out.get(canon(n)) || null };
+  for (const r of rows) out.set(canonicalKey(r.beneficiary_name), r);
+  return { get: (n) => out.get(canonicalKey(n)) || null };
 }
 
 function writeSheet(contract, month, rows, sourceNote, actor) {
