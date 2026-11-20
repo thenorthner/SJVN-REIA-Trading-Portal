@@ -1324,7 +1324,13 @@ export function rupeesInWords(amount) {
 function drawBeneficiaryPage(doc, { bill, lines }, line) {
   const kind = String(bill.bill_kind || 'PROVISIONAL').toLowerCase();
   const Kind = `${kind.charAt(0).toUpperCase()}${kind.slice(1)}`;
-  const ref = `${bill.bill_no}/${String(line.sr_no).padStart(2, '0')}`;
+  // Numbered by where it stands in the bill, not by the serial the register
+  // lists the beneficiary at. A state billed as one entitlement carries one
+  // register serial across its discoms — Rajasthan's three all sit at 9 — so
+  // numbering on that gave Ajmer, Jaipur and Jodhpur the same bill number.
+  const at = lines.findIndex((l) => l.id === line.id);
+  const place = (at < 0 ? 0 : at) + 1;
+  const ref = `${bill.bill_no}/${String(place).padStart(2, '0')}`;
   const ctx = {
     vertical: 'Commercial & System Operation Department',
     title: `${Kind} bill for energy supply from ${bill.station_name}`,
@@ -1343,7 +1349,7 @@ function drawBeneficiaryPage(doc, { bill, lines }, line) {
   doc.fillColor(MUTED).font('Helvetica').fontSize(7).text('BILL NO.', M + CONTENT_W - 200, y + 8, { width: 190, align: 'right', lineBreak: false });
   doc.fillColor(INK).font('Helvetica-Bold').fontSize(10).text(ref, M + CONTENT_W - 200, y + 19, { width: 190, align: 'right', lineBreak: false });
   doc.fillColor(MUTED).font('Helvetica').fontSize(7)
-    .text(`Station bill ${bill.bill_no}, sr. no. ${line.sr_no} of ${lines.length}`, M + CONTENT_W - 200, y + 33, { width: 190, align: 'right', lineBreak: false });
+    .text(`Station bill ${bill.bill_no}, sr. no. ${place} of ${lines.length}`, M + CONTENT_W - 200, y + 33, { width: 190, align: 'right', lineBreak: false });
   y += 58;
 
   y = sectionTitle(doc, y, `Station charges for ${monthLabel(bill.billing_month)}`, 'As per the station bill, sheet 1');
@@ -1381,18 +1387,26 @@ function drawBeneficiaryPage(doc, { bill, lines }, line) {
     { code: 'G', label: `Energy charges for energy in excess  [E x ${num3(bill.a13_ecr_excess)}]`, value: money0(line.energy_charge_excess) },
     { code: 'H', label: 'Total energy charges  [F + G]', value: money0(line.energy_charge_total) },
   ]);
-  y += 4;
-  y = totalStrip(doc, y, 'Amount payable in Rupees  (B + H)', money0(line.total_charges));
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8)
-    .text(`(${rupeesInWords(line.total_charges)})`, M, y, { width: CONTENT_W });
-  y = doc.y + 8;
-
-  if (Number(line.nrldc_fee) > 0) {
+  // The NRLDC fee is part of what the beneficiary owes, not a note beside it.
+  // The issued individual bills carry it as row RL inside the total — "TT =
+  // C3+EE1+EE2+RL+AP1" — and the ledger raises one document for charges and
+  // fee together. Printed below the total as something "outside the amount
+  // above", the document asked Chandigarh for 5,271,731 in October while its
+  // account was debited 5,273,697, and the two could never be reconciled.
+  const fee = Number(line.nrldc_fee) || 0;
+  if (fee > 0) {
     y = blockRows(doc, y, ctx, [{
-      code: '', label: 'NRLDC Fees & Charges issued by POSOCO (billed through, outside the amount above)', value: money0(line.nrldc_fee),
+      code: 'RL', label: 'NRLDC Fees & Charges issued by POSOCO, billed through', value: money0(fee),
     }]);
-    y += 6;
   }
+  y += 4;
+  const payable = Number(line.total_charges) + fee;
+  y = totalStrip(doc, y,
+    fee > 0 ? 'Amount payable in Rupees  (B + H + RL)' : 'Amount payable in Rupees  (B + H)',
+    money0(payable));
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8)
+    .text(`(${rupeesInWords(payable)})`, M, y, { width: CONTENT_W });
+  y = doc.y + 8;
 
   y = notes(doc, y, [
     `This bill is the beneficiary's part of station bill ${bill.bill_no} for ${bill.station_name}; the station total is Rs ${money0(bill.total_charges)}.`,

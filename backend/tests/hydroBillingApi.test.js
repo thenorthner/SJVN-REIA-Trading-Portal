@@ -957,6 +957,50 @@ describe('release, print and despatch', () => {
     expect(found).toEqual([...found].sort((a, b) => a - b));
   });
 
+  it("asks each beneficiary for the NRLDC fee it is billed, under a number of its own", async () => {
+    // Two things a beneficiary's own copy has to get right, and neither shows
+    // on a month with no POSOCO fee. The fee is part of what it owes — the
+    // issued individual bills carry it as row RL inside the total and the
+    // ledger raises one document for charges and fee together — and printing
+    // it below the total as something "outside the amount above" meant the
+    // document and the account could never be reconciled. And the number on
+    // the copy must be the beneficiary's own: a state billed as one
+    // entitlement carries one register serial across its discoms, so
+    // numbering on that gave three of them the same bill number.
+    const r = await request(app).get(`/api/hydro-billing/${billId}/beneficiary-bills/pdf`).set(auth(viewer))
+      .buffer(true).parse((res, cb) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => cb(null, Buffer.concat(chunks)));
+      });
+    expect(r.status).toBe(200);
+    const text = pdfText(r.body).map((l) => l.trim());
+    const lines = db.prepare('SELECT * FROM hydro_bill_lines WHERE bill_id = ? ORDER BY sr_no').all(billId);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.some((l) => Number(l.nrldc_fee) > 0)).toBe(true);
+
+    // Every copy is numbered for where it stands in the bill, once each.
+    const refs = text.filter((t) => /\/\d{2}$/.test(t) && t.startsWith('HB/'));
+    const seen = new Set(refs);
+    expect(seen.size).toBe(refs.length ? new Set(refs).size : 0);
+    for (let i = 1; i <= lines.length; i += 1) {
+      expect(text.some((t) => t.endsWith(`/${String(i).padStart(2, '0')}`)), `a copy numbered ${i}`).toBe(true);
+    }
+
+    // And each asks for its charges plus its own slice of the fee.
+    const plain = text.map((t) => t.replace(/,/g, ''));
+    for (const l of lines) {
+      const amount = (Number(l.total_charges) + Number(l.nrldc_fee)).toFixed(2);
+      expect(plain.some((t) => t.includes(amount)), `${l.beneficiary_name} asked for ${amount}`).toBe(true);
+      // and not for its charges alone, which is what it used to be asked for
+      const without = Number(l.total_charges).toFixed(2);
+      if (Number(l.nrldc_fee) > 0) {
+        expect(plain.some((t) => t.includes(`Amount payable`) && t.includes(without))).toBe(false);
+      }
+    }
+    expect(text.some((t) => t.includes('B + H + RL'))).toBe(true);
+  });
+
   it('counts a print only once the bill has been released', async () => {
     await request(app).get(`/api/hydro-billing/${billId}/pdf`).set(auth(viewer));
     let stored = await get(`/api/hydro-billing/${billId}`, viewer);
