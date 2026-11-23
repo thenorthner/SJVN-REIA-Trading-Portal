@@ -1,6 +1,9 @@
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { invoiceVerifyToken, invoiceAuthSeal, PUBLIC_BASE_URL } from '../util.js';
+import { invoiceVerifyToken, invoiceAuthSeal, PUBLIC_BASE_URL, SJVN_PARTICULARS } from '../util.js';
+import { getParam } from '../mastersService.js';
+import db from '../db/index.js';
+import { rupeesInWords } from './hydroStationBillPdf.js';
 
 const PAGE_WIDTH = 595.28;
 const PAGE_HEIGHT = 841.89;
@@ -20,18 +23,77 @@ const INK = '#1a1a1a';         // body text
 
 const SJVN_LOGO = '/src/assets/sjvn_logo.jpg';
 
+// SJVN's own particulars. The CIN and GSTIN are SJVN's registered ones (the
+// same the hydro bills print); the PAN is the one inside that GSTIN. They were
+// blank here, so every bill SJVN raised on a discom went out with no supplier
+// GSTIN, PAN or CIN — the first thing a buyer's accounts or SAP posting looks
+// for. TAN, the collection account and the signatory are not in the code at
+// all: they come from Masters › System Parameters (sjvn_*), where Finance keeps
+// them, so a change of bank is not a release.
 const SJVN_FALLBACK = {
   name: 'SJVN Limited',
   logo_url: SJVN_LOGO,
-  address: 'Corporate Headquarters, Shakti Sadan, Shanan, Shimla, HP, 171006',
-  cin: '',
-  gst_no: '',
-  pan_no: '',
+  address: SJVN_PARTICULARS.office,
+  cin: SJVN_PARTICULARS.cin,
+  gst_no: SJVN_PARTICULARS.gstin,
+  pan_no: SJVN_PARTICULARS.gstin.slice(2, 12),
   tan_no: '',
-  corporate_email: 'finance@sjvn.co.in',
-  corporate_phone: '',
+  corporate_email: 'sjvn.cso@sjvn.nic.in',
+  corporate_phone: '0177-2660210',
   corporate_website: 'www.sjvn.nic.in',
 };
+
+/** SJVN as the party on a bill: the fixed particulars plus Finance's own. */
+function sjvnParty() {
+  const p = (k) => String(getParam(k, '') ?? '').trim();
+  return {
+    ...SJVN_FALLBACK,
+    tan_no: p('sjvn_tan'),
+    bank_name: p('sjvn_bank_name'),
+    branch_address: p('sjvn_bank_branch'),
+    account_no: p('sjvn_bank_account_no'),
+    ifsc_code: p('sjvn_bank_ifsc'),
+    signatory_name: p('sjvn_signatory_name'),
+    signatory_designation: p('sjvn_signatory_designation'),
+  };
+}
+
+// GST state codes (the first two digits of a GSTIN), for the place of supply.
+const GST_STATES = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand',
+  '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim',
+  '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur', '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya',
+  '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha', '22': 'Chhattisgarh', '23': 'Madhya Pradesh',
+  '24': 'Gujarat', '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra', '29': 'Karnataka', '30': 'Goa',
+  '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar Islands',
+  '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh',
+};
+function stateOfGstin(gstin) {
+  const code = gstin && String(gstin).length >= 2 ? String(gstin).slice(0, 2) : null;
+  return code && GST_STATES[code] ? { code, name: GST_STATES[code] } : null;
+}
+
+/**
+ * What kind of document this is, by the bill it is — the heading a buyer files
+ * it under. A late payment surcharge bill used to come out titled "Monthly
+ * Energy Bill", with its surcharge printed as an adjustment against provisional
+ * bills.
+ */
+function billKind(invoice) {
+  const no = String(invoice.invoice_no || '');
+  const type = invoice.invoice_type || 'PROVISIONAL';
+  if (no.startsWith('LPS-')) return { title: 'LATE PAYMENT SURCHARGE BILL', particulars: true };
+  if (no.startsWith('DSM-')) return { title: 'DEVIATION SETTLEMENT (DSM) BILL', particulars: true };
+  if (no.startsWith('BNK-')) return { title: 'ENERGY BANKING BILL', particulars: true };
+  if (type === 'ARREAR') return { title: 'ARREAR BILL', particulars: true };
+  if (type === 'SUPPLEMENTARY') return { title: 'SUPPLEMENTARY BILL', particulars: true };
+  return { title: `MONTHLY ENERGY BILL (${type === 'FINAL' ? 'FINAL' : 'PROVISIONAL'})`, particulars: false };
+}
+
+// The lines of a supplementary-type bill that carry its money, by code. The
+// rest of the breakdown is description (DSM's week, its source) or a quantity.
+const MONEY_CODES = new Set(['SUPP', 'ARR', 'LPS', 'BNKD', 'AMT', 'DN', 'ADJ']);
+const QTY_CODES = new Set(['SCH', 'ACT', 'DEV']);
 
 function blank(v) {
   if (v == null || v === '' || v === undefined) return '';
@@ -164,12 +226,12 @@ function resolveParties(invoice, contract, seller, buyer) {
     // the generator's name, logo, GST and seal on a bill SJVN was raising — the
     // buyer would receive what looks like the generator's invoice, against a GST
     // number that is not the one raising it.
-    issuer = { ...SJVN_FALLBACK };
+    issuer = { ...SJVN_FALLBACK, ...sjvnParty() };
     recipient = buyer;
   } else {
     // The seller bills SJVN, so this one is on the seller's own letterhead.
     issuer = seller;
-    recipient = buyer || SJVN_FALLBACK;
+    recipient = buyer || { ...SJVN_FALLBACK, ...sjvnParty() };
   }
   return { issuer: issuer || {}, recipient: recipient || {} };
 }
@@ -240,6 +302,12 @@ export function billParts(invoice = {}, { gstLines } = {}) {
 }
 
 export async function generateInvoicePdf(invoice, contract, seller, buyer, res, beneficiaries = []) {
+  // The bill this one corrects or follows — a final's provisional, a
+  // supplementary's original — named in the reference so the payer can match it.
+  if (invoice.parent_invoice_id && !invoice.parent_invoice_no) {
+    const parent = db.prepare('SELECT invoice_no FROM invoices WHERE id = ?').get(invoice.parent_invoice_id);
+    if (parent) invoice = { ...invoice, parent_invoice_no: parent.invoice_no };
+  }
   const { issuer, recipient } = resolveParties(invoice, contract, seller, buyer);
   const isDraft = !invoice.status || invoice.status === 'DRAFT';
 
@@ -274,7 +342,11 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     qrBuffer = null;
   }
 
-  const doc = new PDFDocument({ size: 'A4', margin: MARGIN, autoFirstPage: true, font: 'Helvetica' });
+  // The foot margin runs to the frame's keyline: with the 46pt margin all
+  // round, PDFKit broke the notes onto a page of their own 20pt above the frame.
+  const doc = new PDFDocument({
+    size: 'A4', margins: { top: MARGIN, left: MARGIN, right: MARGIN, bottom: 24 }, autoFirstPage: true, font: 'Helvetica',
+  });
   doc.font('Helvetica');
   doc.pipe(res);
 
@@ -289,24 +361,37 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
 
   if (issuer.logo_url) {
     try {
-      const logoPath = process.cwd() + issuer.logo_url;
-      doc.image(logoPath, MARGIN, headerTop, { width: logoSize, fit: [logoSize, logoSize] });
+      // PDFKit draws JPEG and PNG only. A logo uploaded as SVG is printed from
+      // the PNG kept beside it, rather than leaving the letterhead bare.
+      let logoPath = process.cwd() + issuer.logo_url;
+      if (/\.svg$/i.test(logoPath)) logoPath = logoPath.replace(/\.svg$/i, '.png');
+      // fit alone keeps the logo inside its square; with width as well a tall
+      // logo ran 100pt down, through the divider and into the title.
+      doc.image(logoPath, MARGIN, headerTop, { fit: [logoSize, logoSize] });
     } catch (e) {
       console.error('Failed to load logo:', e);
     }
   }
 
   const rightBlockX = MARGIN + 100;
-  const rightBlockW = PAGE_WIDTH - MARGIN - rightBlockX;
+  // Clear of the top-right corner ornament.
+  const rightBlockW = PAGE_WIDTH - MARGIN - rightBlockX - 16;
   let ry = headerTop;
 
   doc.font('Helvetica-Bold').fontSize(13).fillColor(NAVY)
     .text(blank(issuer.name).toUpperCase() || ' ', rightBlockX, ry, { width: rightBlockW, align: 'right' });
   ry = doc.y + 2;
 
-  if (issuer.parent_entity_id || issuer.category) {
+  // Only SJVN's own companies are its subsidiaries. Any seller with a category
+  // on its record — every RE generator has one — used to be printed as "a
+  // wholly owned subsidiary of SJVN Limited" on its own letterhead.
+  // An SJVN station is a unit of SJVN; a company with a parent on its record is
+  // that parent's subsidiary.
+  const lineage = Number(issuer.is_sjvn_own) === 1 ? '(A unit of SJVN Limited)'
+    : issuer.parent_entity_id ? '(A wholly owned subsidiary of SJVN Limited)' : null;
+  if (lineage) {
     doc.font('Helvetica').fontSize(7).fillColor(INK)
-      .text('(A wholly owned subsidiary of SJVN Limited)', rightBlockX, ry, { width: rightBlockW, align: 'right' });
+      .text(lineage, rightBlockX, ry, { width: rightBlockW, align: 'right' });
     ry = doc.y + 1;
   }
 
@@ -329,7 +414,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   headerBottom = Math.max(headerBottom, ry);
 
   // Header divider with a centre diamond (like the reference letterhead)
-  const dividerY = headerBottom + 8;
+  const dividerY = headerBottom + 5;
   const cx = PAGE_WIDTH / 2;
   drawHLine(doc, dividerY, MARGIN, cx - MARGIN - 10, NAVY);
   drawHLine(doc, dividerY, cx + 10, CONTENT_WIDTH / 2 - 10, NAVY);
@@ -337,26 +422,54 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   doc.path(`M ${cx} ${dividerY - 4} L ${cx + 5} ${dividerY} L ${cx} ${dividerY + 4} L ${cx - 5} ${dividerY} Z`).fill();
   doc.restore();
 
-  // Title
-  let y = dividerY + 12;
-  doc.font('Helvetica-Bold').fontSize(15).fillColor(NAVY)
-    .text('MONTHLY ENERGY BILL', MARGIN, y, { width: CONTENT_WIDTH, align: 'center', underline: true });
+  // Title — the document it is, and what it is under GST. Electricity is an
+  // exempt supply (HSN 2716), so a bill carrying no tax is a bill of supply
+  // (CGST Rules, r.49); one that also taxes a service line is an
+  // invoice-cum-bill of supply (r.46A).
+  const kind = billKind(invoice);
+  const taxed = (Number(invoice.taxes) || 0) > 0;
+  let y = dividerY + 7;
+  doc.font('Helvetica-Bold').fontSize(14).fillColor(NAVY)
+    .text(kind.title, MARGIN, y, { width: CONTENT_WIDTH, align: 'center', underline: true });
+  y = doc.y + 2;
+  doc.font('Helvetica').fontSize(7.5).fillColor(INK)
+    .text(taxed
+      ? 'INVOICE-CUM-BILL OF SUPPLY  (Rule 46A, CGST Rules, 2017) — electricity exempt (HSN 2716); GST on the service lines shown'
+      : 'BILL OF SUPPLY  (Rule 49, CGST Rules, 2017) — supply of electricity, exempt from GST (HSN 2716)',
+    MARGIN, y, { width: CONTENT_WIDTH, align: 'center' });
   doc.fillColor(INK);
-  y = doc.y + 8;
+  y = doc.y + 6;
+
+  // A bill with many Part-B lines can outgrow the page. Rather than drawing the
+  // table off the foot of the sheet, the remainder continues on a framed page.
+  function ensureRoom(h) {
+    if (y + h <= PAGE_HEIGHT - 26) return;
+    doc.addPage();
+    drawDecorativeBorder(doc);
+    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(INK)
+      .text(`${blank(invoice.invoice_no)} — continued`, MARGIN, MARGIN, { width: CONTENT_WIDTH, align: 'right' });
+    y = MARGIN + 16;
+  }
 
   // ========== META TABLE (To | Billing details) ==========
   const half = CONTENT_WIDTH / 2;
   const metaTop = y;
 
+  const recipientState = stateOfGstin(recipient.gst_no);
   const leftAddr = [blank(recipient.name), blank(recipient.address)].filter(Boolean).join('\n');
   const leftRows = [
-    { label: 'To', value: leftAddr || ' ', h: 52 },
+    { label: 'To', value: leftAddr || ' ', h: 44 },
     { label: 'CIN', value: blank(recipient.cin), h: 16 },
     { label: 'PAN', value: blank(recipient.pan_no), h: 16 },
     { label: 'GST No', value: blank(recipient.gst_no), h: 16 },
+    { label: 'State', value: recipientState ? `${recipientState.name} (Code ${recipientState.code})` : '', h: 16 },
+    // Place of supply of goods is where the goods are delivered — the buyer's
+    // state for a discom, SJVN's registered state for a generator's bill.
+    { label: 'Place of Supply', value: recipientState ? `${recipientState.name} (${recipientState.code})` : '', h: 16 },
+    { label: 'Contract No', value: blank(contract?.contract_no), h: 16 },
   ];
   const rightRows = [
-    { label: 'Billing Month / Period', value: periodLabel(invoice.billing_period), h: 20 },
+    { label: 'Billing Month / Period', value: periodLabel(invoice.billing_period), h: 16 },
     { label: 'Invoice No', value: blank(invoice.invoice_no), h: 16 },
     { label: 'Invoice Date', value: fmtDate(invoice.created_at), h: 16 },
     { label: 'Due Date', value: fmtDate(invoice.due_date), h: 16 },
@@ -381,7 +494,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
       cellText(doc, 'To', MARGIN, ly, half, 12, { bold: true, size: 8, color: NAVY });
       cellText(doc, row.value, MARGIN, ly + 12, half, row.h - 12, { size: 8 });
     } else {
-      const lw = 55;
+      const lw = 70;
       drawVLine(doc, MARGIN + lw, ly, ly + row.h);
       cellText(doc, row.label, MARGIN, ly, lw, row.h, { bold: true, size: 8, valign: 'center', color: NAVY });
       cellText(doc, row.value, MARGIN + lw, ly, half - lw, row.h, { size: 8, valign: 'center' });
@@ -391,7 +504,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   if (leftH < metaH) drawHLine(doc, metaTop + leftH, MARGIN, half);
 
   let rry = metaTop;
-  const labelW = 118;
+  const labelW = 92;
   rightRows.forEach((row, idx) => {
     if (idx > 0) drawHLine(doc, rry, MARGIN + half, half);
     drawVLine(doc, MARGIN + half + labelW, rry, rry + row.h);
@@ -402,6 +515,22 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
 
   y = metaTop + metaH;
 
+  // ========== E-INVOICE ==========
+  // A tax invoice to a registered buyer is reported to the IRP and carries its
+  // IRN. A bill of supply for an exempt supply is outside e-invoicing, and the
+  // row says so rather than standing empty.
+  const irnText = invoice.irn
+    ? `IRN: ${invoice.irn}   |   Ack No: ${blank(invoice.irn_ack_no)}   |   Ack Date: ${fmtDate(invoice.irn_ack_date)}`
+    : taxed
+      ? 'IRN: to be generated on the Invoice Registration Portal before the bill is issued'
+      : 'Not applicable — bill of supply for an exempt supply; e-invoicing covers tax invoices only.   Reverse charge: No';
+  const irnH = invoice.irn ? 22 : 14;
+  doc.save().lineWidth(0.8).strokeColor(NAVY).rect(MARGIN, y, CONTENT_WIDTH, irnH).stroke().restore();
+  cellText(doc, 'e-Invoice:', MARGIN, y, 70, irnH, { bold: true, size: 8, valign: 'center', color: NAVY });
+  drawVLine(doc, MARGIN + 70, y, y + irnH);
+  cellText(doc, irnText, MARGIN + 70, y, CONTENT_WIDTH - 70, irnH, { size: 7, valign: 'center' });
+  y += irnH;
+
   // ========== REFERENCE ==========
   const capacity = contract?.capacity_mw ?? contract?.contracted_capacity_mw;
   const tech = contract?.project_type || contract?.technology || '';
@@ -409,14 +538,21 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const counterparty = invoice.direction === 'SJVN_TO_BUYER'
     ? blank(recipient.name)
     : blank(issuer.name);
-  const refBody = `1. Power Purchase Agreement (PPA) dated ${fmtDate(ppaDate) || '—'}`
-    + (capacity != null ? ` for ${capacity} MW` : '')
-    + (tech ? ` ${tech}` : '')
-    + (counterparty ? ` — ${counterparty}` : '')
-    + '.'
-    + (invoice.billing_family_ref ? `  2. Billing Family Ref: ${invoice.billing_family_ref}` : '');
+  // A PSA is a sale agreement; calling it a "Power Purchase Agreement" on the
+  // buyer's bill named the wrong contract.
+  const agreement = contract?.contract_type === 'PSA' ? 'Power Sale Agreement (PSA)' : 'Power Purchase Agreement (PPA)';
+  const refs = [
+    `${agreement}${contract?.contract_no ? ` ${contract.contract_no}` : ''} dated ${fmtDate(ppaDate) || '—'}`
+      + (capacity != null ? ` for ${capacity} MW` : '')
+      + (tech ? ` ${tech}` : '')
+      + (counterparty ? ` — ${counterparty}` : '')
+      + '.',
+    invoice.billing_family_ref ? `Billing Family Ref: ${invoice.billing_family_ref}.` : null,
+    invoice.parent_invoice_no ? `Against bill ${invoice.parent_invoice_no}.` : null,
+  ].filter(Boolean);
+  const refBody = refs.map((r, i) => `${i + 1}. ${r}`).join('  ');
 
-  const refH = 28;
+  const refH = 24;
   doc.save().lineWidth(0.8).strokeColor(NAVY).rect(MARGIN, y, CONTENT_WIDTH, refH).stroke().restore();
   cellText(doc, 'Reference:', MARGIN, y, 70, refH, { bold: true, size: 8, valign: 'center', color: NAVY });
   drawVLine(doc, MARGIN + 70, y, y + refH);
@@ -568,10 +704,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     y += 10;
   } else {
 
-  drawBillingRow(y, 18, ['Sr No', 'Description', 'Duration / Month', 'Units (kWh)', `Tariff (${CUR}/kWh)`, `Amount (${CUR})`], { headerBand: true });
-  y += 18;
-
-  drawSpanRow(y, 16, 'Part-A  UNITS GENERATED', null, { bold: true, center: true, band: true });
+  drawBillingRow(y, 16, ['Sr No', 'Description', 'Duration / Month', 'Units (kWh)', `Tariff (${CUR}/kWh)`, `Amount (${CUR})`], { headerBand: true });
   y += 16;
 
   const unitsKwh = invoice.energy_mwh != null ? Number(invoice.energy_mwh) * 1000 : null;
@@ -579,70 +712,142 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const energyAmt = invoice.energy_charges;
   const duration = periodRange(invoice.billing_period);
   const invType = invoice.invoice_type || 'PROVISIONAL';
-
-  const row1Desc = (invType === 'FINAL'
-    ? 'Final amount, based on units as per Energy Accounts / Injection Schedule Report for the billing month.'
-    : 'Provisional amount, based on units as per Injection Schedule Report for the billing month.')
-    + (multiSource ? ` Units from ${sourceShares.length} source PPAs, itemised on page 2.` : '');
-
-  drawBillingRow(y, 36, [
-    '1',
-    row1Desc,
-    duration,
-    unitsKwh != null ? fmtNum(unitsKwh, 2) : '',
-    tariff != null ? fmtNum(tariff, 2) : '',
-    energyAmt != null ? fmtMoney(energyAmt) : '',
-  ]);
-  y += 36;
-
-  const adj = Number(invoice.other_adjustments) || 0;
-  drawBillingRow(y, 22, [
-    '2',
-    'Adjustment against the preceding months Provisional Bill(s).',
-    '', '', '',
-    adj !== 0 ? fmtMoney(adj) : '',
-  ]);
-  y += 22;
-
-  drawBillingRow(y, 28, ['2.1', 'Based on Energy Accounts Statement issued as per SLDC / RPC for preceding months.', '', '', '', '']);
-  y += 28;
-
-  drawBillingRow(y, 28, ['2.2', 'Provisional amount, based on units as per Injection Schedule Report in preceding months.', '', '', '', '']);
-  y += 28;
+  // The rate the energy line is actually priced at. Where a PSA's trading
+  // margin sits inside its tariff, the energy is billed at the tariff less the
+  // margin and the margin has its own line — so printing the PSA tariff here
+  // gave a row whose units x rate did not make its amount (8,200,000 kWh x
+  // 2.95 printed beside Rs 2,36,16,000, which is x 2.88).
+  const pricedAt = unitsKwh > 0 && Number(energyAmt) ? Number(energyAmt) / unitsKwh : null;
+  const rateShown = pricedAt != null && tariff != null && Math.abs(pricedAt - Number(tariff)) > 0.00005 ? pricedAt : tariff;
+  const rateDp = (r) => (Math.abs(Number(r) * 100 - Math.round(Number(r) * 100)) < 1e-6 ? 2 : 4);
+  const marginPerUnit = unitsKwh > 0 && Number(invoice.trading_margin) ? Number(invoice.trading_margin) / unitsKwh : null;
 
   // Every figure below comes from billParts, so what is drawn and what is
   // totalled are the same list.
   const parts = billParts(invoice, { gstLines });
   const { partAExtras, partBItems, subTotalA, subTotalB } = parts;
 
-  let aSr = 2;
-  for (const [label, amount] of partAExtras) {
-    aSr += 1;
-    drawBillingRow(y, 18, [`${aSr}`, label, '', '', '', fmtMoney(amount)]);
-    y += 18;
+  // A supplementary-type bill (surcharge, arrear, DSM, banking, a debit note's
+  // bill) prints its own particulars from the breakdown it was raised with —
+  // provided they add up to what Part A totals. They used to print in the
+  // monthly bill's rows: an LPS bill showed its surcharge as "Adjustment against
+  // the preceding months Provisional Bill(s)", a supplementary showed its amount
+  // as energy at 0 units and a 0 tariff.
+  const moneyLines = bdLines.filter((l) => MONEY_CODES.has(l.code) && Number.isFinite(Number(l.value)) && l.value !== null);
+  const infoLines = bdLines.filter((l) => !MONEY_CODES.has(l.code)
+    && !['TOTAL', 'GROSS', 'TX', 'TAX', 'GST', 'TM', 'NR'].includes(l.code)
+    && (l.value === null || l.value === undefined || QTY_CODES.has(l.code)));
+  const moneySum = moneyLines.reduce((t, l) => t + Number(l.value), 0);
+  const particularsFit = kind.particulars && moneyLines.length
+    && Math.abs(moneySum - (subTotalA - partAExtras.reduce((t, [, v]) => t + v, 0))) < 1;
+
+  let aSr;
+  if (kind.particulars) {
+    drawSpanRow(y, 14, 'Part-A  PARTICULARS OF THIS BILL', null, { bold: true, center: true, band: true });
+    y += 14;
+    aSr = 0;
+    for (const l of infoLines) {
+      aSr += 1;
+      const qty = QTY_CODES.has(l.code) && l.value != null ? fmtNum(Number(l.value) * 1000, 2) : '';
+      drawBillingRow(y, 20, [`${aSr}`, blank(l.label), duration, qty, '', '']);
+      y += 20;
+    }
+    if (particularsFit) {
+      for (const l of moneyLines) {
+        aSr += 1;
+        const label = blank(l.label);
+        const h = label.length > 70 ? 30 : 20;
+        drawBillingRow(y, h, [`${aSr}`, label, duration,
+          unitsKwh && moneyLines.length === 1 ? fmtNum(unitsKwh, 2) : '',
+          tariff && moneyLines.length === 1 ? fmtNum(tariff, 2) : '',
+          fmtMoney(l.value)]);
+        y += h;
+      }
+    } else {
+      aSr += 1;
+      const amtA = (Number(energyAmt) || 0) + (Number(invoice.other_adjustments) || 0);
+      drawBillingRow(y, 22, [`${aSr}`, `${kind.title.charAt(0)}${kind.title.slice(1).toLowerCase()} amount for the period.`, duration,
+        unitsKwh ? fmtNum(unitsKwh, 2) : '', tariff ? fmtNum(tariff, 2) : '', fmtMoney(amtA)]);
+      y += 22;
+    }
+  } else {
+    drawSpanRow(y, 14, 'Part-A  UNITS GENERATED', null, { bold: true, center: true, band: true });
+    y += 14;
+
+    const row1Desc = (invType === 'FINAL'
+      ? 'Final amount, as per the Energy Accounts / Injection Schedule Report for the billing month.'
+      : 'Provisional amount, based on units as per Injection Schedule Report for the billing month.')
+      + (multiSource ? ` Units from ${sourceShares.length} source PPAs, itemised on page 2.` : '');
+
+    drawBillingRow(y, 28, [
+      '1',
+      row1Desc,
+      duration,
+      unitsKwh != null ? fmtNum(unitsKwh, 2) : '',
+      rateShown != null ? fmtNum(rateShown, rateDp(rateShown)) : '',
+      energyAmt != null ? fmtMoney(energyAmt) : '',
+    ]);
+    y += 28;
+
+    // Row 2 is the sum of 2.1 and 2.2: a final bill takes off what was paid on
+    // the month's provisional bill (2.2); a revised energy account for an
+    // earlier month comes by its own supplementary bill, so 2.1 is nil here.
+    // Each row states its figure, Nil included, rather than standing empty.
+    const adj = Number(invoice.other_adjustments) || 0;
+    const adjLine = bdLines.find((l) => l.code === 'ADJ');
+    const nil = 'Nil';
+    drawBillingRow(y, 22, [
+      '2',
+      'Adjustment against the preceding months Provisional Bill(s) (2.1 + 2.2).',
+      '', '', '',
+      adj !== 0 ? fmtMoney(adj) : nil,
+    ]);
+    y += 22;
+
+    drawBillingRow(y, 22, ['2.1', 'Based on Energy Accounts Statement issued as per SLDC / RPC for preceding months.', '', '', '', nil]);
+    y += 22;
+
+    const paidOn = adjLine ? String(adjLine.label).replace(/^Less: already paid on provisional \((.*)\)$/, 'Less: paid against provisional bill $1') : null;
+    drawBillingRow(y, 22, ['2.2', paidOn ? `${paidOn}.` : 'Provisional amount, based on units as per Injection Schedule Report in preceding months.',
+      '', '', '', adj !== 0 ? fmtMoney(adj) : nil]);
+    y += 22;
+    aSr = 2;
   }
 
-  drawSpanRow(y, 18, 'I. Sub-Total (A)', fmtMoney(subTotalA), { bold: true });
-  y += 18;
+  for (const [label, amount] of partAExtras) {
+    aSr += 1;
+    drawBillingRow(y, 16, [`${aSr}`, label, '', '', '', fmtMoney(amount)]);
+    y += 16;
+  }
 
-  drawSpanRow(y, 16, 'Part-B  Other charges, taxes, duties, levies, GST etc', null, { bold: true, center: true, band: true });
+  drawSpanRow(y, 16, 'I. Sub-Total (A)', fmtMoney(subTotalA), { bold: true });
   y += 16;
+
+  drawSpanRow(y, 14, 'Part-B  Other charges, taxes, duties, levies, GST etc', null, { bold: true, center: true, band: true });
+  y += 14;
 
   // Itemised so the bill shows exactly what each rupee is, rather than a single
   // lumped figure. Only non-zero lines print; deductions show as negatives.
   let bSr = 0;
   for (const [label, amount] of partBItems) {
+    // A long pass-through label (the agency's bill it comes from) takes two lines.
+    doc.font('Helvetica').fontSize(7.5);
+    const bH = doc.heightOfString(String(label), { width: cols[1].w - 6 }) > 10 ? 22 : 16;
+    ensureRoom(bH + 16 + 18 + 14);
     bSr += 1;
-    drawBillingRow(y, 18, [`B${bSr}`, label, '', '', '', fmtMoney(amount)]);
-    y += 18;
+    // The margin is per unit traded, so its line shows the units and the rate.
+    const isMargin = label === 'Trading Margin' && marginPerUnit != null;
+    drawBillingRow(y, isMargin ? 22 : bH, [`B${bSr}`, label, isMargin ? duration : '', isMargin ? fmtNum(unitsKwh, 2) : '',
+      isMargin ? fmtNum(marginPerUnit, rateDp(marginPerUnit)) : '', fmtMoney(amount)]);
+    y += isMargin ? 22 : bH;
   }
   if (partBItems.length === 0) {
-    drawBillingRow(y, 18, ['', 'No additional charges for this bill.', '', '', '', fmtMoney(0)]);
-    y += 18;
+    drawBillingRow(y, 16, ['', 'No additional charges for this bill.', '', '', '', fmtMoney(0)]);
+    y += 16;
   }
 
-  drawSpanRow(y, 18, `II. Sub-Total (B)`, fmtMoney(subTotalB), { bold: true });
-  y += 18;
+  drawSpanRow(y, 16, `II. Sub-Total (B)`, fmtMoney(subTotalB), { bold: true });
+  y += 16;
 
   // The row says A+B, so it adds A and B. It used to print total_amount instead,
   // which carries neither the rebate nor the surcharge — a bill showing a
@@ -651,8 +856,10 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   // total_amount remains the reference for everything else, and the assertion
   // below is that A+B rebuilds it once the rebate and LPS are put back.
   const grand = parts.grand;
-  drawSpanRow(y, 20, `Total amount to be paid (${CUR}) (A+B)`, fmtMoney(grand), { bold: true });
-  y += 20;
+  drawSpanRow(y, 18, `Total amount to be paid (${CUR}) (A+B)`, fmtMoney(grand), { bold: true });
+  y += 18;
+  drawSpanRow(y, 14, `Amount in words: ${grand < 0 ? 'Minus ' : ''}${rupeesInWords(grand)}`, null, { bold: true, center: true });
+  y += 14;
 
   if (isDraft) {
     doc.save();
@@ -662,10 +869,50 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     doc.fillColor(INK).opacity(1).strokeColor(NAVY);
   }
 
-  y += 10;
+  y += 8;
   }
 
+  // Notes 2 to 4 state this contract's own terms. They used to be fixed text —
+  // "+ 45 days", "rebate of 1.5% within 5 days" — printed on every bill whatever
+  // had been agreed, so a contract fed with a 2% rebate still went out saying
+  // 1.5%. The fixed wording remains only for a contract that records no rule.
+  const c = contract || {};
+  const has = (v) => v !== null && v !== undefined && v !== '' && Number(v) > 0;
+  const dueNote = has(c.payment_terms_days)
+    ? `2. Due date of payment = Date of Billing + ${c.payment_terms_days} days, as per the Payment Terms of the PPA / PSA.`
+    : '2. Due date of payment = Date of Billing + 45 days (or as per the Payment Terms of the PPA / PSA).';
+  const lpsNote = has(c.lps_annual_pct)
+    ? `3. Late payment surcharge shall be payable at ${c.lps_annual_pct}% per annum on the outstanding amount`
+      + ' from the due date'
+      + `${has(c.lps_grace_days) ? `; none is charged if the bill is paid within ${c.lps_grace_days} days of the due date` : ''}, as per the PPA / PSA.`
+    : '3. Late payment surcharge at the base rate for the month, plus 0.5% for each further month of default, as per the LPS Rules, 2022.';
+  const rebateNote = has(c.rebate_pct)
+    ? `4. Rebate of ${c.rebate_pct}% shall be allowed for payment made within ${c.rebate_days || 0} days of the `
+      + `${c.rebate_basis === 'DUE_DATE' ? 'due date' : 'bill date'}, as per the PPA / PSA.`
+    : '4. Rebate of 1.5% shall be allowed for payment made within 5 days of presentation of the bill, as per applicable contract terms.';
+  // Tax withheld on payment. A buyer of goods worth over Rs 50 lakh in a year
+  // deducts TDS under s.194Q on what exceeds it, on the value excluding GST; the
+  // seller's TCS under s.206C(1H) was omitted from 1 April 2025, so none is
+  // collected on this bill. Rate and threshold are the masters' own.
+  const tdsRate = Number(getParam('seller_invoice_tds_rate_pct', 0.1)) || 0.1;
+  const tdsLimit = Number(getParam('seller_invoice_tds_threshold', 5000000)) || 5000000;
+  const tdsNote = `6. TDS u/s 194Q @ ${tdsRate}% by the payer above ${CUR} ${(tdsLimit / 100000).toLocaleString('en-IN')} lakh p.a. (excl. GST); no TCS u/s 206C(1H) (omitted w.e.f. 01.04.2025).`;
+  const notes = [
+    '1. Raised for the energy scheduled / accounted in the billing month as per the Energy Accounts / Injection Schedule.',
+    dueNote,
+    lpsNote,
+    rebateNote,
+    // One line: the notes sit at the foot of the page, and a second line here tips the bill onto another page.
+    '5. No rebate on taxes, duties, levies, pass-through charges, surcharge or change in law.',
+    tdsNote,
+  ];
+
   // ========== BANK (left) + SIGNATURE (right) ==========
+  // The bank, seal and notes stay together: they are what the payer acts on,
+  // so the room they need is measured before any of them is drawn.
+  doc.font('Helvetica').fontSize(7);
+  const notesH = 16 + notes.reduce((t, n) => t + doc.heightOfString(n, { width: CONTENT_WIDTH - 96 }) + 2, 0);
+  ensureRoom(20 + 4 * 14 + 8 + Math.max(notesH, 84) + 46);
   const bankW = CONTENT_WIDTH * 0.58;
   const sigW = CONTENT_WIDTH - bankW;
   const sigX = MARGIN + bankW;
@@ -676,8 +923,8 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     ['IFS Code', blank(issuer.ifsc_code)],
     ['Branch & Address', [blank(issuer.bank_name), blank(issuer.branch_address)].filter(Boolean).join(', ')],
   ];
-  const bankRowH = 16;
-  const bankHeaderH = 28;
+  const bankRowH = 14;
+  const bankHeaderH = 20;
   const bankH = bankHeaderH + bankRows.length * bankRowH;
 
   doc.save().lineWidth(0.8).strokeColor(NAVY).rect(MARGIN, bankTop, bankW, bankH).stroke().restore();
@@ -698,7 +945,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   // Signature block
   doc.save().lineWidth(0.8).strokeColor(NAVY).rect(sigX, bankTop, sigW, bankH).stroke().restore();
   cellText(doc, `For & on the behalf of\n${blank(issuer.name) || 'Supplier'}`,
-    sigX, bankTop + 3, sigW, 28, { bold: true, size: 8, align: 'center', color: NAVY });
+    sigX, bankTop + 1, sigW, 25, { bold: true, size: 7.5, align: 'center', color: NAVY });
 
   // Authentication seal, in place of a scanned signature. Nobody hands over an
   // image of their signature to be pasted on bills they have not seen — it can
@@ -708,7 +955,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const seal = invoiceAuthSeal(invoice);
   const signedName = blank(issuer.signatory_name) || 'Authorised Signatory';
   const signedDesig = blank(issuer.signatory_designation);
-  const sealTop = bankTop + 31;
+  const sealTop = bankTop + 24;
   const GREEN = '#15803d';
   if (isDraft) {
     cellText(doc, 'DRAFT - not yet authenticated.\nThe seal is applied when the bill is approved.',
@@ -732,16 +979,16 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
     doc.font('Helvetica-Bold').fontSize(7).fillColor(INK)
       .text([signedName, signedDesig].filter(Boolean).join(', '), tx, sealTop + 9, { width: tw, height: 9, ellipsis: true });
     doc.font('Helvetica').fontSize(6.3).fillColor(INK)
-      .text(`Date & Time: ${seal.signed_at_ist}`, tx, sealTop + 18, { width: tw, lineBreak: false })
-      .text(`SHA-256: ${seal.hash_short}`, tx, sealTop + 26, { width: tw, lineBreak: false })
-      .text(`Audit Ref: #${seal.audit_ref}`, tx, sealTop + 34, { width: tw, lineBreak: false });
+      .text(`Date & Time: ${seal.signed_at_ist}`, tx, sealTop + 17, { width: tw, lineBreak: false })
+      .text(`SHA-256: ${seal.hash_short}`, tx, sealTop + 24, { width: tw, lineBreak: false })
+      .text(`Audit Ref: #${seal.audit_ref}`, tx, sealTop + 31, { width: tw, lineBreak: false });
     // Inside the box, so the bill is no longer than it was with a signature.
     doc.font('Helvetica-Oblique').fontSize(5).fillColor('#475569')
-      .text(seal.notice, sigX + 5, sealTop + 44, { width: sigW - 10, align: 'center', lineGap: -0.3 });
+      .text(seal.notice, sigX + 5, sealTop + 39, { width: sigW - 10, align: 'center', lineGap: -0.3 });
   }
   doc.fillColor(INK).strokeColor(NAVY);
 
-  y = bankTop + bankH + 12;
+  y = bankTop + bankH + 8;
 
   // ========== NOTE (left) + QR (right) ==========
   const noteW = CONTENT_WIDTH - 96;
@@ -749,42 +996,16 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   doc.font('Helvetica-Bold').fontSize(9).fillColor(NAVY)
     .text('NOTE:', MARGIN, y, { width: noteW, underline: true });
   let ny = doc.y + 4;
-  doc.font('Helvetica').fontSize(7.5).fillColor(INK);
-  // Notes 2 to 4 state this contract's own terms. They used to be fixed text —
-  // "+ 45 days", "rebate of 1.5% within 5 days" — printed on every bill whatever
-  // had been agreed, so a contract fed with a 2% rebate still went out saying
-  // 1.5%. The fixed wording remains only for a contract that records no rule.
-  const c = contract || {};
-  const has = (v) => v !== null && v !== undefined && v !== '' && Number(v) > 0;
-  const dueNote = has(c.payment_terms_days)
-    ? `2. Due date of payment = Date of Billing + ${c.payment_terms_days} days, as per the Payment Terms of the PPA / PSA.`
-    : '2. Due date of payment = Date of Billing + 45 days (or as per the Payment Terms of the PPA / PSA).';
-  const lpsNote = has(c.lps_annual_pct)
-    ? `3. Late payment surcharge shall be payable at ${c.lps_annual_pct}% per annum on the outstanding amount`
-      + ' from the due date'
-      + `${has(c.lps_grace_days) ? `; none is charged if the bill is paid within ${c.lps_grace_days} days of the due date` : ''}, as per the PPA / PSA.`
-    : '3. Late payment surcharge shall be payable at the base rate of Late Payment Surcharge applicable for the month plus 0.5% as per the PPA / PSA / MoP LPS Rules.';
-  const rebateNote = has(c.rebate_pct)
-    ? `4. Rebate of ${c.rebate_pct}% shall be allowed for payment made within ${c.rebate_days || 0} days of the `
-      + `${c.rebate_basis === 'DUE_DATE' ? 'due date' : 'bill date'}, as per the PPA / PSA.`
-    : '4. Rebate of 1.5% shall be allowed for payment made within 5 days of presentation of the bill, as per applicable contract terms.';
-  const notes = [
-    '1. This bill is raised for the energy scheduled / accounted for the billing month as per applicable Energy Accounts / Injection Schedule.',
-    dueNote,
-    lpsNote,
-    rebateNote,
-    // One line: the notes sit at the foot of the page, and a second line here tips the bill onto another page.
-    '5. No rebate on taxes, duties, levies, pass-through charges, surcharge or change in law.',
-  ];
+  doc.font('Helvetica').fontSize(7).fillColor(INK);
   notes.forEach((n) => {
     doc.text(n, MARGIN, ny, { width: noteW, align: 'left' });
-    ny = doc.y + 3;
+    ny = doc.y + 2;
   });
 
   // QR bottom-right
   if (qrBuffer) {
-    const qrSize = 70;
-    const qrX = PAGE_WIDTH - MARGIN - qrSize;
+    const qrSize = 62;
+    const qrX = PAGE_WIDTH - MARGIN - qrSize - 14;
     const qrY = y + 2;
     try {
       doc.image(qrBuffer, qrX, qrY, { width: qrSize, height: qrSize });

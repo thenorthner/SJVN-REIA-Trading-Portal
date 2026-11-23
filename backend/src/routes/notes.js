@@ -38,8 +38,11 @@ import { notifyCounterparty } from '../paymentSecurityEngine.js';
 import { onResolutionNoteDecided, setInvoiceOpenDispute } from './disputes.js';
 import { trueUpPosition, raiseTrueUp } from '../services/cufTrueUp.js';
 import {
-  newDoc, header, sectionTitle, table, notes as footNotes, pageNumbers, M, CONTENT_W, INK, MUTED,
+  newDoc, header, sectionTitle, table, notes as footNotes, pageNumbers, M, CONTENT_W, INK, MUTED, nowLabel,
 } from '../scripts/reportPdfKit.js';
+import { rupeesInWords } from '../scripts/hydroStationBillPdf.js';
+import { SJVN_PARTICULARS } from '../util.js';
+import { getParam } from '../mastersService.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -578,25 +581,51 @@ router.get('/:id/pdf', requireRole(...READ, ...SELLER_ROLES, ...BUYER_ROLES), (r
   const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(n.invoice_id);
   const contract = db.prepare('SELECT contract_no, seller_id, buyer_id FROM contracts WHERE id = ?').get(n.contract_id);
   const partyId = inv?.direction === 'SELLER_TO_SJVN' ? contract?.seller_id : contract?.buyer_id;
-  const party = partyId ? db.prepare('SELECT name, gst_no AS gstin FROM entities WHERE id = ?').get(partyId) : null;
+  const party = partyId ? db.prepare('SELECT name, gst_no AS gstin, pan_no, address FROM entities WHERE id = ?').get(partyId) : null;
   const title = n.note_type === 'DEBIT' ? 'Debit Note' : 'Credit Note';
 
+  // A credit or debit note is a GST document (CGST Act s.34; CGST Rules r.53):
+  // it names the supplier and the recipient with their GSTINs and addresses,
+  // the invoice it amends with that invoice's date, the value and the tax, and
+  // is authenticated. The note used to show the counterparty's name and GSTIN
+  // only — no supplier particulars, no original invoice date, no address.
+  const sjvn = {
+    name: 'SJVN Limited', gstin: SJVN_PARTICULARS.gstin, pan_no: SJVN_PARTICULARS.gstin.slice(2, 12),
+    address: SJVN_PARTICULARS.office, cin: SJVN_PARTICULARS.cin,
+  };
+  const sjvnSupplies = inv?.direction !== 'SELLER_TO_SJVN';
+  const supplier = sjvnSupplies ? sjvn : (party || {});
+  const recipient = sjvnSupplies ? (party || {}) : sjvn;
+  const idLine = (p) => [p.gstin ? `GSTIN ${p.gstin}` : null, p.pan_no ? `PAN ${p.pan_no}` : null].filter(Boolean).join('  ·  ');
+  const STATES = { '02': 'Himachal Pradesh', '03': 'Punjab', '06': 'Haryana', '07': 'Delhi', '08': 'Rajasthan', '09': 'Uttar Pradesh', '24': 'Gujarat', '27': 'Maharashtra', '10': 'Bihar', '11': 'Sikkim', '19': 'West Bengal', '05': 'Uttarakhand', '01': 'Jammu & Kashmir', '04': 'Chandigarh' };
+  const posCode = recipient.gstin ? String(recipient.gstin).slice(0, 2) : null;
+  const invDate = String(inv?.issued_at || inv?.created_at || '').slice(0, 10);
+  const taxed = Number(n.tax_amount) > 0;
+
   const doc = newDoc(res, `${title} ${n.note_no}`, `${n.note_no.replace(/\//g, '-')}.pdf`);
-  header(doc, { vertical: 'REIA', title, subtitle: `${n.note_no}  ·  ${n.status === 'CANCELLED' ? 'CANCELLED' : `issued ${n.issued_date}`}` });
-  let y = 90;
-  doc.fillColor(INK).font('Helvetica').fontSize(9);
+  header(doc, { vertical: 'REIA', title, subtitle: `${n.note_no}  ·  ${n.status === 'CANCELLED' ? 'CANCELLED' : `issued ${n.issued_date}`}`, generatedAt: nowLabel() });
+  let y = 88;
+  doc.fillColor(INK).font('Helvetica-Bold').fontSize(8.5)
+    .text(`${title.toUpperCase()} under section 34 of the CGST Act, 2017 (Rule 53, CGST Rules)${taxed ? '' : ' — supply of electricity, exempt (HSN 2716); no GST'}`, M, y, { width: CONTENT_W });
+  y = doc.y + 8;
+  doc.font('Helvetica').fontSize(9);
   const lines = [
-    ['Against invoice', `${inv?.invoice_no || '—'} (${inv?.billing_period || '—'})`],
+    ['Note no. / date', `${n.note_no}  ·  ${n.issued_date || '—'}`],
+    ['Supplier', [supplier.name, supplier.address, idLine(supplier)].filter(Boolean).join('\n')],
+    ['Recipient', [recipient.name, recipient.address, idLine(recipient)].filter(Boolean).join('\n')],
+    ['Place of supply', posCode ? `${STATES[posCode] || 'State'} (${posCode})` : '—'],
+    ['Against invoice', `${inv?.invoice_no || '—'} dated ${invDate || '—'}  ·  billing period ${inv?.billing_period || '—'}`],
     ['Contract', contract?.contract_no || '—'],
-    [inv?.direction === 'SELLER_TO_SJVN' ? 'Seller' : 'Buyer', `${party?.name || '—'}${party?.gstin ? `  ·  GSTIN ${party.gstin}` : ''}`],
+    ['HSN', '27160000 — electrical energy'],
     ['Reason', `${n.reason_label} — ${n.reason}`],
     ...(n.note_type === 'DEBIT' ? [['Payable by', n.due_date || '—']] : []),
-    ['Approved by', `${n.approved_by || '—'}  (raised by ${n.created_by || '—'})`],
+    ['Approved by', `${n.approved_by || '—'}${n.approved_at ? ` on ${String(n.approved_at).slice(0, 10)}` : ''}  (raised by ${n.created_by || '—'})`],
   ];
   for (const [k, v] of lines) {
+    const h = doc.heightOfString(String(v), { width: CONTENT_W - 125 });
     doc.fillColor(MUTED).text(k, M, y, { width: 120 });
-    doc.fillColor(INK).text(v, M + 125, y, { width: CONTENT_W - 125 });
-    y += 16;
+    doc.fillColor(INK).text(String(v), M + 125, y, { width: CONTENT_W - 125 });
+    y += Math.max(14, h) + 4;
   }
   y = sectionTitle(doc, y + 8, 'Amount');
   const ctx = { vertical: 'REIA', title, subtitle: n.note_no };
@@ -609,6 +638,14 @@ router.get('/:id/pdf', requireRole(...READ, ...SELLER_ROLES, ...BUYER_ROLES), (r
     { label: n.tax_label || 'Tax', value: fmt(n.tax_amount) },
     { label: `Total ${n.note_type === 'DEBIT' ? 'payable' : 'credited'}`, value: fmt(n.amount) },
   ], ctx, { fontSize: 8.5, rowH: 18 });
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK)
+    .text(`Amount in words: ${rupeesInWords(n.amount)}`, M, y + 6, { width: CONTENT_W });
+  y = doc.y + 4;
+  const signName = String(getParam('sjvn_signatory_name', '') || 'Authorised Signatory');
+  const signDesig = String(getParam('sjvn_signatory_designation', '') || '');
+  doc.font('Helvetica').fontSize(8).fillColor(MUTED)
+    .text(`For SJVN Limited — ${signName}${signDesig ? `, ${signDesig}` : ''}. Approved electronically; computer-generated, needs no physical signature.`, M, y + 4, { width: CONTENT_W });
+  y = doc.y;
   const tail = n.note_type === 'DEBIT'
     ? [`Billed as its own supplementary invoice ${n.supplementary_invoice?.invoice_no || n.note_no}; late payment surcharge runs from ${n.due_date || 'its due date'}.`]
     : [`Applied: Rs ${Number(n.applied_amount || 0).toLocaleString('en-IN')}${n.credit_applications.length ? ` (${n.credit_applications.map((a) => `${a.invoice_no} Rs ${a.amount}`).join(', ')})` : ''}. Unapplied: Rs ${n.unapplied_credit.toLocaleString('en-IN')}.`];

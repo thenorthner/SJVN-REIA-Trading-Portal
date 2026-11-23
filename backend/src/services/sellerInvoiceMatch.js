@@ -66,13 +66,24 @@ export function findSystemCounterpart(invoice) {
   if (viaBuyer) return viaBuyer;
 
   // Prefer a sibling that looks system-generated (breakdown / REIA create path).
+  // A month's energy bill is compared with the month's energy bill — of its own
+  // kind first — never with a banking, DSM, surcharge or supplementary bill of
+  // the same month. Those carry a few MWh or none, and taking one as "the
+  // system's own figure" failed every seller bill in a month that had one
+  // (Sunrise Sep-2026 against BNK-PPA/2026/000002: 7,800 MWh "vs" 70).
+  const monthly = ['PROVISIONAL', 'FINAL'].includes(invoice.invoice_type);
+  const series = String(invoice.invoice_no || '').includes('/') ? String(invoice.invoice_no).slice(0, String(invoice.invoice_no).indexOf('/') + 1) : '';
   return db.prepare(`
     SELECT * FROM invoices
     WHERE contract_id = ?
       AND billing_period = ?
       AND id != ?
       AND status != 'CANCELLED'
+      AND (? = 0 OR invoice_type IN ('PROVISIONAL', 'FINAL'))
+      -- a supplementary-type bill only has a counterpart of its own series
+      AND (? = 1 OR (invoice_type = ? AND substr(invoice_no, 1, instr(invoice_no, '/')) = ?))
     ORDER BY
+      CASE WHEN invoice_type = ? THEN 0 ELSE 1 END,
       CASE WHEN invoice_breakdown_json IS NOT NULL AND TRIM(invoice_breakdown_json) != '' THEN 0 ELSE 1 END,
       CASE WHEN energy_data_id IS NOT NULL THEN 0 ELSE 1 END,
       CASE status
@@ -81,7 +92,8 @@ export function findSystemCounterpart(invoice) {
       END,
       created_at DESC
     LIMIT 1
-  `).get(invoice.contract_id, invoice.billing_period, invoice.id) || null;
+  `).get(invoice.contract_id, invoice.billing_period, invoice.id, monthly ? 1 : 0, monthly ? 1 : 0, invoice.invoice_type || '', series,
+    invoice.invoice_type || '') || null;
 }
 
 /**
