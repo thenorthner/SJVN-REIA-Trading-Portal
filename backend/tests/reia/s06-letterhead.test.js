@@ -63,8 +63,8 @@ describe('S6 The printed bill adds up to what it asks for', () => {
 
   const shapes = {
     'a plain energy bill': { energy_charges: 200000, transmission_charges: 5000 },
-    'one carrying a rebate': { energy_charges: 175000, rebate: 2625 },
-    'one carrying a surcharge': { energy_charges: 175000, lps: 1438 },
+    'one paid early (rebate earned since)': { energy_charges: 175000, rebate: 2625 },
+    'one paid late (surcharge earned since)': { energy_charges: 175000, lps: 1438 },
     'a two-part tariff': { energy_charges: 168000, capacity_charges: 100000 },
     'deemed generation': { energy_charges: 175000, deemed_charges: 105000, deemed_energy_mwh: 30 },
     'a true-up credit note': { energy_charges: 192000, transmission_charges: 4800, other_adjustments: -246000 },
@@ -78,8 +78,9 @@ describe('S6 The printed bill adds up to what it asks for', () => {
     it(`reconciles on ${name}`, () => {
       const { subTotalA, subTotalB, grand } = billParts(invoice);
       expect(subTotalA + subTotalB, 'the grand total is not the sum of its own two parts').toBe(grand);
-      expect(grand, 'A+B does not rebuild total_amount once rebate and surcharge are put back')
-        .toBe(totalAmountFor(invoice) - (invoice.rebate || 0) + (invoice.lps || 0));
+      // The bill as issued: rebate and surcharge a payment later earns are not on
+      // it (credit note / LPS bill), so A+B is exactly total_amount.
+      expect(grand, 'A+B is not the amount the bill was issued for').toBe(totalAmountFor(invoice));
     });
   }
 

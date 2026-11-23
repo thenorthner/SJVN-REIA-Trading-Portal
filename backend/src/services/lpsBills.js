@@ -46,7 +46,8 @@ export function lpsBillPreview(period = lastCompleteMonth()) {
     g.total = money(g.total + unbilled);
   }
   const rows = [...byContract.values()].map((g) => {
-    const existing = db.prepare(`SELECT invoice_no, status FROM invoices WHERE contract_id = ? AND billing_period = ? AND invoice_no LIKE 'LPS-%' AND status <> 'CANCELLED'`).get(g.contract_id, period);
+    const existing = db.prepare(`SELECT invoice_no, status FROM invoices WHERE contract_id = ? AND billing_period = ? AND invoice_no LIKE 'LPS-%' AND status <> 'CANCELLED'
+      AND COALESCE(invoice_breakdown_json, '') NOT LIKE '%"kind":"PAYMENT"%'`).get(g.contract_id, period);
     return { ...g, existing: existing || null };
   });
   return { period, as_of: asOfDay, rows, total: money(rows.reduce((t, r) => t + (r.existing ? 0 : r.total), 0)) };
@@ -90,6 +91,130 @@ function lpsLines(inv) {
   try { return JSON.parse(inv.invoice_breakdown_json || '[]').filter((l) => l.code === 'LPS' && l.source_invoice_id); } catch { return []; }
 }
 
+/*
+ * Surcharge on a bill paid late goes on its own LPS bill (REIA workflow,
+ * CP-53-57 B: "Supplementary Bill Raised" for LPS; scope CP-11-43: supplementary
+ * invoices for late payment surcharge). It used to be frozen onto the paid bill
+ * and printed there as a Part-B line, so a bill issued for one figure was later
+ * downloaded showing another.
+ *
+ * When a payment arrives late, the surcharge it earned is drafted as an LPS bill
+ * (LPS-PSA to a buyer, LPS-PPA from a generator) for the checker. Until that is
+ * approved the surcharge stays on the paid bill, as it always has, so nothing is
+ * demanded twice or lost. On approval it moves: the paid bill gives the
+ * surcharge up (lps → lps_invoiced), and any surcharge already received with the
+ * payment moves with it, so the LPS bill shows it paid.
+ */
+const PAYMENT_KIND = 'PAYMENT';
+
+/** Whether a payment-time LPS bill is already drafted (not cancelled) for this payment. */
+function lpsBillForPayment(paymentId) {
+  return db.prepare(`
+    SELECT id FROM invoices WHERE invoice_no LIKE 'LPS-%' AND status <> 'CANCELLED'
+      AND invoice_breakdown_json LIKE ?
+  `).get(`%"payment_id":"${paymentId}"%`) || null;
+}
+
+/** Draft the LPS bill for the surcharge a late payment earned on `source`. */
+export function draftLpsBillForPayment({ source, amount, paymentId, payDate, user = null }) {
+  const amt = money(amount);
+  if (!source || amt < 1 || String(source.invoice_no || '').startsWith('LPS-')) return null;
+  if (paymentId && lpsBillForPayment(paymentId)) return null;
+  const contract = db.prepare('SELECT * FROM contracts WHERE id = ?').get(source.contract_id);
+  if (!contract) return null;
+  const toBuyer = source.direction === 'SJVN_TO_BUYER';
+  const paidOn = String(payDate || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+  const period = paidOn.slice(0, 7);
+  const days = source.due_date ? Math.max(0, Math.round((Date.parse(paidOn) - Date.parse(String(source.due_date).slice(0, 10))) / 86400000)) : 0;
+  const billDate = new Date().toISOString().slice(0, 10);
+  const id = newId('INV');
+  const invoiceNo = genInvoiceNo(toBuyer ? 'LPS-PSA' : 'LPS-PPA');
+  const breakdown = [
+    {
+      code: 'LPS', kind: PAYMENT_KIND, payment_id: paymentId || null, source_invoice_id: source.id, moved: false,
+      label: `Late payment surcharge on ${source.invoice_no} (due ${String(source.due_date || '').slice(0, 10)}), paid on ${paidOn}, ${days} days late`,
+      value: amt,
+    },
+    { code: 'TOTAL', label: `Late payment surcharge — LPS Rules, 2022`, value: amt },
+  ];
+  db.transaction(() => {
+    db.prepare(`
+      INSERT INTO invoices (id, invoice_no, contract_id, invoice_type, direction, billing_period, energy_mwh, tariff_per_unit, energy_charges,
+        other_adjustments, total_amount, invoice_breakdown_json, disputed_amount, due_date, status, parent_invoice_id, billing_family_ref, created_by, created_by_id)
+      VALUES (?, ?, ?, 'SUPPLEMENTARY', ?, ?, 0, 0, 0, ?, ?, ?, 0, ?, 'DRAFT', ?, ?, ?, ?)
+    `).run(id, invoiceNo, source.contract_id, source.direction, period, amt, amt, JSON.stringify(breakdown),
+      computeDueDate(billDate, contract), source.id, buildBillingFamilyRef(contract.contract_no, period, source.direction),
+      user?.name || 'system', user?.id || null);
+    db.prepare(`INSERT INTO invoice_approvals (id, invoice_id, level, status) VALUES (?, ?, 1, 'PENDING')`).run(newId('APR'), id);
+  })();
+  pushNotification({
+    role: 'FINANCE_USER', type: 'LPS_BILL_FOR_APPROVAL',
+    message: `${invoiceNo} of Rs.${amt.toLocaleString('en-IN')} — surcharge on ${source.invoice_no}, paid ${days} days late — awaits approval`,
+  });
+  logAudit({ user, action: 'LPS_BILL_RAISED', module: 'REIA', entityType: 'invoice', entityId: id, details: { invoice_no: invoiceNo, source: source.invoice_no, amount: amt, payment_id: paymentId || null } });
+  return db.prepare('SELECT * FROM invoices WHERE id = ?').get(id);
+}
+
+/** Paid / part-paid / open, from what has been paid against what is payable. */
+function settleStatus(invoiceId) {
+  const inv = db.prepare('SELECT * FROM invoices WHERE id = ?').get(invoiceId);
+  if (!inv || !['APPROVED', 'SENT', 'PARTIALLY_PAID', 'PAID'].includes(inv.status)) return;
+  const paid = db.prepare('SELECT COALESCE(SUM(amount + COALESCE(deduction, 0)), 0) s FROM payments WHERE invoice_id = ?').get(invoiceId).s;
+  const payable = Math.max(0, (Number(inv.total_amount) || 0) - (Number(inv.rebate) || 0) + (Number(inv.lps) || 0) - (Number(inv.disputed_amount) || 0));
+  let next = inv.status;
+  if (paid >= payable - 0.005 && payable > 0) next = 'PAID';
+  else if (paid > 0.005) next = 'PARTIALLY_PAID';
+  else if (inv.status === 'PAID' || inv.status === 'PARTIALLY_PAID') next = inv.direction === 'SJVN_TO_BUYER' ? 'SENT' : 'APPROVED';
+  if (next !== inv.status) db.prepare(`UPDATE invoices SET status = ?, updated_at = datetime('now') WHERE id = ?`).run(next, invoiceId);
+}
+
+/**
+ * An LPS bill drafted for a late payment has been approved: the surcharge moves
+ * off the paid bill onto it, with whatever of it was already received.
+ */
+export function onLpsBillApproved(lpsBill) {
+  if (!String(lpsBill?.invoice_no || '').startsWith('LPS-')) return;
+  let lines;
+  try { lines = JSON.parse(lpsBill.invoice_breakdown_json || '[]'); } catch { return; }
+  let changed = false;
+  db.transaction(() => {
+    for (const l of lines) {
+      if (l.code !== 'LPS' || l.kind !== PAYMENT_KIND || l.moved) continue;
+      const src = db.prepare('SELECT * FROM invoices WHERE id = ?').get(l.source_invoice_id);
+      if (!src) continue;
+      const f = money(Math.min(Number(l.value) || 0, Number(src.lps) || 0));
+      db.prepare(`UPDATE invoices SET lps = MAX(0, COALESCE(lps, 0) - ?), lps_invoiced = COALESCE(lps_invoiced, 0) + ?, updated_at = datetime('now') WHERE id = ?`)
+        .run(f, f, src.id);
+      // Surcharge already received on the paid bill moves with it.
+      let left = f;
+      const pays = db.prepare(`SELECT * FROM payments WHERE invoice_id = ? AND COALESCE(lps_component, 0) > 0 ORDER BY (id = ?) DESC, payment_date`)
+        .all(src.id, l.payment_id || '');
+      for (const p of pays) {
+        if (left < 0.005) break;
+        const part = money(Math.min(left, Number(p.lps_component) || 0));
+        if (part < 0.005) continue;
+        if (Math.abs(part - Number(p.amount)) < 0.005 && !(Number(p.deduction) > 0)) {
+          db.prepare('UPDATE payments SET invoice_id = ? WHERE id = ?').run(lpsBill.id, p.id);
+        } else {
+          db.prepare('UPDATE payments SET amount = amount - ?, lps_component = lps_component - ? WHERE id = ?').run(part, part, p.id);
+          db.prepare(`INSERT INTO payments (id, invoice_id, amount, payment_date, mode, reference, deduction, lps_component, remarks)
+            VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`).run(newId('PAY'), lpsBill.id, part, p.payment_date, p.mode, p.reference, part,
+            `Surcharge received with the payment on ${src.invoice_no}`);
+        }
+        left = money(left - part);
+      }
+      l.moved = true;
+      l.moved_amount = f;
+      changed = true;
+      settleStatus(src.id);
+    }
+    if (changed) {
+      db.prepare(`UPDATE invoices SET invoice_breakdown_json = ?, updated_at = datetime('now') WHERE id = ?`).run(JSON.stringify(lines), lpsBill.id);
+      settleStatus(lpsBill.id);
+    }
+  })();
+}
+
 /** LPS relief notes (below) on `lpsBillId` for `sourceId`, in the given statuses. */
 function reliefOn(lpsBillId, sourceId, statuses) {
   return db.prepare(`
@@ -102,6 +227,16 @@ function reliefOn(lpsBillId, sourceId, statuses) {
 export function releaseLpsBill(inv) {
   if (!String(inv?.invoice_no || '').startsWith('LPS-')) return;
   for (const l of lpsLines(inv)) {
+    // A late payment's LPS bill: until approved the surcharge never left the
+    // paid bill; once moved, cancelling puts it back there.
+    if (l.kind === PAYMENT_KIND) {
+      const back = l.moved ? money(Number(l.moved_amount ?? l.value) || 0) : 0;
+      if (back > 0) {
+        db.prepare(`UPDATE invoices SET lps = COALESCE(lps, 0) + ?, lps_invoiced = MAX(0, COALESCE(lps_invoiced, 0) - ?) WHERE id = ?`)
+          .run(back, back, l.source_invoice_id);
+      }
+      continue;
+    }
     // What an issued relief note already took back is not given back twice.
     const back = money((Number(l.value) || 0) - reliefOn(inv.id, l.source_invoice_id, ['ISSUED', 'SETTLED']));
     if (back > 0) db.prepare('UPDATE invoices SET lps_invoiced = MAX(0, COALESCE(lps_invoiced, 0) - ?) WHERE id = ?').run(back, l.source_invoice_id);

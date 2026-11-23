@@ -27,7 +27,8 @@ import { backToBack } from '../services/backToBack.js';
 import { readinessBoard } from '../services/billingReadiness.js';
 import { monthCloseBoard } from '../services/monthClose.js';
 import { assertNotOnHold } from '../services/contractHold.js';
-import { lpsBillPreview, raiseLpsBills, releaseLpsBill } from '../services/lpsBills.js';
+import { lpsBillPreview, raiseLpsBills, releaseLpsBill, draftLpsBillForPayment, onLpsBillApproved } from '../services/lpsBills.js';
+import { draftNote } from '../services/noteDrafts.js';
 import { notifyCounterparty, computeCoverage } from '../paymentSecurityEngine.js';
 import {
   compareSellerToSystem,
@@ -2844,6 +2845,8 @@ router.post('/:id/approvals/:level/act', requireRole(...ROLE_GROUPS.REIA_CHECK, 
     const pending = db.prepare(`SELECT COUNT(*) c FROM invoice_approvals WHERE invoice_id = ? AND status = 'PENDING'`).get(req.params.id).c;
     if (pending === 0) {
       db.prepare(`UPDATE invoices SET status = 'APPROVED', updated_at = datetime('now') WHERE id = ?`).run(req.params.id);
+      // A late payment's LPS bill takes its surcharge (and any of it already paid) off the paid bill.
+      onLpsBillApproved(db.prepare('SELECT * FROM invoices WHERE id = ?').get(req.params.id));
       // By its number, and to the party the bill is actually for — its
       // company's users, not every buyer or seller on the platform.
       notifyCounterparty(inv.contract_id, inv.direction === 'SJVN_TO_BUYER' ? 'BUYER' : 'SELLER', 'INVOICE_APPROVED', `Invoice ${inv.invoice_no} has been approved by SJVN`);
@@ -3246,8 +3249,36 @@ export function applyInvoicePayment(inv, { amount, payment_date, mode, reference
     .run(newStatus, newRebate, newLps, inv.id);
   // What this payment earned in rebate and what was held back from it, kept on
   // the payment so its advice can say why the cash is less than the bill settled.
+  const rebateEarned = Math.max(0, newRebate - (Number(inv.rebate) || 0));
   db.prepare('UPDATE payments SET rebate_amount = ?, tds_amount = ?, tds_section = ?, deduction_note = ? WHERE id = ?')
-    .run(Math.max(0, newRebate - (Number(inv.rebate) || 0)), breakup?.tds_amount ?? null, breakup?.tds_section ?? null, breakup?.deduction_note ?? null, id);
+    .run(rebateEarned, breakup?.tds_amount ?? null, breakup?.tds_section ?? null, breakup?.deduction_note ?? null, id);
+
+  // What the payment earned or cost is documented on its own paper, as the REIA
+  // workflow has it (CP-53-57): the bill stays the bill that was issued.
+  //  - Rebate: a credit note "Prompt-payment rebate" for the checker. It records
+  //    the rebate the payer took off this payment; the payment has already
+  //    settled it, so issuing the note credits nothing further.
+  //  - Surcharge on a late payment: its own LPS bill (supplementary), drafted
+  //    for the checker; on approval the surcharge moves off this bill onto it.
+  // A credit note applied as a payment is not a payment by the payer.
+  if (mode !== 'CREDIT_NOTE') {
+    const who = req?.user ? { name: req.user.name, id: req.user.id } : { name: 'system' };
+    if (rebateEarned >= 1) {
+      try {
+        draftNote({
+          noteType: 'CREDIT', invoice: inv, amount: rebateEarned, reasonCode: 'OTHER', user: who,
+          sourceKind: 'REBATE', sourceRef: id,
+          reason: `Payment of ${payment_date || 'today'}${reference ? ` (ref ${reference})` : ''} on ${inv.invoice_no} made within the rebate period, at the contract's rate on the part it settled (excl. pass-through charges, taxes and surcharge). Taken off that payment; this note records it and credits nothing further.`,
+        });
+      } catch (e) { /* the payment stands; the note can be raised by hand */ }
+    }
+    const lpsEarned = Math.round(((Number(newLps) || 0) - (Number(inv.lps) || 0)) * 100) / 100;
+    if (lpsEarned >= 1) {
+      try {
+        draftLpsBillForPayment({ source: { ...inv, lps: newLps }, amount: lpsEarned, paymentId: id, payDate: payment_date, user: who });
+      } catch (e) { /* the surcharge stays on the bill until an LPS bill is raised */ }
+    }
+  }
 
   return db.prepare('SELECT * FROM invoices WHERE id = ?').get(inv.id);
 }

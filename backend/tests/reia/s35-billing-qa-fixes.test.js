@@ -434,14 +434,19 @@ describe('The bill as a PDF', () => {
     const { text, disposition } = await pdfText(`/api/invoices/${inv.id}/pdf`, reia);
     expect(disposition).toContain('Invoice_ARR-PSA_2026_000003.pdf');
     expect(text).toContain('ARR-PSA/2026/000003');
-    // "Total amount to be paid (A+B)" is the bill's total, less rebate, plus surcharge.
+    // "Total amount to be paid (A+B)" is the bill's total as issued.
     expect(text.replace(/\s+/g, ' ')).toMatch(/Total amount to be paid[^0-9]*12,00,000\.00/);
   });
 
-  it('carries the rebate and the surcharge into that total', async () => {
+  // The bill is the bill as issued (23-Nov-2026, REIA workflow CP-53-57): a
+  // rebate a payment later earned is documented by a credit note and surcharge
+  // by an LPS bill, so neither changes the total printed on it.
+  it('keeps the total it was issued for after a payment earns rebate', async () => {
     const inv = makeInvoice({ contract_id: ppa.id, direction: 'SELLER_TO_SJVN', status: 'PARTIALLY_PAID', invoice_no: 'SS/2026/08/009', total_amount: 45447, energy_charges: 43947, energy_mwh: 17.1, tariff_per_unit: 2.57 });
-    db.prepare('UPDATE invoices SET taxes = 1000, other_adjustments = 500, rebate = 151, lps = 0 WHERE id = ?').run(inv.id);
+    db.prepare('UPDATE invoices SET taxes = 1000, other_adjustments = 500, rebate = 151, lps = 75 WHERE id = ?').run(inv.id);
     const { text } = await pdfText(`/api/invoices/${inv.id}/pdf`, reia);
-    expect(text.replace(/\s+/g, ' ')).toMatch(/Total amount to be paid[^0-9]*45,296\.00/);
+    const flat = text.replace(/\s+/g, ' ');
+    expect(flat).toMatch(/Total amount to be paid[^0-9]*45,447\.00/);
+    expect(flat).not.toMatch(/Early-Payment Rebate|Late Payment Surcharge \(LPS\)/);
   });
 });

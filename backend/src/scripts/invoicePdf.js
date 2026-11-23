@@ -74,6 +74,86 @@ function stateOfGstin(gstin) {
 }
 
 /**
+ * The tax the payer withholds on this bill, stated on the bill itself so the
+ * reader sees each one with its figure — Nil included — rather than a field it
+ * has to ask about. None of it changes the amount billed: the payer deducts it
+ * and deposits it against the supplier's PAN / GSTIN.
+ *
+ *  - Income-tax TDS u/s 194Q: the buyer of goods (electricity is goods) above
+ *    Rs 50 lakh from one seller in a financial year deducts on what exceeds the
+ *    threshold, on the value excluding GST; 5% (s.206AA) without a valid PAN.
+ *    A surcharge bill is not a purchase of goods, so none falls on it.
+ *  - TCS u/s 206C(1H): omitted w.e.f. 01.04.2025, so always Nil.
+ *  - GST TDS u/s 51 CGST Act: a government entity or PSU deducts 2% of the
+ *    taxable value (IGST 2%, or CGST 1% + SGST 1%) above Rs 2.5 lakh. Exempt
+ *    supply carries no taxable value, so an energy-only bill has none.
+ */
+export function withholdingOnBill(invoice, contract, issuer, recipient) {
+  const num = (v) => Number(v) || 0;
+  const round = (v) => Math.round(v);
+  const toSjvn = invoice.direction === 'SELLER_TO_SJVN';
+  const threshold = num(getParam('seller_invoice_tds_threshold', 5000000)) || 5000000;
+  const hasPan = /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(String(issuer?.pan_no || '').toUpperCase().trim());
+  const rate = hasPan ? (num(getParam('seller_invoice_tds_rate_pct', 0.1)) || 0.1) : (num(getParam('seller_invoice_tds_no_pan_rate_pct', 5)) || 5);
+  const [py, pm] = String(invoice.billing_period || '').split('-').map(Number);
+  const fyStart = pm >= 4 ? py : py - 1;
+  const fyLabel = Number.isFinite(fyStart) ? `FY ${fyStart}-${String(fyStart + 1).slice(2)}` : 'the financial year';
+  const isLps = /^LPS-/.test(String(invoice.invoice_no || ''));
+  const base = Math.max(0, num(invoice.total_amount) - num(invoice.taxes));
+  const partyId = toSjvn ? contract?.seller_id : contract?.buyer_id;
+
+  let before = 0;
+  if (partyId && Number.isFinite(fyStart)) {
+    try {
+      before = db.prepare(`
+        SELECT COALESCE(SUM(i.total_amount - COALESCE(i.taxes, 0)), 0) AS v
+        FROM invoices i JOIN contracts c ON c.id = i.contract_id
+        WHERE ${toSjvn ? 'c.seller_id' : 'c.buyer_id'} = ? AND i.direction = ?
+          AND i.billing_period BETWEEN ? AND ?
+          AND i.status NOT IN ('DRAFT','PENDING_L2','REJECTED','CANCELLED')
+          AND i.invoice_no NOT LIKE 'LPS-%'
+          AND i.id <> ?
+          AND i.rowid < COALESCE((SELECT rowid FROM invoices WHERE id = ?), i.rowid + 1)
+      `).get(partyId, invoice.direction, `${fyStart}-04`, `${fyStart + 1}-03`, invoice.id || '', invoice.id || '').v || 0;
+    } catch { before = 0; }
+  }
+  const over = (v) => Math.max(0, v - threshold);
+  const liable = isLps ? 0 : over(before + base) - over(before);
+  const tds = round((liable * rate) / 100);
+  const taxes = num(invoice.taxes);
+  const tdsRow = {
+    short: `TDS u/s 194Q @ ${rate}%${hasPan ? '' : ' (206AA)'}`,
+    amount: tds,
+    nilWhy: isLps ? 'surcharge, not goods' : `${fyLabel} within threshold`,
+    base: liable,
+  };
+  const tcsRow = { short: 'TCS u/s 206C(1H)', amount: 0, nilWhy: 'omitted w.e.f. 01.04.2025' };
+
+  let gstRow;
+  if (taxes <= 0) {
+    gstRow = { short: 'GST-TDS u/s 51, CGST Act', amount: 0, nilWhy: 'exempt supply (HSN 2716)' };
+  } else {
+    let gstRate = 18;
+    try {
+      const line = JSON.parse(invoice.invoice_breakdown_json || '[]').find((l) => l.code === 'GST');
+      const m = line && String(line.label).match(/@\s*([\d.]+)\s*%/);
+      if (m) gstRate = Number(m[1]) || 18;
+    } catch { /* default rate */ }
+    const taxable = round((taxes * 100) / gstRate);
+    // Government departments and PSUs are the notified deductors; a privately
+    // owned buyer is not.
+    const govtPayer = !recipient?.category || Number(recipient.is_sjvn_own) === 1
+      || /DISCOM|STATE|GOV|PSU|UTILITY|CENTRAL/i.test(String(recipient.category));
+    const inter = String(issuer?.gst_no || '').slice(0, 2) !== String(recipient?.gst_no || '').slice(0, 2);
+    const short = `GST-TDS u/s 51 @ 2% (${inter ? 'IGST' : 'CGST 1% + SGST 1%'})`;
+    if (!govtPayer) gstRow = { short, amount: 0, nilWhy: 'payer not a deductor' };
+    else if (taxable <= 250000) gstRow = { short, amount: 0, nilWhy: 'taxable value up to Rs 2.5 lakh' };
+    else gstRow = { short, amount: round(taxable * 0.02), nilWhy: '', base: taxable };
+  }
+  return [tdsRow, tcsRow, gstRow];
+}
+
+/**
  * What kind of document this is, by the bill it is — the heading a buyer files
  * it under. A late payment surcharge bill used to come out titled "Monthly
  * Energy Bill", with its surcharge printed as an adjustment against provisional
@@ -245,15 +325,19 @@ function resolveParties(invoice, contract, seller, buyer) {
  *
  * The reconciliation it guarantees is
  *
- *     subTotalA + partB === total_amount - rebate + lps
+ *     subTotalA + partB === total_amount
  *
- * which is the invariant that was broken. Part A carried only energy charges, so
- * a fixed capacity charge or deemed generation sat in total_amount without
- * appearing on the bill; Part B summed an expression rather than its own printed
- * lines, so pass-through charges were listed and then left out of the subtotal;
- * and the grand total printed total_amount under a label reading "(A+B)", which
- * omits the rebate and the surcharge. A bill could therefore show a rebate line
- * and still demand the un-rebated amount directly beneath it.
+ * Part A used to carry only energy charges, so a fixed capacity charge or
+ * deemed generation sat in total_amount without appearing on the bill; Part B
+ * summed an expression rather than its own printed lines, so pass-through
+ * charges were listed and then left out of the subtotal.
+ *
+ * The bill is the bill as issued. Rebate and surcharge are what a payment later
+ * earns or costs, and they are not on it (23-Nov-2026): they used to be read off
+ * the live record, so a bill issued for one figure was later downloaded showing
+ * a rebate or surcharge line and another total. Per the REIA workflow
+ * (CP-53-57) surcharge is billed on its own LPS bill and rebate is documented by
+ * a credit note; the bill states the rebate on offer in its note 4.
  */
 export function billParts(invoice = {}, { gstLines } = {}) {
   // How the tax is split across lines is presentation — CGST+SGST and a single
@@ -272,8 +356,6 @@ export function billParts(invoice = {}, { gstLines } = {}) {
   const transmission = num(invoice.transmission_charges);
   const margin = num(invoice.trading_margin);
   const nrldc = num(invoice.nrldc_fees);
-  const lps = num(invoice.lps);
-  const rebate = num(invoice.rebate);
 
   let other = [];
   try { other = JSON.parse(invoice.other_charges_json || '[]'); } catch { other = []; }
@@ -292,8 +374,6 @@ export function billParts(invoice = {}, { gstLines } = {}) {
     ...other.map((c) => [c.label || c.code, num(c.amount)]),
     ...splitGst(tax),
     ['Less: CUF Shortfall Penalty', penalty ? -penalty : 0],
-    ['Late Payment Surcharge (LPS)', lps],
-    ['Early-Payment Rebate', rebate ? -rebate : 0],
   ].filter(([, v]) => v !== 0);
 
   const subTotalA = energy + adj + capacity + deemed + incentive - freePower;
@@ -458,26 +538,26 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const recipientState = stateOfGstin(recipient.gst_no);
   const leftAddr = [blank(recipient.name), blank(recipient.address)].filter(Boolean).join('\n');
   const leftRows = [
-    { label: 'To', value: leftAddr || ' ', h: 44 },
-    { label: 'CIN', value: blank(recipient.cin), h: 16 },
-    { label: 'PAN', value: blank(recipient.pan_no), h: 16 },
-    { label: 'GST No', value: blank(recipient.gst_no), h: 16 },
-    { label: 'State', value: recipientState ? `${recipientState.name} (Code ${recipientState.code})` : '', h: 16 },
+    { label: 'To', value: leftAddr || ' ', h: 42 },
+    { label: 'CIN', value: blank(recipient.cin), h: 14 },
+    { label: 'PAN', value: blank(recipient.pan_no), h: 14 },
+    { label: 'GST No', value: blank(recipient.gst_no), h: 14 },
+    { label: 'State', value: recipientState ? `${recipientState.name} (Code ${recipientState.code})` : '', h: 14 },
     // Place of supply of goods is where the goods are delivered — the buyer's
     // state for a discom, SJVN's registered state for a generator's bill.
-    { label: 'Place of Supply', value: recipientState ? `${recipientState.name} (${recipientState.code})` : '', h: 16 },
-    { label: 'Contract No', value: blank(contract?.contract_no), h: 16 },
+    { label: 'Place of Supply', value: recipientState ? `${recipientState.name} (${recipientState.code})` : '', h: 14 },
+    { label: 'Contract No', value: blank(contract?.contract_no), h: 14 },
   ];
   const rightRows = [
-    { label: 'Billing Month / Period', value: periodLabel(invoice.billing_period), h: 16 },
-    { label: 'Invoice No', value: blank(invoice.invoice_no), h: 16 },
-    { label: 'Invoice Date', value: fmtDate(invoice.created_at), h: 16 },
-    { label: 'Due Date', value: fmtDate(invoice.due_date), h: 16 },
-    { label: 'CIN', value: blank(issuer.cin), h: 16 },
-    { label: 'Supplier GST No', value: blank(issuer.gst_no), h: 16 },
-    { label: 'Supplier PAN', value: blank(issuer.pan_no), h: 16 },
-    { label: 'Supplier TAN', value: blank(issuer.tan_no), h: 16 },
-    { label: 'HSN Code', value: HSN_CODE, h: 16 },
+    { label: 'Billing Month / Period', value: periodLabel(invoice.billing_period), h: 14 },
+    { label: 'Invoice No', value: blank(invoice.invoice_no), h: 14 },
+    { label: 'Invoice Date', value: fmtDate(invoice.created_at), h: 14 },
+    { label: 'Due Date', value: fmtDate(invoice.due_date), h: 14 },
+    { label: 'CIN', value: blank(issuer.cin), h: 14 },
+    { label: 'Supplier GST No', value: blank(issuer.gst_no), h: 14 },
+    { label: 'Supplier PAN', value: blank(issuer.pan_no), h: 14 },
+    { label: 'Supplier TAN', value: blank(issuer.tan_no), h: 14 },
+    { label: 'HSN Code', value: HSN_CODE, h: 14 },
   ];
 
   const leftH = leftRows.reduce((s, r) => s + r.h, 0);
@@ -779,7 +859,9 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
       : 'Provisional amount, based on units as per Injection Schedule Report for the billing month.')
       + (multiSource ? ` Units from ${sourceShares.length} source PPAs, itemised on page 2.` : '');
 
-    drawBillingRow(y, 28, [
+    doc.font('Helvetica').fontSize(7.5);
+    const row1H = doc.heightOfString(row1Desc, { width: cols[1].w - 6 }) > 20 ? 28 : 24;
+    drawBillingRow(y, row1H, [
       '1',
       row1Desc,
       duration,
@@ -787,7 +869,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
       rateShown != null ? fmtNum(rateShown, rateDp(rateShown)) : '',
       energyAmt != null ? fmtMoney(energyAmt) : '',
     ]);
-    y += 28;
+    y += row1H;
 
     // Row 2 is the sum of 2.1 and 2.2: a final bill takes off what was paid on
     // the month's provisional bill (2.2); a revised energy account for an
@@ -849,17 +931,34 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   drawSpanRow(y, 16, `II. Sub-Total (B)`, fmtMoney(subTotalB), { bold: true });
   y += 16;
 
-  // The row says A+B, so it adds A and B. It used to print total_amount instead,
-  // which carries neither the rebate nor the surcharge — a bill showing a
-  // -2,625 rebate line still demanded the full amount above it, and the payer had
-  // no way to tell which of the two numbers on the page was the one to pay.
-  // total_amount remains the reference for everything else, and the assertion
-  // below is that A+B rebuilds it once the rebate and LPS are put back.
+  // The row says A+B, so it adds A and B — which is total_amount, the amount the
+  // bill was issued for.
   const grand = parts.grand;
   drawSpanRow(y, 18, `Total amount to be paid (${CUR}) (A+B)`, fmtMoney(grand), { bold: true });
   y += 18;
   drawSpanRow(y, 14, `Amount in words: ${grand < 0 ? 'Minus ' : ''}${rupeesInWords(grand)}`, null, { bold: true, center: true });
   y += 14;
+
+  // Part-C: tax withheld at source by the payer — stated with its figure, Nil
+  // included, and kept out of the total above, which is what is billed.
+  // One row: a heading cell, then one cell per levy with its figure. The full
+  // basis of each (rate, base, threshold, section) is note 6 below.
+  const memo = withholdingOnBill(invoice, contract, issuer, recipient);
+  const memoH = 24;
+  ensureRoom(memoH);
+  const headW = 150;
+  const cellW = (CONTENT_WIDTH - headW) / memo.length;
+  doc.save().rect(MARGIN, y, headW, memoH).fill(NAVY_SOFT).restore();
+  doc.save().lineWidth(0.7).strokeColor(NAVY).rect(MARGIN, y, CONTENT_WIDTH, memoH).stroke().restore();
+  cellText(doc, 'Part-C  Withheld at source by the payer\n(not part of the total above)', MARGIN, y, headW, memoH,
+    { bold: true, size: 7, valign: 'center', color: NAVY });
+  memo.forEach((m, i) => {
+    const x = MARGIN + headW + i * cellW;
+    drawVLine(doc, x, y, y + memoH);
+    cellText(doc, `${m.short}\n${m.amount > 0 ? `${CUR} ${fmtMoney(m.amount)}` : `Nil — ${m.nilWhy}`}`, x, y, cellW, memoH,
+      { size: 6.8, align: 'center', valign: 'center', bold: false });
+  });
+  y += memoH;
 
   if (isDraft) {
     doc.save();
@@ -886,17 +985,37 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
       + ' from the due date'
       + `${has(c.lps_grace_days) ? `; none is charged if the bill is paid within ${c.lps_grace_days} days of the due date` : ''}, as per the PPA / PSA.`
     : '3. Late payment surcharge at the base rate for the month, plus 0.5% for each further month of default, as per the LPS Rules, 2022.';
-  const rebateNote = has(c.rebate_pct)
-    ? `4. Rebate of ${c.rebate_pct}% shall be allowed for payment made within ${c.rebate_days || 0} days of the `
-      + `${c.rebate_basis === 'DUE_DATE' ? 'due date' : 'bill date'}, as per the PPA / PSA.`
-    : '4. Rebate of 1.5% shall be allowed for payment made within 5 days of presentation of the bill, as per applicable contract terms.';
-  // Tax withheld on payment. A buyer of goods worth over Rs 50 lakh in a year
-  // deducts TDS under s.194Q on what exceeds it, on the value excluding GST; the
-  // seller's TCS under s.206C(1H) was omitted from 1 April 2025, so none is
-  // collected on this bill. Rate and threshold are the masters' own.
-  const tdsRate = Number(getParam('seller_invoice_tds_rate_pct', 0.1)) || 0.1;
+  // The rebate is on offer, not taken: the bill states what it comes to and the
+  // date it must be paid by, and the payment that earns it is documented by a
+  // credit note. Surcharge, change in law and pass-through bills earn none.
+  let rbLines = [];
+  try { rbLines = JSON.parse(invoice.invoice_breakdown_json || '[]'); } catch { rbLines = []; }
+  const noRebateWhy = /^LPS-/.test(String(invoice.invoice_no || '')) ? 'it is a late payment surcharge bill'
+    : rbLines.some((l) => l.reason_code === 'CHANGE_IN_LAW') ? 'it is a change in law claim'
+      : rbLines.some((l) => l.reason_code === 'TRANSMISSION_CHARGES') ? 'it passes through transmission charges at cost' : null;
+  const passThroughAmt = (() => {
+    let oc = [];
+    try { oc = JSON.parse(invoice.other_charges_json || '[]'); } catch { oc = []; }
+    return oc.reduce((t, x) => t + (Number(x.amount) || 0), 0) + (Number(invoice.transmission_charges) || 0) + (Number(invoice.nrldc_fees) || 0);
+  })();
+  const rebateBase = Math.max(0, (Number(invoice.total_amount) || 0) - passThroughAmt - (Number(invoice.taxes) || 0));
+  const billOn = String(invoice.issued_at || invoice.created_at || '').slice(0, 10);
+  let rebateNote;
+  if (noRebateWhy) rebateNote = `4. No early-payment rebate on this bill: ${noRebateWhy}.`;
+  else if (has(c.rebate_pct) && c.rebate_basis !== 'DUE_DATE' && billOn && rebateBase > 0) {
+    const amt = Math.round((rebateBase * Number(c.rebate_pct)) / 100);
+    const by = new Date(Date.parse(`${billOn}T00:00:00Z`) + (Number(c.rebate_days) || 0) * 86400000).toISOString().slice(0, 10);
+    rebateNote = `4. Rebate of ${c.rebate_pct}% (${CUR} ${fmtMoney(amt)}) if paid within ${c.rebate_days || 0} days, by ${fmtDate(by)} — ${CUR} ${fmtMoney((Number(invoice.total_amount) || 0) - amt)} payable then.`;
+  } else if (has(c.rebate_pct)) {
+    rebateNote = `4. Rebate of ${c.rebate_pct}% shall be allowed for payment made within ${c.rebate_days || 0} days of the `
+      + `${c.rebate_basis === 'DUE_DATE' ? 'due date' : 'bill date'}, as per the PPA / PSA.`;
+  } else {
+    rebateNote = '4. Rebate of 1.5% shall be allowed for payment made within 5 days of presentation of the bill, as per applicable contract terms.';
+  }
+  // Part-C states each tax the payer withholds with its figure; this note gives
+  // the thresholds it is worked on. Threshold is the masters' own.
   const tdsLimit = Number(getParam('seller_invoice_tds_threshold', 5000000)) || 5000000;
-  const tdsNote = `6. TDS u/s 194Q @ ${tdsRate}% by the payer above ${CUR} ${(tdsLimit / 100000).toLocaleString('en-IN')} lakh p.a. (excl. GST); no TCS u/s 206C(1H) (omitted w.e.f. 01.04.2025).`;
+  const tdsNote = `6. Part-C is withheld by the payer: TDS u/s 194Q above ${CUR} ${(tdsLimit / 100000).toLocaleString('en-IN')} lakh p.a. (excl. GST); GST-TDS u/s 51 above ${CUR} 2.5 lakh taxable.`;
   const notes = [
     '1. Raised for the energy scheduled / accounted in the billing month as per the Energy Accounts / Injection Schedule.',
     dueNote,
@@ -912,7 +1031,7 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   // so the room they need is measured before any of them is drawn.
   doc.font('Helvetica').fontSize(7);
   const notesH = 16 + notes.reduce((t, n) => t + doc.heightOfString(n, { width: CONTENT_WIDTH - 96 }) + 2, 0);
-  ensureRoom(20 + 4 * 14 + 8 + Math.max(notesH, 84) + 46);
+  ensureRoom(20 + 4 * 14 + 8 + Math.max(notesH, 84) + 38);
   const bankW = CONTENT_WIDTH * 0.58;
   const sigW = CONTENT_WIDTH - bankW;
   const sigX = MARGIN + bankW;

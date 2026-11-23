@@ -203,7 +203,9 @@ function present(n) {
     credit_applications: n.note_type === 'CREDIT' && n.model === 'V2'
       ? creditRows(n).map((p) => ({ invoice_no: p.invoice_no, amount: p.deduction, date: p.payment_date }))
       : [],
-    reason_label: REASON_LABEL[n.reason_code] || n.reason_code,
+    // A rebate note is filed under OTHER (the table's reason list predates it)
+    // and known by what drafted it.
+    reason_label: n.source_kind === 'REBATE' ? 'Prompt-payment rebate' : (REASON_LABEL[n.reason_code] || n.reason_code),
   };
 }
 
@@ -459,8 +461,15 @@ router.post('/:id/approve', requireRole(...CHECK), (req, res) => {
           setInvoiceOpenDispute(inv.id);
           target = db.prepare('SELECT * FROM invoices WHERE id = ?').get(inv.id);
         }
-        applied = applyCredit(issuedNote, target, issued, note.amount);
-        moveLpsInvoiced(issuedNote, -1);
+        if (note.source_kind === 'REBATE') {
+          // The rebate was taken off the payment that earned it, and the bill's
+          // ledger already counts it: the note is its document, not a second credit.
+          db.prepare(`UPDATE debit_credit_notes SET applied_amount = amount, updated_at = datetime('now') WHERE id = ?`).run(note.id);
+          applied = note.amount;
+        } else {
+          applied = applyCredit(issuedNote, target, issued, note.amount);
+          moveLpsInvoiced(issuedNote, -1);
+        }
       }
     })();
 
@@ -643,12 +652,21 @@ router.get('/:id/pdf', requireRole(...READ, ...SELLER_ROLES, ...BUYER_ROLES), (r
   y = doc.y + 4;
   const signName = String(getParam('sjvn_signatory_name', '') || 'Authorised Signatory');
   const signDesig = String(getParam('sjvn_signatory_designation', '') || '');
+  // The supplier issues the note: SJVN on its own bills, the generator on the
+  // generator's — SJVN only records and approves that one.
   doc.font('Helvetica').fontSize(8).fillColor(MUTED)
-    .text(`For SJVN Limited — ${signName}${signDesig ? `, ${signDesig}` : ''}. Approved electronically; computer-generated, needs no physical signature.`, M, y + 4, { width: CONTENT_W });
+    .text(sjvnSupplies
+      ? `For SJVN Limited — ${signName}${signDesig ? `, ${signDesig}` : ''}. Approved electronically; computer-generated, needs no physical signature.`
+      : `Issued by ${supplier.name || 'the supplier'}; recorded and approved by SJVN Limited electronically. Computer-generated, needs no physical signature.`,
+    M, y + 4, { width: CONTENT_W });
   y = doc.y;
+  let rebatePay = null;
+  if (n.source_kind === 'REBATE' && n.source_ref) rebatePay = db.prepare('SELECT payment_date, reference, amount FROM payments WHERE id = ?').get(n.source_ref) || null;
   const tail = n.note_type === 'DEBIT'
     ? [`Billed as its own supplementary invoice ${n.supplementary_invoice?.invoice_no || n.note_no}; late payment surcharge runs from ${n.due_date || 'its due date'}.`]
-    : [`Applied: Rs ${Number(n.applied_amount || 0).toLocaleString('en-IN')}${n.credit_applications.length ? ` (${n.credit_applications.map((a) => `${a.invoice_no} Rs ${a.amount}`).join(', ')})` : ''}. Unapplied: Rs ${n.unapplied_credit.toLocaleString('en-IN')}.`];
+    : n.source_kind === 'REBATE'
+      ? [`Settled by the payment${rebatePay ? ` of ${rebatePay.payment_date}${rebatePay.reference ? ` (ref ${rebatePay.reference})` : ''}` : ''}: the rebate was deducted from it. Nothing further to apply or refund.`]
+      : [`Applied: Rs ${Number(n.applied_amount || 0).toLocaleString('en-IN')}${n.credit_applications.length ? ` (${n.credit_applications.map((a) => `${a.invoice_no} Rs ${a.amount}`).join(', ')})` : ''}. Unapplied: Rs ${n.unapplied_credit.toLocaleString('en-IN')}.`];
   footNotes(doc, y + 12, tail);
   pageNumbers(doc);
   doc.end();
