@@ -65,39 +65,41 @@ export default function ExchangeBiddingSamplesModal({ open, onClose }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <label style={{ fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 6 }}>
           Show
-          <select className="input" style={{ width: 70, padding: '4px 6px' }} value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+          <select className="input" name="samples_page_size" style={{ width: 70, padding: '4px 6px' }} value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
             {[10, 25, 50].map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
           entries
         </label>
         <label style={{ fontSize: 14.5, display: 'flex', alignItems: 'center', gap: 6 }}>
           Search:
-          <input className="input" style={{ width: 180 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <input type="search" className="input" name="samples_search" autoComplete="off" spellCheck={false} placeholder="e.g. RTM…" style={{ width: 180 }} value={search} onChange={(e) => setSearch(e.target.value)} />
         </label>
       </div>
 
-      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+      <div style={{ overflowX: 'auto' }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
         <thead>
           <tr>
             {['S.No', 'File Name', 'Download'].map((h) => (
-              <th key={h} style={{ background: '#101a2e', color: '#fff', padding: '8px 12px', textAlign: 'left' }}>{h}</th>
+              <th key={h} style={{ background: 'var(--slate-100)', color: 'var(--text)', borderBottom: '1px solid var(--border)', padding: '8px 12px', textAlign: h === 'S.No' ? 'right' : 'left' }}>{h}</th>
             ))}
           </tr>
         </thead>
         <tbody>
           {page.length === 0 ? (
             <tr>
-              <td colSpan={3} style={{ padding: 16, textAlign: 'center', color: 'var(--slate-500)' }}>No matching samples</td>
+              <td colSpan={3} style={{ padding: 16, textAlign: 'center', color: 'var(--slate-500)' }}>No sample file name contains “{search.trim()}”. Clear the search to see all six samples.</td>
             </tr>
           ) : page.map((file, i) => (
             <tr key={file.name} style={{ borderBottom: '1px solid var(--slate-200)' }}>
-              <td style={{ padding: '10px 12px' }}>{i + 1}</td>
+              <td style={{ padding: '10px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</td>
               <td style={{ padding: '10px 12px' }}>{file.name}</td>
               <td style={{ padding: '10px 12px' }}>
                 <button
                   type="button"
                   onClick={() => downloadFile(file)}
-                  style={{ background: 'none', border: 'none', color: 'var(--on-blue)', cursor: 'pointer', fontWeight: 600, padding: 0 }}
+                  aria-label={`Download ${file.name}`}
+                  style={{ font: 'inherit', background: 'none', border: 'none', color: 'var(--on-blue)', cursor: 'pointer', fontWeight: 600, padding: 0 }}
                 >
                   Download
                 </button>
@@ -106,16 +108,11 @@ export default function ExchangeBiddingSamplesModal({ open, onClose }) {
           ))}
         </tbody>
       </table>
+      </div>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, fontSize: 15, color: 'var(--slate-500)' }}>
-        <span>
-          Showing {page.length === 0 ? 0 : 1} to {page.length} of {filtered.length} entries
-        </span>
-        <span>
-          <button type="button" className="btn btn-sm btn-outline" disabled style={{ marginRight: 6 }}>Previous</button>
-          <button type="button" className="btn btn-sm btn-primary" style={{ marginRight: 6 }}>1</button>
-          <button type="button" className="btn btn-sm btn-outline" disabled>Next</button>
-        </span>
+      {/* Six files never fill a second page, so there is no pager. */}
+      <div style={{ marginTop: 12, fontSize: 15, color: 'var(--slate-500)' }}>
+        Showing {page.length === 0 ? 0 : 1} to {page.length} of {filtered.length} entries
       </div>
     </Modal>
   );

@@ -103,7 +103,7 @@ export default function UrjaCelebration() {
         userSelect: 'none',
         overflow: 'hidden',
         backdropFilter: 'blur(12px)',
-        transition: 'all 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
+        transition: 'color 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), outline-color 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), fill 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), stroke 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
         transform: exiting
           ? 'translateY(16px) scale(0.92)'
           : 'translateY(0) scale(1)',
@@ -438,7 +438,7 @@ export default function UrjaCelebration() {
           padding: 6,
           borderRadius: 6,
           alignSelf: 'flex-start',
-          transition: 'all 0.15s ease',
+          transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
         }}
         onMouseEnter={(e) => {
           e.currentTarget.style.color = 'var(--text)';

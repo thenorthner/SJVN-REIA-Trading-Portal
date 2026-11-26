@@ -191,7 +191,7 @@ export default function HydroReaRun({ onDone }) {
 
     try {
       setStageIndex(2);
-      setProgress(`Extracting Table D2 generation & availability metrics...`);
+      setProgress(`Extracting Table D2 generation & availability metrics…`);
       const res = await api.hydroBilling.uploadRea(formData);
       setStageIndex(5);
       setResult({
@@ -319,7 +319,7 @@ export default function HydroReaRun({ onDone }) {
             fontWeight: 600,
             border: 'none',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
             background: activeTab === 'UPLOAD' ? '#041F4B' : 'var(--slate-100)',
             color: activeTab === 'UPLOAD' ? '#ffffff' : 'var(--slate-600)',
             boxShadow: activeTab === 'UPLOAD' ? '0 2px 4px rgba(4, 31, 75, 0.2)' : 'none',
@@ -342,7 +342,7 @@ export default function HydroReaRun({ onDone }) {
             fontWeight: 600,
             border: 'none',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
             background: activeTab === 'PASTE' ? '#041F4B' : 'var(--slate-100)',
             color: activeTab === 'PASTE' ? '#ffffff' : 'var(--slate-600)',
             boxShadow: activeTab === 'PASTE' ? '0 2px 4px rgba(4, 31, 75, 0.2)' : 'none',
@@ -368,7 +368,7 @@ export default function HydroReaRun({ onDone }) {
               textAlign: 'center',
               backgroundColor: dragOver ? 'var(--t-blue-50)' : selectedFile ? 'var(--t-green-50)' : 'var(--slate-50)',
               cursor: selectedFile ? 'default' : 'pointer',
-              transition: 'all 0.2s ease',
+              transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
               marginBottom: '16px',
               position: 'relative',
             }}

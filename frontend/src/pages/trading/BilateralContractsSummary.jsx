@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
 import { Link, useNavigate } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
 import { Card } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 function fmtCreated(s) {
   if (!s) return '—';
@@ -45,9 +47,11 @@ export default function BilateralContractsSummary() {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState('created_at');
-  const [sortDir, setSortDir] = useState('desc');
+  // Search and sort live in the address bar, so a reload, Back or a shared
+  // link opens the same list.
+  const [search, setSearch] = useUrlState('q', '');
+  const [sortKey, setSortKey] = useUrlState('sort', 'created_at');
+  const [sortDir, setSortDir] = useUrlState('dir', 'desc');
 
   useEffect(() => {
     setLoading(true);
@@ -132,20 +136,26 @@ export default function BilateralContractsSummary() {
   }
 
   const thStyle = {
-    background: '#101a2e',
-    color: '#fff',
-    padding: '10px 12px',
+    background: 'var(--slate-50)',
+    color: 'var(--text)',
+    borderBottom: '1px solid var(--border)',
+    padding: 0,
     fontWeight: 600,
-    fontSize: 14.5,
-    cursor: 'pointer',
-    userSelect: 'none',
+    fontSize: 14,
+    textAlign: 'left',
     whiteSpace: 'nowrap',
   };
 
-  const exportBtnStyle = {
-    background: '#3b82f6',
-    color: '#fff',
+  const sortBtnStyle = {
+    background: 'none',
     border: 'none',
+    padding: '10px 12px',
+    width: '100%',
+    font: 'inherit',
+    color: 'inherit',
+    textAlign: 'inherit',
+    cursor: 'pointer',
+    userSelect: 'none',
   };
 
   return (
@@ -157,7 +167,7 @@ export default function BilateralContractsSummary() {
             Operations desk
           </button>
           <WriteOnly><button type="button" className="btn btn-sm btn-primary" onClick={() => navigate('/trading/bilateral/desk?action=create')}>
-            + Create Contract
+            <Plus size={16} aria-hidden="true" style={{ verticalAlign: '-3px', marginRight: 4 }} />Create Contract
           </button></WriteOnly>
         </div>
       </div>
@@ -165,14 +175,17 @@ export default function BilateralContractsSummary() {
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportPdf}>PDF</button>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={exportCsv}>CSV</button>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={exportExcel}>Excel</button>
+            <button type="button" className="btn btn-sm btn-secondary" onClick={exportPdf}>PDF</button>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
             Search:
             <input
               type="search"
+              name="contract_search"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               style={{ width: 260 }}
               value={search}
@@ -187,7 +200,7 @@ export default function BilateralContractsSummary() {
         ) : (
           <>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
                 <thead>
                   <tr>
                     {[
@@ -196,11 +209,17 @@ export default function BilateralContractsSummary() {
                       ['ppa_no', 'PPA No/MOU No'],
                       ['created_at', 'Created On'],
                     ].map(([key, label]) => (
-                      <th key={key} style={thStyle} onClick={() => toggleSort(key)}>
-                        {label}{' '}
-                        <span style={{ opacity: sortKey === key ? 1 : 0.45 }}>
-                          {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
-                        </span>
+                      <th
+                        key={key}
+                        style={thStyle}
+                        aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      >
+                        <button type="button" style={sortBtnStyle} onClick={() => toggleSort(key)}>
+                          {label}{' '}
+                          <span aria-hidden="true" style={{ opacity: sortKey === key ? 1 : 0.45 }}>
+                            {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
+                          </span>
+                        </button>
                       </th>
                     ))}
                   </tr>
@@ -209,8 +228,18 @@ export default function BilateralContractsSummary() {
                   {filtered.length === 0 ? (
                     <tr>
                       <td colSpan={4} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No bilateral contracts yet.{' '}
-                        <Link to="/trading/bilateral/desk?action=create">Create one</Link>
+                        {rows.length > 0 ? (
+                          <>
+                            No contract matches &ldquo;{search.trim()}&rdquo;.{' '}
+                            <button type="button" className="btn-link" onClick={() => setSearch('')}>Clear the search</button>
+                            {' '}to see all {rows.length}.
+                          </>
+                        ) : (
+                          <>
+                            No bilateral contracts yet.{' '}
+                            <Link to="/trading/bilateral/desk?action=create">Create one</Link>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filtered.map((r) => (

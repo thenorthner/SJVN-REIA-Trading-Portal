@@ -528,7 +528,7 @@ export default function SellerInvoices() {
           columns={columns}
           rows={loading ? [] : shown}
           onRowClick={openDetail}
-          emptyMessage={loading ? 'Loading...' : 'No invoices found. Click "+ Create Invoice" to create your first invoice.'}
+          emptyMessage={loading ? 'Loading…' : 'No invoices found. Click "+ Create Invoice" to create your first invoice.'}
         />
       </Card>
 
@@ -538,7 +538,7 @@ export default function SellerInvoices() {
           <div className="form-grid">
             <Field label="Contract (PPA)">
               <select required value={form.contract_id} onChange={(e) => setForm({ ...form, contract_id: e.target.value })}>
-                <option value="">Select your contract...</option>
+                <option value="">Select your contract…</option>
                 {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.project_type} — {c.capacity_mw} MW)</option>)}
               </select>
             </Field>
@@ -790,7 +790,7 @@ export default function SellerInvoices() {
                   </Field>
                   <Field label="Reason code">
                     <select required value={disputeForm.reason_code} onChange={(e) => setDisputeForm({ ...disputeForm, reason_code: e.target.value })}>
-                      <option value="">Select...</option>
+                      <option value="">Select…</option>
                       {REASON_CODES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
                     </select>
                   </Field>

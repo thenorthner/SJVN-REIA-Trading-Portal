@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Table, Tabs, Tab, Field, StatCard, SampleDataNotice, fmtNumber } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // IEX Front Office API — the desk's window onto what the exchange actually
 // returns, and onto whether we can reach it at all.
@@ -39,6 +40,9 @@ const REC_TABS = ['rec-orders', 'rec-trades'];
 
 const today = () => new Date().toISOString().slice(0, 10);
 const num = (v, d = 2) => (v == null ? '—' : fmtNumber(v, d));
+// A figure cell: right-aligned, even-width digits, so a column reads by place value.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const cell = (v, d) => <span style={NUM}>{num(v, d)}</span>;
 
 /** Something the exchange sent that we could not fully verify: a warning, not a fact. */
 function Caveat({ children }) {
@@ -46,8 +50,8 @@ function Caveat({ children }) {
     <div role="note" style={{
       background: 'var(--warning-bg, var(--t-amber-50))',
       border: '1px solid var(--warning-border, var(--t-amber-100))',
-      color: 'var(--warning-text, #92400e)',
-      borderRadius: 6, padding: '10px 12px', marginBottom: 14, fontSize: 14.5,
+      color: 'var(--warning-text, var(--on-amber))',
+      borderRadius: 6, padding: '10px 12px', marginBottom: 14, fontSize: 15,
     }}>
       {children}
     </div>
@@ -57,9 +61,9 @@ function Caveat({ children }) {
 const PQ_COLUMNS = [
   { key: 'from_period', header: 'From' },
   { key: 'to_period', header: 'To' },
-  { key: 'mcp', header: 'MCP (Rs/kWh)', render: (r) => num(r.mcp_rs_per_kwh, 3) },
-  { key: 'buy', header: 'Buy (MW)', render: (r) => num(r.buy_mw) },
-  { key: 'sell', header: 'Sell (MW)', render: (r) => num(r.sell_mw) },
+  { key: 'mcp', header: 'MCP (Rs/kWh)', render: (r) => cell(r.mcp_rs_per_kwh, 3) },
+  { key: 'buy', header: 'Buy (MW)', render: (r) => cell(r.buy_mw) },
+  { key: 'sell', header: 'Sell (MW)', render: (r) => cell(r.sell_mw) },
   { key: 'areas', header: 'Bid areas', render: (r) => (r.areas || []).map((a) => a.bid_area).join(', ') || '—' },
 ];
 
@@ -67,11 +71,11 @@ const SCHEDULE_COLUMNS = [
   { key: 'from_period', header: 'From' },
   { key: 'to_period', header: 'To' },
   { key: 'bid_area', header: 'Bid area', render: (r) => r.bid_area || '—' },
-  { key: 'cleared_mw', header: 'Our cleared (MW)', render: (r) => num(r.cleared_mw) },
-  { key: 'price', header: 'Area price (Rs/kWh)', render: (r) => num(r.cleared_price_rs_per_kwh, 3) },
+  { key: 'cleared_mw', header: 'Our cleared (MW)', render: (r) => cell(r.cleared_mw) },
+  { key: 'price', header: 'Area price (Rs/kWh)', render: (r) => cell(r.cleared_price_rs_per_kwh, 3) },
   // Shown next to ours precisely so the two are never confused: the area's
   // volume is the whole market's, not SJVN's.
-  { key: 'area_sell_mw', header: 'Area sell (MW)', render: (r) => num(r.area_sell_mw) },
+  { key: 'area_sell_mw', header: 'Area sell (MW)', render: (r) => cell(r.area_sell_mw) },
   {
     key: 'portfolios',
     header: 'Portfolios',
@@ -86,8 +90,8 @@ const REC_ORDER_COLUMNS = [
   { key: 'instrument_name', header: 'Instrument', render: (r) => r.instrument_name || '—' },
   { key: 'side', header: 'Side', render: (r) => r.side || '—' },
   { key: 'price_rs', header: 'Price (Rs/certificate)', render: (r) => num(r.price_rs) },
-  { key: 'pending_qty', header: 'Pending', render: (r) => num(r.pending_qty) },
-  { key: 'executed_qty', header: 'Executed', render: (r) => num(r.executed_qty) },
+  { key: 'pending_qty', header: 'Pending', render: (r) => cell(r.pending_qty) },
+  { key: 'executed_qty', header: 'Executed', render: (r) => cell(r.executed_qty) },
   { key: 'status', header: 'Status', render: (r) => r.status || '—' },
 ];
 
@@ -96,9 +100,9 @@ const REC_TRADE_COLUMNS = [
   { key: 'order_id', header: 'Order' },
   { key: 'product', header: 'Product', render: (r) => r.product || '—' },
   { key: 'side', header: 'Side', render: (r) => r.side || '—' },
-  { key: 'qty', header: 'Quantity', render: (r) => num(r.qty) },
+  { key: 'qty', header: 'Quantity', render: (r) => cell(r.qty) },
   { key: 'price_rs', header: 'Price (Rs/certificate)', render: (r) => num(r.price_rs) },
-  { key: 'value_rs', header: 'Value (Rs)', render: (r) => num(r.value_rs) },
+  { key: 'value_rs', header: 'Value (Rs)', render: (r) => cell(r.value_rs) },
 ];
 
 const PUBLISH_COLUMNS = [
@@ -118,9 +122,15 @@ const DATE_COLUMNS = [
 
 export default function IexIntegration() {
   const [status, setStatus] = useState(null);
-  const [tab, setTab] = useState('pq');
-  const [product, setProduct] = useState('DAM');
-  const [date, setDate] = useState(today());
+  // Tab, product and date sit in the URL, so a reload or a shared link opens
+  // the same report.
+  // A hand-edited or stale link can carry a tab or product this screen does not
+  // have; fall back to the defaults rather than query the exchange with it.
+  const [rawTab, setTab] = useUrlState('tab', 'pq');
+  const [rawProduct, setProduct] = useUrlState('product', 'DAM');
+  const tab = TABS.some((t) => t.key === rawTab) ? rawTab : 'pq';
+  const product = PRODUCTS.includes(rawProduct) ? rawProduct : 'DAM';
+  const [date, setDate] = useUrlState('date', today());
   const [result, setResult] = useState(null);
   const [probe, setProbe] = useState(null);
   const [probing, setProbing] = useState(false);
@@ -147,7 +157,7 @@ export default function IexIntegration() {
                 : await api.iex.deliveryDates({ product });
       setResult({ tab: which, data });
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'IEX request failed');
+      setError(err.response?.data?.error || err.message || 'IEX did not answer. Run Test connection above to see why.');
     } finally {
       setLoading(false);
     }
@@ -209,47 +219,47 @@ export default function IexIntegration() {
           <StatCard
             label="Data source"
             value={status.mode === 'IEX' ? `Live IEX (${status.environment})` : 'Not connected'}
-            tone={status.mode === 'IEX' ? 'success' : 'warning'}
+            tone={status.mode === 'IEX' ? 'green' : 'amber'}
           />
           <StatCard
             label="Host"
             value={(status.hosts?.[product] || status.base_url_override || '—').replace(/^https?:\/\//, '').replace(/\/$/, '')}
-            tone={status.hosts?.[product] || status.base_url_override ? 'default' : 'warning'}
+            tone={status.hosts?.[product] || status.base_url_override ? 'default' : 'amber'}
             hint={status.base_url_override ? 'Overridden for every segment' : `Published by IEX for ${product}`}
           />
           <StatCard
             label="Token"
             value={!status.token_present ? 'Not set' : (status.token_expired && status.token_expiry_enforced) ? 'Expired' : 'Set'}
-            tone={status.token_present && !(status.token_expired && status.token_expiry_enforced) ? 'success' : 'warning'}
+            tone={status.token_present && !(status.token_expired && status.token_expiry_enforced) ? 'default' : 'amber'}
             hint="Six months from issue; IEX mails a replacement"
           />
           <StatCard
             label="Participant"
             value={status.participant_id || 'Not set'}
             hint={status.login_user_id ? `User ${status.login_user_id}` : 'No login user set'}
-            tone={status.participant_id ? 'default' : 'warning'}
+            tone={status.participant_id ? 'default' : 'amber'}
           />
         </div>
       )}
 
       <Card
         title="Connectivity"
-        actions={<button className="btn btn-secondary" onClick={runProbe} disabled={probing}>{probing ? 'Checking…' : 'Test connection'}</button>}
+        actions={<button type="button" className="btn btn-secondary" onClick={runProbe} disabled={probing}>{probing ? 'Checking…' : 'Test connection'}</button>}
       >
-        <p style={{ marginTop: 0, fontSize: 14.5, color: 'var(--text-muted, #64748b)' }}>
+        <p style={{ marginTop: 0, fontSize: 15, color: 'var(--text-muted)' }}>
           One round trip to the exchange's business-configuration API. This is the check to run after IEX
           confirms an IP is whitelisted — it separates a wrong URL, a bad token and a blocked IP from
           "today's report is simply empty".
         </p>
         {probe && (
-          <div style={{ fontSize: 14.5 }}>
+          <div style={{ fontSize: 15 }} role="status">
             <strong>{probe.reachable ? 'Reachable' : 'Not reachable'}</strong>
             {probe.base_url && <> — {probe.base_url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</>}
             {probe.elapsed_ms != null && <> — {probe.elapsed_ms} ms</>}
             {probe.business_date_iso && <> — exchange business date {probe.business_date_iso}</>}
-            {probe.error && <div style={{ color: 'var(--danger-text, #b91c1c)', marginTop: 6 }}>{probe.error}</div>}
-            {probe.note && <div style={{ color: 'var(--text-muted, #64748b)', marginTop: 6 }}>{probe.note}</div>}
-            {probe.warning && <div style={{ color: 'var(--warning-text, #92400e)', marginTop: 6 }}>{probe.warning}</div>}
+            {probe.error && <div style={{ color: 'var(--danger-text, var(--red-deep))', marginTop: 6 }}>{probe.error}</div>}
+            {probe.note && <div style={{ color: 'var(--text-muted)', marginTop: 6 }}>{probe.note}</div>}
+            {probe.warning && <div style={{ color: 'var(--warning-text, var(--on-amber))', marginTop: 6 }}>{probe.warning}</div>}
           </div>
         )}
       </Card>
@@ -258,22 +268,22 @@ export default function IexIntegration() {
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
           {!isRec && (
             <Field label="Product">
-              <select className="input" value={product} onChange={(e) => setProduct(e.target.value)}>
+              <select className="input" name="iex-product" value={product} onChange={(e) => setProduct(e.target.value)}>
                 {PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}
               </select>
             </Field>
           )}
           {tab !== 'dates' && tab !== 'publish' && !isRec && (
             <Field label="Delivery date">
-              <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+              <input type="date" name="iex-delivery-date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           )}
-          <button className="btn btn-primary" onClick={() => load(tab)} disabled={loading}>
-            {loading ? 'Loading…' : 'Fetch'}
+          <button type="button" className="btn btn-primary" onClick={() => load(tab)} disabled={loading}>
+            {loading ? 'Loading…' : 'Fetch from IEX'}
           </button>
         </div>
 
-        <Tabs>
+        <Tabs label="IEX report">
           {TABS.map((t) => (
             <Tab key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</Tab>
           ))}
@@ -292,7 +302,7 @@ export default function IexIntegration() {
         )}
 
         {report?.bid_areas_queried && (
-          <p style={{ fontSize: 15, color: 'var(--text-muted, #64748b)', marginBottom: 4 }}>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 4 }}>
             Bid areas asked: {report.bid_areas_queried.join(', ')}{' '}
             {report.bid_area_source === 'PORTFOLIO_MAPPING'
               ? '— ours, from the first two characters of our portfolio ids.'
@@ -303,7 +313,7 @@ export default function IexIntegration() {
         )}
 
         {report?.scaling && (
-          <p style={{ fontSize: 15, color: 'var(--text-muted, #64748b)' }}>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)' }}>
             Quantities divided by {report.scaling.qty_factor}, prices by {report.scaling.price_factor}{' '}
             ({report.scaling.source === 'ASSET_MASTER' ? 'from the Asset Master' : 'default — not read from the exchange'}).
             {report.delivery_date_source && <> Delivery date {report.delivery_date_source === 'EXCHANGE' ? 'taken from the exchange' : 'computed locally as UTC midnight'}.</>}
@@ -314,7 +324,7 @@ export default function IexIntegration() {
           columns={columns}
           rows={rows}
           loading={loading}
-          emptyMessage={stub ? 'Not connected to IEX — nothing to show.' : 'The exchange returned no rows for this selection.'}
+          emptyMessage={stub ? 'Not connected to IEX, so there is nothing to show. The notice above lists the settings the server needs.' : 'The exchange returned no rows for this selection. Try another date or product, or check Published yet? for whether results are out.'}
           // REC/EC is not filtered by the FO product selector, so naming one
           // in the caption would describe a filter that is not applied.
           caption={`IEX ${isRec ? '' : `${product} `}${TABS.find((t) => t.key === tab)?.label}`}
@@ -322,7 +332,7 @@ export default function IexIntegration() {
       </Card>
 
       <Card title="Not implemented">
-        <ul style={{ fontSize: 14.5, marginTop: 0, lineHeight: 1.7 }}>
+        <ul style={{ fontSize: 15, marginTop: 0, lineHeight: 1.7 }}>
           <li><strong>Bid submission</strong> — two-way and money-moving. It stays manual until a controlled test window; the server refuses to place live orders rather than pretending to.</li>
           <li><strong>REC/EC order entry</strong> — read-only for now. The order book, trade book and product master are live; placing and cancelling orders needs the same controlled rollout as FO bid submission.</li>
           <li><strong>REC on UAT</strong> — the production host is known (recapi.iexindia.com), but on UAT the whitelist is per host and 49.50.97.173 is not yet on the REC one, so every REC call there returns the gateway&apos;s 403 until IEX add it.</li>

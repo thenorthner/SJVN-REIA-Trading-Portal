@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { PortfolioSelect } from '../../context/PortfolioContext.jsx';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Badge, fmtNumber } from '../../components/ui.jsx';
@@ -150,11 +152,13 @@ function downloadCsv(filename, rows) {
 
 export default function TAMManagement({ marketType = 'TAM' }) {
   const product = marketType === 'GTAM' ? 'GTAM' : 'TAM';
-  const [exchange, setExchange] = useState('');
-  const [clientId, setClientId] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [unitMode, setUnitMode] = useState('MWH');
+  // Filters and the volume unit ride in the address, so a reload or a shared
+  // link opens the same list.
+  const [exchange, setExchange] = useUrlState('exchange', '');
+  const [clientId, setClientId] = useUrlState('client', '');
+  const [from, setFrom] = useUrlState('from', '');
+  const [to, setTo] = useUrlState('to', '');
+  const [unitMode, setUnitMode] = useUrlState('unit', 'MWH');
   const [expandedRows, setExpandedRows] = useState([]);
   const [selectedTamRecord, setSelectedTamRecord] = useState(null);
   const [bids, setBids] = useState([]);
@@ -174,7 +178,7 @@ export default function TAMManagement({ marketType = 'TAM' }) {
       .then(setBids)
       .catch((err) => {
         setBids([]);
-        setError(err.response?.data?.error || 'Could not load bids');
+        setError(err.response?.data?.error || 'Could not load the bids. Check the filters and search again.');
       })
       .finally(() => setLoading(false));
   }
@@ -236,7 +240,7 @@ export default function TAMManagement({ marketType = 'TAM' }) {
         <div style={{ display: 'flex', gap: 20, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
             <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="tam-exchange">Exchange</label>
-            <select id="tam-exchange" className="input" value={exchange} onChange={(e) => setExchange(e.target.value)}>
+            <select id="tam-exchange" name="exchange" className="input" value={exchange} onChange={(e) => setExchange(e.target.value)}>
               <option value="">All</option>
               <option value="IEX">IEX</option>
               <option value="PXIL">PXIL</option>
@@ -249,54 +253,54 @@ export default function TAMManagement({ marketType = 'TAM' }) {
           </div>
           <div>
             <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="tam-from">From delivery</label>
-            <input id="tam-from" type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
+            <input id="tam-from" name="from" autoComplete="off" type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
           </div>
           <div>
             <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="tam-to">To delivery</label>
-            <input id="tam-to" type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
+            <input id="tam-to" name="to" autoComplete="off" type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
-          <button type="button" className="btn btn-primary" onClick={load}>Search</button>
+          <button type="button" className="btn btn-primary" onClick={load}>Search Bids</button>
         </div>
       </Card>
 
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 10, gap: 12, flexWrap: 'wrap' }}>
         <div style={{ background: 'var(--t-green-50)', border: '1px solid var(--t-green-100)', padding: '10px 20px', borderRadius: 4 }}>
-          <span style={{ color: '#27ae60', fontWeight: 'bold', fontSize: 16 }}>
+          <span style={{ color: 'var(--on-green)', fontWeight: 'bold', fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
             Cleared {fmtNumber(totals.mwh, 3)} MWh · ₹{fmtNumber(totals.value, 2)}
           </span>
-          <div style={{ fontSize: 15, color: 'var(--slate-600)', marginTop: 4 }}>From live {product} bids — not IEX PDFs</div>
+          <div style={{ fontSize: 15, color: 'var(--slate-600)', marginTop: 4 }}>From the {product} bids filed on this platform, not from exchange PDFs</div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span style={{ fontSize: 14.5, fontWeight: 'bold', color: 'var(--slate-600)' }}>Volume</span>
-          <div style={{ display: 'flex', background: 'var(--border)', borderRadius: 20, overflow: 'hidden', padding: 2 }}>
-            <button type="button" onClick={() => setUnitMode('MU')} style={{ background: unitMode === 'MU' ? 'var(--surface)' : 'transparent', border: 'none', padding: '5px 15px', borderRadius: 20, cursor: 'pointer', fontWeight: unitMode === 'MU' ? 'bold' : 'normal' }}>MU</button>
-            <button type="button" onClick={() => setUnitMode('MWH')} style={{ background: unitMode === 'MWH' ? 'var(--surface)' : 'transparent', border: 'none', padding: '5px 15px', borderRadius: 20, cursor: 'pointer', fontWeight: unitMode === 'MWH' ? 'bold' : 'normal' }}>MWh</button>
+          <span id="tam-unit-label" style={{ fontSize: 14, fontWeight: 'bold', color: 'var(--slate-600)' }}>Volume</span>
+          <div role="group" aria-labelledby="tam-unit-label" style={{ display: 'flex', background: 'var(--border)', borderRadius: 20, overflow: 'hidden', padding: 2 }}>
+            <button type="button" aria-pressed={unitMode === 'MU'} onClick={() => setUnitMode('MU')} style={{ background: unitMode === 'MU' ? 'var(--surface)' : 'transparent', border: 'none', padding: '5px 15px', borderRadius: 20, cursor: 'pointer', color: 'var(--text)', font: 'inherit', fontWeight: unitMode === 'MU' ? 'bold' : 'normal' }}>MU</button>
+            <button type="button" aria-pressed={unitMode === 'MWH'} onClick={() => setUnitMode('MWH')} style={{ background: unitMode === 'MWH' ? 'var(--surface)' : 'transparent', border: 'none', padding: '5px 15px', borderRadius: 20, cursor: 'pointer', color: 'var(--text)', font: 'inherit', fontWeight: unitMode === 'MWH' ? 'bold' : 'normal' }}>MWh</button>
           </div>
         </div>
       </div>
 
       <Card>
-        {error && <div style={{ padding: 12, color: 'var(--red-deep)', background: 'var(--t-red-50)', borderRadius: 4, marginBottom: 12 }}>{error}</div>}
+        {error && <div role="alert" style={{ padding: 12, color: 'var(--red-deep)', background: 'var(--t-red-50)', borderRadius: 4, marginBottom: 12 }}>{error}</div>}
         <div style={{ overflowX: 'auto' }}>
           {loading ? (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>Loading {product} bids…</div>
           ) : records.length === 0 ? (
             <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>
-              No {product} bids yet. File them from Exchange Bidding.
+              No {product} bids match these filters. Clear the filters, or file a bid from Exchange Bidding.
             </div>
           ) : (
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr style={{ background: 'var(--slate-50)', borderBottom: '2px solid var(--border)', textAlign: 'left' }}>
-                  <th scope="col" style={{ padding: 10, width: 40 }} />
+                  <th scope="col" style={{ padding: 10, width: 40 }}><span className="sr-only">Expand</span></th>
                   <th scope="col" style={{ padding: 10 }}>Client</th>
                   <th scope="col" style={{ padding: 10 }}>Trade Date</th>
                   <th scope="col" style={{ padding: 10 }}>Delivery</th>
                   <th scope="col" style={{ padding: 10 }}>Bid / Contract</th>
                   <th scope="col" style={{ padding: 10 }}>Exchange</th>
                   <th scope="col" style={{ padding: 10 }}>Status</th>
-                  <th scope="col" style={{ padding: 10 }}>Cleared vol</th>
-                  <th scope="col" style={{ padding: 10 }}>Value (₹)</th>
+                  <th scope="col" style={{ padding: 10, textAlign: 'right' }}>Cleared vol</th>
+                  <th scope="col" style={{ padding: 10, textAlign: 'right' }}>Value (₹)</th>
                   <th scope="col" style={{ padding: 10 }}>Actions</th>
                 </tr>
               </thead>
@@ -308,8 +312,14 @@ export default function TAMManagement({ marketType = 'TAM' }) {
                       <tr style={{ borderBottom: '1px solid var(--border)', background: record.isWeekly ? 'var(--surface)' : 'var(--surface)' }}>
                         <td style={{ padding: 10 }}>
                           {record.isWeekly ? (
-                            <button type="button" onClick={() => toggleExpand(record.id)} style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 15.5 }}>
-                              {isExpanded ? '▼' : '▶'}
+                            <button
+                              type="button"
+                              onClick={() => toggleExpand(record.id)}
+                              aria-expanded={isExpanded}
+                              aria-label={`${isExpanded ? 'Hide' : 'Show'} the daily bids of contract ${record.acceptanceNo}`}
+                              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0, color: 'var(--text)', display: 'inline-flex' }}
+                            >
+                              {isExpanded ? <ChevronDown size={18} aria-hidden="true" /> : <ChevronRight size={18} aria-hidden="true" />}
                             </button>
                           ) : null}
                         </td>
@@ -317,11 +327,6 @@ export default function TAMManagement({ marketType = 'TAM' }) {
                         <td style={{ padding: 10 }}>{record.tradeDate}</td>
                         <td style={{ padding: 10 }}>
                           {record.deliveryDate}
-                          {product === 'GTAM' && (
-                            <Badge type="success" style={{ display: 'block', marginTop: 4, background: 'var(--t-green-50)', color: 'var(--on-green)', border: '1px solid var(--t-green-100)', fontSize: 14 }}>
-                              Green Power (GTAM)
-                            </Badge>
-                          )}
                         </td>
                         <td style={{ padding: 10, fontFamily: 'monospace' }}>
                           {record.contract_id ? (
@@ -330,25 +335,25 @@ export default function TAMManagement({ marketType = 'TAM' }) {
                         </td>
                         <td style={{ padding: 10 }}>{record.exchange}</td>
                         <td style={{ padding: 10 }}>{statusBadge(record.status)}</td>
-                        <td style={{ padding: 10, fontWeight: 'bold' }}>{renderVolume(record.energyMUs)}</td>
-                        <td style={{ padding: 10, color: '#27ae60', fontWeight: 'bold' }}>{fmtNumber(record.netAmount)}</td>
+                        <td style={{ padding: 10, fontWeight: 'bold', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{renderVolume(record.energyMUs)}</td>
+                        <td style={{ padding: 10, fontWeight: 'bold', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtNumber(record.netAmount)}</td>
                         <td style={{ padding: 10 }}>
-                          <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedTamRecord(record)}>Blocks</button>
+                          <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedTamRecord(record)} aria-label={`Blocks of ${record.acceptanceNo}`}>Blocks</button>
                         </td>
                       </tr>
                       {isExpanded && record.children.map((child) => (
                         <tr key={child.id} style={{ background: 'var(--t-blue-50)', borderBottom: '1px solid var(--border)' }}>
-                          <td style={{ padding: 10, textAlign: 'right', color: '#aaa' }}>├─</td>
+                          <td style={{ padding: 10, textAlign: 'right', color: 'var(--text-muted)' }} aria-hidden="true">├─</td>
                           <td style={{ padding: 10, color: 'var(--slate-500)' }}>{child.client_name}</td>
                           <td style={{ padding: 10, color: 'var(--slate-500)' }}>{child.tradeDate}</td>
                           <td style={{ padding: 10, color: 'var(--slate-500)' }}>{child.deliveryDate}</td>
-                          <td style={{ padding: 10, color: 'var(--slate-500)', fontFamily: 'monospace', fontSize: 15 }}>{child.id}</td>
+                          <td style={{ padding: 10, color: 'var(--slate-500)', fontFamily: 'monospace' }}>{child.id}</td>
                           <td style={{ padding: 10, color: 'var(--slate-500)' }}>{child.exchange}</td>
                           <td style={{ padding: 10 }}>{statusBadge(child.status)}</td>
-                          <td style={{ padding: 10, color: 'var(--slate-700)' }}>{renderVolume(child.energyMUs)}</td>
-                          <td style={{ padding: 10, color: 'var(--slate-700)' }}>{fmtNumber(child.netAmount)}</td>
+                          <td style={{ padding: 10, color: 'var(--slate-700)', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{renderVolume(child.energyMUs)}</td>
+                          <td style={{ padding: 10, color: 'var(--slate-700)', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{fmtNumber(child.netAmount)}</td>
                           <td style={{ padding: 10 }}>
-                            <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedTamRecord(child)}>Blocks</button>
+                            <button type="button" className="btn btn-sm btn-outline" onClick={() => setSelectedTamRecord(child)} aria-label={`Blocks of ${child.id}`}>Blocks</button>
                           </td>
                         </tr>
                       ))}

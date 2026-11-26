@@ -1,9 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
+import { useCanWrite } from '../../lib/deskAccess.js';
 import { Link, useNavigate } from 'react-router-dom';
+import { Plus } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
 import { Card } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
+
+// Values from the order book go into a new window's HTML: escape them so a
+// stray '<' in a reference or remark cannot turn into markup or script.
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function fmtDate(iso) {
   if (!iso) return '—';
@@ -61,13 +68,20 @@ function rowsForExport(rows) {
 /**
  * ISET Pxil Order Details — searchable list with CSV / Excel / PDF and Place Bid.
  */
+function statusLabel(status) {
+  const s = String(status || '').trim();
+  if (!s) return 'No status';
+  return s.toLowerCase().replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}
+
 export default function PxilOrderSummary() {
   const navigate = useNavigate();
+  const canWrite = useCanWrite();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState('created_at');
-  const [sortDir, setSortDir] = useState('desc');
+  const [search, setSearch] = useUrlState('q', '');
+  const [sortKey, setSortKey] = useUrlState('sort', 'created_at');
+  const [sortDir, setSortDir] = useUrlState('dir', 'desc');
   const [busyId, setBusyId] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -120,7 +134,7 @@ export default function PxilOrderSummary() {
       setRows((prev) => prev.map((r) => (r.id === id ? updated : r)));
       setMessage(`Bid placed for ${updated.reference_no}`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to place bid.');
+      setError(err.response?.data?.error || 'Could not place the bid. Refresh the list and check the order status, then try again.');
     } finally {
       setBusyId(null);
     }
@@ -154,16 +168,16 @@ export default function PxilOrderSummary() {
     if (!w) return;
     const rowsHtml = data.map((r) => `
       <tr>
-        <td>${r['Reference No']}</td>
-        <td>${r.Product}</td>
-        <td>${r.Quantity}</td>
-        <td>${r.Price}</td>
-        <td>${r['Delivery From']}</td>
-        <td>${r['Delivery To']}</td>
-        <td>${r['From Time']}</td>
-        <td>${r['To Time']}</td>
-        <td>${r.Status}</td>
-        <td>${r['Created On']}</td>
+        <td>${escapeHtml(r['Reference No'])}</td>
+        <td>${escapeHtml(r.Product)}</td>
+        <td>${escapeHtml(r.Quantity)}</td>
+        <td>${escapeHtml(r.Price)}</td>
+        <td>${escapeHtml(r['Delivery From'])}</td>
+        <td>${escapeHtml(r['Delivery To'])}</td>
+        <td>${escapeHtml(r['From Time'])}</td>
+        <td>${escapeHtml(r['To Time'])}</td>
+        <td>${escapeHtml(r.Status)}</td>
+        <td>${escapeHtml(r['Created On'])}</td>
       </tr>`).join('');
     w.document.write(`<!doctype html><html><head><title>Pxil Order Details</title>
       <style>
@@ -186,21 +200,43 @@ export default function PxilOrderSummary() {
   }
 
   const thStyle = {
-    background: '#101a2e',
-    color: '#fff',
+    background: 'var(--navy-900)',
+    color: 'var(--dbim-white)',
     padding: '10px 12px',
     fontWeight: 600,
-    fontSize: 14.5,
-    cursor: 'pointer',
-    userSelect: 'none',
+    fontSize: 15,
+    textAlign: 'left',
     whiteSpace: 'nowrap',
   };
 
-  const exportBtnStyle = {
-    background: '#3b82f6',
-    color: '#fff',
-    border: 'none',
+  // The header cell holds a real button, so the sort is reachable by keyboard
+  // and a screen reader hears which column is sorted and which way.
+  const sortBtnStyle = {
+    background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit',
+    textAlign: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap',
   };
+
+  const NUMERIC = new Set(['quantity', 'price']);
+  const numCell = { padding: '10px 12px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+
+  function sortHeader(key, label) {
+    const active = sortKey === key;
+    return (
+      <th
+        key={key}
+        scope="col"
+        style={{ ...thStyle, ...(NUMERIC.has(key) ? { textAlign: 'right' } : null) }}
+        aria-sort={active ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+      >
+        <button type="button" style={sortBtnStyle} onClick={() => toggleSort(key)}>
+          {label}{' '}
+          <span aria-hidden="true" style={{ opacity: active ? 1 : 0.45 }}>
+            {active && sortDir === 'asc' ? '▲' : '▼'}
+          </span>
+        </button>
+      </th>
+    );
+  }
 
   const columns = [
     ['reference_no', 'Reference No'],
@@ -217,25 +253,29 @@ export default function PxilOrderSummary() {
   return (
     <div style={{ padding: 20 }}>
       <div className="form-section-header" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>Pxil Order Details</span>
+        <span>PXIL Order Details</span>
         <WriteOnly><button type="button" className="btn btn-sm btn-primary" onClick={() => navigate('/trading/pxil/create')}>
-          + Create Order
+          <Plus size={16} aria-hidden="true" /> Create Order
         </button></WriteOnly>
       </div>
 
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportPdf}>PDF</button>
+          <div role="group" aria-label="Export the orders shown" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>Export:</span>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportCsv}>CSV</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportExcel}>Excel</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportPdf}>PDF</button>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
             Search:
             <input
               type="search"
               className="input"
-              style={{ width: 260 }}
+              name="search"
+              autoComplete="off"
+              spellCheck={false}
+              style={{ width: 260, maxWidth: '100%' }}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Reference, product…"
@@ -243,40 +283,34 @@ export default function PxilOrderSummary() {
           </label>
         </div>
 
-        {error && <div role="alert" style={{ color: 'var(--red-deep)', fontSize: 14.5, marginBottom: 10 }}>{error}</div>}
-        {message && <div role="status" style={{ color: 'var(--on-green-2)', fontSize: 14.5, marginBottom: 10 }}>{message}</div>}
+        {error && <div role="alert" style={{ color: 'var(--red-deep)', fontSize: 15, marginBottom: 10 }}>{error}</div>}
+        {message && <div role="status" style={{ color: 'var(--on-green-2)', fontSize: 15, marginBottom: 10 }}>{message}</div>}
 
         {loading ? (
           <div className="page-loading">Loading PXIL orders…</div>
         ) : (
           <>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
                 <thead>
                   <tr>
-                    {columns.map(([key, label]) => (
-                      <th key={key} style={thStyle} onClick={() => toggleSort(key)}>
-                        {label}{' '}
-                        <span style={{ opacity: sortKey === key ? 1 : 0.45 }}>
-                          {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
-                        </span>
-                      </th>
-                    ))}
-                    <th style={{ ...thStyle, cursor: 'default' }}>Action</th>
-                    <th style={thStyle} onClick={() => toggleSort('created_at')}>
-                      Created On{' '}
-                      <span style={{ opacity: sortKey === 'created_at' ? 1 : 0.45 }}>
-                        {sortKey === 'created_at' && sortDir === 'asc' ? '▲' : '▼'}
-                      </span>
-                    </th>
+                    {columns.map(([key, label]) => sortHeader(key, label))}
+                    <th scope="col" style={thStyle}>Action</th>
+                    {sortHeader('created_at', 'Created On')}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
-                      <td colSpan={10} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No PXIL orders yet.{' '}
-                        <Link to="/trading/pxil/create">Create one</Link>
+                      <td colSpan={columns.length + 2} style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)' }}>
+                        {rows.length > 0 ? (
+                          <>No order matches “{search}”. Clear the search to see all {rows.length} orders.</>
+                        ) : (
+                          <>
+                            No PXIL orders yet.{' '}
+                            <Link to="/trading/pxil/create">Create one</Link>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filtered.map((r, idx) => (
@@ -284,10 +318,10 @@ export default function PxilOrderSummary() {
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{ color: 'var(--on-blue)', fontWeight: 500 }}>{r.reference_no}</span>
                       </td>
+                      <td style={{ padding: '10px 12px' }}>{r.contract_id || '—'}</td>
                       <td style={{ padding: '10px 12px' }}>{r.product_code}</td>
-                      <td style={{ padding: '10px 12px', fontSize: 15 }}>{r.contract_id || '—'}</td>
-                      <td style={{ padding: '10px 12px' }}>{r.quantity}</td>
-                      <td style={{ padding: '10px 12px' }}>{r.price}</td>
+                      <td style={numCell}>{r.quantity}</td>
+                      <td style={numCell}>{r.price}</td>
                       <td style={{ padding: '10px 12px' }}>{fmtDate(r.delivery_date_from)}</td>
                       <td style={{ padding: '10px 12px' }}>{fmtDate(r.delivery_date_to)}</td>
                       <td style={{ padding: '10px 12px' }}>{fmtTime(r.from_time)}</td>
@@ -300,15 +334,22 @@ export default function PxilOrderSummary() {
                               <div style={{ fontWeight: 400, color: 'var(--slate-600)' }}>{r.bid_ids.length} bid{r.bid_ids.length > 1 ? 's' : ''} linked</div>
                             )}
                           </div>
-                        ) : (
-                          <WriteOnly><button
+                        ) : r.status === 'CREATED' && canWrite ? (
+                          <button
                             type="button"
                             className="btn btn-sm btn-primary"
-                            disabled={busyId === r.id || r.status !== 'CREATED'}
+                            disabled={busyId === r.id}
                             onClick={() => placeBid(r.id)}
                           >
-                            {busyId === r.id ? '…' : 'Place Bid'}
-                          </button></WriteOnly>
+                            {busyId === r.id ? 'Placing…' : 'Place Bid'}
+                          </button>
+                        ) : (
+                          // Place Bid only applies to a CREATED order and a
+                          // desk user who may write; anywhere else the status
+                          // is said in words, not as a dead or missing button.
+                          <span data-testid="pxil-order-status" style={{ fontSize: 15, color: 'var(--text-muted)' }}>
+                            {statusLabel(r.status)}
+                          </span>
                         )}
                       </td>
                       <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{fmtCreated(r.created_at)}</td>
@@ -318,7 +359,9 @@ export default function PxilOrderSummary() {
               </table>
             </div>
             <div style={{ marginTop: 12, fontSize: 15, color: 'var(--slate-500)' }}>
-              Showing 1 to {filtered.length} of {filtered.length} entries.
+              {search.trim()
+                ? `Showing ${filtered.length} of ${rows.length} orders.`
+                : `Showing ${filtered.length} order${filtered.length === 1 ? '' : 's'}.`}
             </div>
           </>
         )}

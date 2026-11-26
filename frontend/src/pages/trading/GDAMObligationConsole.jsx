@@ -25,6 +25,10 @@ function downloadCsv(filename, rows) {
   URL.revokeObjectURL(url);
 }
 
+// Numeric cells in the shared Table: right-aligned with even-width digits so a
+// column of MWh or rupees lines up by place value.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+
 function statusBadge(status) {
   if (status === 'CLEARED') return <Badge type="success">Cleared</Badge>;
   if (status === 'PARTIALLY_CLEARED') return <Badge type="warning">Partial</Badge>;
@@ -83,16 +87,16 @@ export default function GDAMObligationConsole({ product = 'GDAM' }) {
     { key: 'client_name', label: 'Client' },
     { key: 'delivery_date', label: 'Delivery Date' },
     { key: 'exchange', label: 'Exchange' },
-    { key: 'cleared_mwh', label: 'Cleared (MWh)', render: (r) => fmtNumber(r.cleared_mwh, 3) },
-    { key: 'avg_price', label: 'Avg MCP (₹/kWh)', render: (r) => (r.avg_price == null ? '—' : fmtNumber(r.avg_price, 2)) },
-    { key: 'trade_value', label: 'Value (₹)', render: (r) => fmtNumber(r.trade_value, 2) },
+    { key: 'cleared_mwh', label: 'Cleared (MWh)', render: (r) => <span style={NUM}>{fmtNumber(r.cleared_mwh, 3)}</span> },
+    { key: 'avg_price', label: 'Avg MCP (₹/kWh)', render: (r) => <span style={NUM}>{r.avg_price == null ? '—' : fmtNumber(r.avg_price, 2)}</span> },
+    { key: 'trade_value', label: 'Value (₹)', render: (r) => <span style={NUM}>{fmtNumber(r.trade_value, 2)}</span> },
     { key: 'status', label: 'Status', render: (r) => statusBadge(r.status) },
     {
       key: 'view',
       label: 'View',
       render: (r) => (
-        <button type="button" className="icon-btn" onClick={() => openDetail(r)} style={{ color: 'var(--sky)', background: 'none', border: 'none', cursor: 'pointer' }}>
-          Blocks
+        <button type="button" className="icon-btn" onClick={() => openDetail(r)} aria-label={`View blocks for ${r.client_name} on ${r.delivery_date}`} style={{ color: 'var(--sky)', background: 'none', border: 'none', cursor: 'pointer', font: 'inherit' }}>
+          View blocks
         </button>
       ),
     },
@@ -136,7 +140,7 @@ export default function GDAMObligationConsole({ product = 'GDAM' }) {
             <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="gdam-ob-to">To</label>
             <input id="gdam-ob-to" type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
           </div>
-          <button type="button" className="btn btn-outline" onClick={load}>Search</button>
+          <button type="button" className="btn btn-outline" onClick={load}>Show obligations</button>
           <button type="button" className="btn btn-outline" onClick={exportCsv} disabled={!rows.length} style={{ marginLeft: 'auto' }}>
             Export CSV
           </button>
@@ -152,12 +156,17 @@ export default function GDAMObligationConsole({ product = 'GDAM' }) {
         {loading ? (
           <div style={{ padding: 32, textAlign: 'center', color: 'var(--slate-500)' }}>Loading obligations…</div>
         ) : (
-          <Table columns={columns} data={rows} />
+          <Table
+            columns={columns}
+            data={rows}
+            caption={`${product} obligation`}
+            emptyMessage="No cleared obligations in this period. Widen the dates or pick another exchange, then press Show obligations."
+          />
         )}
       </Card>
 
       {detail && (
-        <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 560, background: 'var(--surface)', zIndex: 9999, boxShadow: '-5px 0 25px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column' }}>
+        <div role="dialog" aria-label={`Blocks for ${detail.client_name}`} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: 560, maxWidth: '100vw', background: 'var(--surface)', zIndex: 9999, boxShadow: '-5px 0 25px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: 20, background: 'var(--slate-50)', borderBottom: '1px solid var(--slate-100)' }}>
             <div>
               <h3 style={{ margin: 0 }}>{detail.client_name}</h3>
@@ -165,7 +174,7 @@ export default function GDAMObligationConsole({ product = 'GDAM' }) {
                 {detail.exchange} · {detail.delivery_date} · {fmtNumber(detail.cleared_mwh, 3)} MWh · ₹{fmtNumber(detail.trade_value, 2)}
               </div>
             </div>
-            <button type="button" onClick={() => setDetail(null)} style={{ background: 'none', border: 'none', fontSize: 24, cursor: 'pointer', lineHeight: 1 }}>&times;</button>
+            <button type="button" aria-label="Close blocks panel" onClick={() => setDetail(null)} style={{ background: 'none', border: 'none', fontSize: 24, cursor: 'pointer', lineHeight: 1, color: 'inherit' }}><span aria-hidden="true">&times;</span></button>
           </div>
           <div style={{ flex: 1, padding: 16, overflowY: 'auto' }}>
             {detailLoading ? (
@@ -173,9 +182,9 @@ export default function GDAMObligationConsole({ product = 'GDAM' }) {
             ) : !detailBlocks?.length ? (
               <div style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>No blocks on this day.</div>
             ) : (
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15, fontVariantNumeric: 'tabular-nums' }}>
                 <thead>
-                  <tr style={{ background: '#343a40', color: '#fff' }}>
+                  <tr style={{ background: 'var(--slate-800)', color: 'var(--surface)' }}>
                     <th scope="col" style={{ padding: 8, textAlign: 'left' }}>Time</th>
                     <th scope="col" style={{ padding: 8, textAlign: 'right' }}>Bid MW</th>
                     <th scope="col" style={{ padding: 8, textAlign: 'right' }}>Cleared MW</th>

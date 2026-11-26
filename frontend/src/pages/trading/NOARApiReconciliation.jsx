@@ -43,6 +43,10 @@ function defaultRange() {
 
 // One pull covers at most a quarter (the server's MAX_PULL_DAYS).
 const MAX_PULL_DAYS = 92;
+// Numeric columns of the shared Table: right-aligned, figures in even widths.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const num = (label) => <span style={NUM}>{label}</span>;
+
 const spanDays = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) + 1;
 
 export default function NOARApiReconciliation() {
@@ -145,8 +149,8 @@ export default function NOARApiReconciliation() {
       header: 'Delivery',
       render: (r) => (r.from_date === r.to_date ? fmtDate(r.from_date) : `${fmtDate(r.from_date)} – ${fmtDate(r.to_date)}`),
     },
-    { key: 'applied_mwh', header: 'Applied (MWh)', render: (r) => fmtNumber(r.applied_mwh) },
-    { key: 'approved_mwh', header: 'Approved (MWh)', render: (r) => fmtNumber(r.approved_mwh) },
+    { key: 'applied_mwh', header: num('Applied (MWh)'), render: (r) => num(fmtNumber(r.applied_mwh)) },
+    { key: 'approved_mwh', header: num('Approved (MWh)'), render: (r) => num(fmtNumber(r.approved_mwh)) },
     { key: 'approval_no', header: 'Approval No. (NOAR)', render: (r) => r.approval_no || <span className="muted">—</span> },
     {
       key: 'agreement',
@@ -166,7 +170,7 @@ export default function NOARApiReconciliation() {
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => <button type="button" className="btn btn-xs btn-outline" onClick={() => setViewing(r)}>View</button>,
+      render: (r) => <button type="button" className="btn btn-xs btn-outline" aria-label={`View application ${r.application_no}`} onClick={() => setViewing(r)}>View</button>,
     },
   ];
 
@@ -217,10 +221,10 @@ export default function NOARApiReconciliation() {
         <Card title="Pull a date range from NOAR" style={{ marginBottom: 20 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 16, alignItems: 'end' }}>
             <Field label="From (delivery)" required>
-              <input type="date" className="input" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
+              <input type="date" name="from_date" className="input" value={range.from} onChange={(e) => setRange({ ...range, from: e.target.value })} />
             </Field>
             <Field label="To (delivery)" required>
-              <input type="date" className="input" value={range.to} min={range.from || undefined} onChange={(e) => setRange({ ...range, to: e.target.value })} />
+              <input type="date" name="to_date" className="input" value={range.to} min={range.from || undefined} onChange={(e) => setRange({ ...range, to: e.target.value })} />
             </Field>
             <div>
               <button type="button" className="btn btn-primary" onClick={runSync} disabled={syncing}>
@@ -265,7 +269,7 @@ export default function NOARApiReconciliation() {
           <div style={{ display: 'grid', gap: 20 }}>
             <div>
               <h4 style={{ margin: '0 0 12px' }}>As NOAR holds it</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 14.5 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 15 }}>
                 <div><strong>Applicant:</strong> {viewing.applicant_name || '—'}</div>
                 <div><strong>Approval No.:</strong> {viewing.approval_no || 'None yet'}</div>
                 <div><strong>Seller:</strong> {viewing.seller_name || '—'}</div>
@@ -288,21 +292,21 @@ export default function NOARApiReconciliation() {
             <div>
               <h4 style={{ margin: '0 0 12px' }}>Against our record</h4>
               {detail?.transaction ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 14.5 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 15 }}>
                   <div><strong>Transaction:</strong> {detail.transaction.id}</div>
                   <div><strong>Counterparty:</strong> {detail.transaction.counterparty}</div>
                   <div><strong>Our status:</strong> {detail.transaction.noar_status}</div>
                   <div><strong>Our approval No.:</strong> {detail.transaction.noar_contract_no || 'Not recorded'}</div>
                 </div>
               ) : (
-                <p className="muted" style={{ fontSize: 14.5 }}>
+                <p className="muted" style={{ fontSize: 15 }}>
                   No bilateral transaction carries this application number. Either it was filed
                   outside the platform, or the number was never recorded against the deal.
                 </p>
               )}
 
               {(detail?.differences || []).length > 0 && (
-                <ul style={{ marginTop: 12, fontSize: 14.5 }}>
+                <ul style={{ marginTop: 12, fontSize: 15 }}>
                   {detail.differences.map((d) => (
                     <li key={d.kind} style={{ marginBottom: 6 }}>
                       <Badge type={KIND_TONE[d.kind] || 'warning'}>{KIND_LABEL[d.kind] || d.kind}</Badge>
@@ -320,10 +324,10 @@ export default function NOARApiReconciliation() {
                   columns={[
                     { key: 'from_date', header: 'From', render: (r) => fmtDate(r.from_date) },
                     { key: 'to_date', header: 'To', render: (r) => fmtDate(r.to_date) },
-                    { key: 'from_block', header: 'From Block' },
-                    { key: 'to_block', header: 'To Block' },
-                    { key: 'mw', header: 'MW', render: (r) => fmtNumber(r.mw) },
-                    { key: 'mwh', header: 'MWh', render: (r) => fmtNumber(r.mwh) },
+                    { key: 'from_block', header: num('From Block'), render: (r) => num(r.from_block) },
+                    { key: 'to_block', header: num('To Block'), render: (r) => num(r.to_block) },
+                    { key: 'mw', header: num('MW'), render: (r) => num(fmtNumber(r.mw)) },
+                    { key: 'mwh', header: num('MWh'), render: (r) => num(fmtNumber(r.mwh)) },
                   ]}
                   data={(viewing.approved_summary?.length ? viewing.approved_summary : viewing.applied_summary).map((s, i) => ({ id: `blk-${i}`, ...s }))}
                   emptyMessage="No block-wise summary was returned."
@@ -341,8 +345,8 @@ export default function NOARApiReconciliation() {
                   columns={[
                     { key: 'revision_no', header: 'Rev.' },
                     { key: 'approval_no', header: 'Approval No.', render: (r) => r.approval_no || '—' },
-                    { key: 'applied_mwh', header: 'Applied (MWh)', render: (r) => fmtNumber(r.applied_mwh) },
-                    { key: 'approved_mwh', header: 'Approved (MWh)', render: (r) => fmtNumber(r.approved_mwh) },
+                    { key: 'applied_mwh', header: num('Applied (MWh)'), render: (r) => num(fmtNumber(r.applied_mwh)) },
+                    { key: 'approved_mwh', header: num('Approved (MWh)'), render: (r) => num(fmtNumber(r.approved_mwh)) },
                     { key: 'synced_at', header: 'Pulled', render: (r) => fmtDate(r.synced_at) },
                   ]}
                   data={detail.revisions}

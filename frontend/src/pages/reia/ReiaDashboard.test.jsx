@@ -144,3 +144,32 @@ describe('REIA dashboard — the CP-58-61 figures', () => {
     expect(host.textContent).not.toMatch(/Over 90 days/);
   });
 });
+
+describe('REIA dashboard — the work first, the rest one click away', () => {
+  it('shows four headline figures, then the other figures folded under All figures', async () => {
+    await render();
+    const headline = host.querySelector('.kpi-grid');
+    const labels = [...headline.querySelectorAll('.stat-card')].map((c) => c.textContent);
+    expect(labels).toHaveLength(4);
+    expect(labels.join(' ')).toMatch(/Pending Approvals.*Overdue Invoices.*Receivables \(from Buyers\).*Payables \(to Sellers\)/);
+    const more = [...host.querySelectorAll('details.calm-more')];
+    const figures = more.find((d) => d.querySelector('summary').textContent.startsWith('All figures'));
+    expect(figures).toBeTruthy();
+    expect(figures.textContent).toMatch(/Active Contracts/);
+    expect(figures.textContent).toMatch(/LPS Recovered/);
+    expect(figures.textContent).not.toMatch(/Pending Approvals/);
+    // Simple view is on by default: the figures and charts start folded, the diagram is a button.
+    expect(figures.open).toBe(false);
+    expect(more.some((d) => d.querySelector('summary').textContent.startsWith('Charts'))).toBe(true);
+    expect(host.textContent).toMatch(/Show the contract flow/);
+  });
+
+  it('greets the user under the title and keeps both header buttons secondary', async () => {
+    await render();
+    expect(host.querySelector('.page-header h1').textContent).toBe('REIA Billing & Settlement Dashboard');
+    expect(host.querySelector('.page-subtitle').textContent).toMatch(/^Good (morning|afternoon|evening)\. Here is what needs you today\.$/);
+    const buttons = [...host.querySelectorAll('.page-actions button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Download PDF Snapshot', 'Billing Reports']);
+    expect(buttons.every((b) => b.classList.contains('btn-secondary'))).toBe(true);
+  });
+});

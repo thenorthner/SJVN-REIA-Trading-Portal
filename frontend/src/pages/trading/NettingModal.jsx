@@ -55,13 +55,13 @@ export default function NettingModal({ open, clients, onClose, onApplied }) {
     <Modal open={open} onClose={onClose} title="Set-off / netting" width={640}>
       <div className="form-grid">
         <Field label="Client" required>
-          <select value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })}>
+          <select name="client_id" value={form.client_id} onChange={(e) => setForm({ ...form, client_id: e.target.value })}>
             <option value="">Select client</option>
             {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
         <Field label="Month" required>
-          <input type="month" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
+          <input type="month" name="period" autoComplete="off" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />
         </Field>
       </div>
 
@@ -113,7 +113,7 @@ export default function NettingModal({ open, clients, onClose, onApplied }) {
               </tbody>
             </table>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: 14.5, marginBottom: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: 15, fontVariantNumeric: 'tabular-nums', marginBottom: 8 }}>
             <div>Set off<br /><strong>{rs(position.set_off)}</strong></div>
             <div>Client still owes<br /><strong>{rs(position.after.client_owes)}</strong></div>
             <div>SJVN still owes<br /><strong>{rs(position.after.sjvn_owes)}</strong></div>

@@ -31,6 +31,32 @@ function FormSection({ title, children }) {
   );
 }
 
+// A group of radios is a fieldset with a legend, not a label wrapped round
+// more labels.
+function RadioGroup({ legend, required, name, options, value, onChange }) {
+  return (
+    <fieldset className="field" style={{ border: 0, padding: 0, margin: '0 0 14px', minWidth: 0 }}>
+      <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>
+        {legend}
+        {required && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--red)' }}> *</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        )}
+      </legend>
+      <div style={{ display: 'flex', gap: 16, minHeight: 36, alignItems: 'center' }}>
+        {options.map((opt) => (
+          <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
+            <input type="radio" name={name} value={opt} checked={value === opt} onChange={() => onChange(opt)} />
+            {opt}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 const EXCHANGE_BILL_TYPES = [
   ['EXCHANGE_ENERGY', 'Raise Energy Bill'],
   ['EXCHANGE_OA', 'Raise Open Access Bill'],
@@ -180,7 +206,7 @@ export default function ExchangeContractDetail() {
       const data = err.response?.data || {};
       setBillMsg({
         ok: false,
-        text: data.error || 'Failed to raise the bill.',
+        text: data.error || 'Could not raise the bill. Check the supply period and try again.',
         warnings: data.warnings || [],
       });
     } finally {
@@ -242,7 +268,7 @@ export default function ExchangeContractDetail() {
       setForm(toForm(updated));
       setSearchParams({});
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to update contract.');
+      setError(err.response?.data?.error || 'Could not save the contract. Check the fields above and try again.');
     } finally {
       setBusy(false);
     }
@@ -253,7 +279,7 @@ export default function ExchangeContractDetail() {
     return (
       <div style={{ padding: 20 }}>
         <Card>
-          <p style={{ color: 'var(--on-red)' }}>{error || 'Not found'}</p>
+          <p style={{ color: 'var(--on-red)' }}>{error || 'Contract not found. Go back to the summary and open it from the list.'}</p>
           <button type="button" className="btn btn-outline" onClick={() => navigate('/trading/exchange/contracts')}>Back to summary</button>
         </Card>
       </div>
@@ -279,30 +305,30 @@ export default function ExchangeContractDetail() {
           <FormSection title="Exchange Contract">
             {editing ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                <Field label="Contract Type"><input className="input" value={form.contract_type} disabled /></Field>
+                <Field label="Contract Type"><input className="input" name="contract_type" value={form.contract_type} disabled /></Field>
                 <Field label="LoA/Contract No" required>
-                  <input className="input" value={form.loa_no} onChange={(e) => set('loa_no', e.target.value)} required />
+                  <input className="input" name="loa_no" autoComplete="off" spellCheck={false} value={form.loa_no} onChange={(e) => set('loa_no', e.target.value)} required />
                 </Field>
                 <Field label="Portfolio ID" required>
-                  <input className="input" value={form.portfolio_id} onChange={(e) => set('portfolio_id', e.target.value)} required />
+                  <input className="input" name="portfolio_id" autoComplete="off" spellCheck={false} value={form.portfolio_id} onChange={(e) => set('portfolio_id', e.target.value)} required />
                 </Field>
                 <Field label="Start Date Of Contract" required>
-                  <input type="date" className="input" value={form.start_date} onChange={(e) => set('start_date', e.target.value)} required />
+                  <input type="date" className="input" name="start_date" value={form.start_date} onChange={(e) => set('start_date', e.target.value)} required />
                 </Field>
                 <Field label="PPA NO." required>
-                  <input className="input" value={form.ppa_no} onChange={(e) => set('ppa_no', e.target.value)} required />
+                  <input className="input" name="ppa_no" autoComplete="off" spellCheck={false} value={form.ppa_no} onChange={(e) => set('ppa_no', e.target.value)} required />
                 </Field>
                 <Field label="End Date Of Contract" required>
-                  <input type="date" className="input" value={form.end_date} onChange={(e) => set('end_date', e.target.value)} required />
+                  <input type="date" className="input" name="end_date" value={form.end_date} onChange={(e) => set('end_date', e.target.value)} required />
                 </Field>
                 <Field label="Compensation (%)" required>
-                  <input type="number" step="any" className="input" value={form.compensation} onChange={(e) => set('compensation', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="compensation" value={form.compensation} onChange={(e) => set('compensation', e.target.value)} required />
                 </Field>
                 <Field label="Late Payment Surcharge(LPS)(%)" required>
-                  <input type="number" step="any" className="input" value={form.late_payment_surcharge} onChange={(e) => set('late_payment_surcharge', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="late_payment_surcharge" value={form.late_payment_surcharge} onChange={(e) => set('late_payment_surcharge', e.target.value)} required />
                 </Field>
                 <Field label="Rebate (%)" required>
-                  <input type="number" step="any" className="input" value={form.rebate} onChange={(e) => set('rebate', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="rebate" value={form.rebate} onChange={(e) => set('rebate', e.target.value)} required />
                 </Field>
               </div>
             ) : (
@@ -327,40 +353,24 @@ export default function ExchangeContractDetail() {
           <FormSection title="Application Details">
             {editing ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                <Field label="Buyer/Seller?" required>
-                  <div style={{ display: 'flex', gap: 16, height: 36, alignItems: 'center' }}>
-                    {['Buyer', 'Seller'].map((opt) => (
-                      <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
-                        <input type="radio" name="side" checked={form.side === opt} onChange={() => set('side', opt)} />
-                        {opt}
-                      </label>
-                    ))}
-                  </div>
-                </Field>
-                <Field label="Carry Over" required>
-                  <div style={{ display: 'flex', gap: 16, height: 36, alignItems: 'center' }}>
-                    {['Yes', 'No'].map((opt) => (
-                      <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
-                        <input type="radio" name="carry_over" checked={form.carry_over === opt} onChange={() => set('carry_over', opt)} />
-                        {opt}
-                      </label>
-                    ))}
-                  </div>
-                </Field>
+                <RadioGroup legend="Buyer/Seller?" required name="side" options={['Buyer', 'Seller']}
+                  value={form.side} onChange={(opt) => set('side', opt)} />
+                <RadioGroup legend="Carry Over" required name="carry_over" options={['Yes', 'No']}
+                  value={form.carry_over} onChange={(opt) => set('carry_over', opt)} />
                 <Field label="Client Name" required>
-                  <select className="input" value={form.client_id} onChange={(e) => onClientChange(e.target.value)}>
+                  <select className="input" name="client_id" value={form.client_id} onChange={(e) => onClientChange(e.target.value)}>
                     <option value="">{form.client_name || 'Select client'}</option>
                     {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </select>
                 </Field>
                 <Field label="Concerned SLDC">
-                  <input className="input" value={form.concerned_sldc} onChange={(e) => set('concerned_sldc', e.target.value)} />
+                  <input className="input" name="concerned_sldc" autoComplete="off" value={form.concerned_sldc} onChange={(e) => set('concerned_sldc', e.target.value)} />
                 </Field>
                 <Field label="Region">
-                  <input className="input" value={form.region} onChange={(e) => set('region', e.target.value)} />
+                  <input className="input" name="region" autoComplete="off" value={form.region} onChange={(e) => set('region', e.target.value)} />
                 </Field>
                 <Field label="Product Point" required>
-                  <select className="input" value={form.product} onChange={(e) => set('product', e.target.value)} required>
+                  <select className="input" name="product" value={form.product} onChange={(e) => set('product', e.target.value)} required>
                     <option value="">Select</option>
                     {['DAM', 'RTM', 'GDAM', 'GTAM', 'TAM', 'Intra Day', 'Contingency'].map((p) => (
                       <option key={p} value={p}>{p}</option>
@@ -368,23 +378,15 @@ export default function ExchangeContractDetail() {
                   </select>
                 </Field>
                 <Field label="Bidding Type" required>
-                  <select className="input" value={form.bidding_type} onChange={(e) => set('bidding_type', e.target.value)} required>
+                  <select className="input" name="bidding_type" value={form.bidding_type} onChange={(e) => set('bidding_type', e.target.value)} required>
                     <option value="">Select</option>
                     {['Single Bid', 'Block Bid', 'Linked Bid'].map((p) => (
                       <option key={p} value={p}>{p}</option>
                     ))}
                   </select>
                 </Field>
-                <Field label="Is source of energy renewable?">
-                  <div style={{ display: 'flex', gap: 16, height: 36, alignItems: 'center' }}>
-                    {['Yes', 'No'].map((opt) => (
-                      <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
-                        <input type="radio" name="is_renewable" checked={form.is_renewable === opt} onChange={() => set('is_renewable', opt)} />
-                        {opt}
-                      </label>
-                    ))}
-                  </div>
-                </Field>
+                <RadioGroup legend="Is source of energy renewable?" name="is_renewable" options={['Yes', 'No']}
+                  value={form.is_renewable} onChange={(opt) => set('is_renewable', opt)} />
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 32px' }}>
@@ -406,25 +408,25 @@ export default function ExchangeContractDetail() {
           <FormSection title="Order Details">
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', minWidth: 900, borderCollapse: 'collapse', textAlign: 'left', fontSize: 14.5 }}>
-                <thead style={{ background: '#101a2e', color: '#fff' }}>
+                <thead style={{ background: 'var(--slate-100)', color: 'var(--text)' }}>
                   <tr>
                     <th colSpan="2" style={{ padding: 8, textAlign: 'center' }}>Date</th>
                     <th colSpan="2" style={{ padding: 8, textAlign: 'center' }}>Hours</th>
                     <th style={{ padding: 8 }}>Rate Type</th>
-                    <th style={{ padding: 8 }}>Rate (INR/MWh) *</th>
-                    <th style={{ padding: 8 }}>Quantum (MW) *</th>
+                    <th style={{ padding: 8, textAlign: 'right' }}>Rate (INR/MWh) *</th>
+                    <th style={{ padding: 8, textAlign: 'right' }}>Quantum (MW) *</th>
                     <th style={{ padding: 8 }}>Variation</th>
                     {editing && <th style={{ padding: 8, textAlign: 'center' }}>
-                      <button type="button" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '2px 8px' }} onClick={addScheduleRow}>+</button>
+                      <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={addScheduleRow} aria-label="Add schedule row"><span aria-hidden="true">+</span></button>
                     </th>}
                   </tr>
-                  <tr style={{ background: '#7eb3de', fontSize: 14.5, fontWeight: 500 }}>
+                  <tr style={{ background: 'var(--t-blue-50)', color: 'var(--on-blue)', fontSize: 14.5, fontWeight: 500 }}>
                     <th style={{ padding: '4px 8px' }}>From *</th>
                     <th style={{ padding: '4px 8px' }}>To *</th>
                     <th style={{ padding: '4px 8px' }}>From *</th>
                     <th style={{ padding: '4px 8px' }}>To *</th>
                     <th /><th /><th /><th />
-                    {editing && <th />}
+                    {editing && <th><span className="sr-only">Row actions</span></th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -432,32 +434,32 @@ export default function ExchangeContractDetail() {
                     <tr key={row.id} style={{ borderBottom: '1px solid var(--slate-200)' }}>
                       {editing ? (
                         <>
-                          <td style={{ padding: 4 }}><input type="date" className="input" style={{ width: 130, padding: 4 }} value={row.date_from} onChange={(e) => updateScheduleRow(idx, 'date_from', e.target.value)} required /></td>
-                          <td style={{ padding: 4 }}><input type="date" className="input" style={{ width: 130, padding: 4 }} value={row.date_to} onChange={(e) => updateScheduleRow(idx, 'date_to', e.target.value)} required /></td>
+                          <td style={{ padding: 4 }}><input type="date" className="input" name={`date_from_${idx}`} aria-label={`Date from, row ${idx + 1}`} style={{ width: 130, padding: 4 }} value={row.date_from} onChange={(e) => updateScheduleRow(idx, 'date_from', e.target.value)} required /></td>
+                          <td style={{ padding: 4 }}><input type="date" className="input" name={`date_to_${idx}`} aria-label={`Date to, row ${idx + 1}`} style={{ width: 130, padding: 4 }} value={row.date_to} onChange={(e) => updateScheduleRow(idx, 'date_to', e.target.value)} required /></td>
                           <td style={{ padding: 4 }}>
-                            <select className="input" style={{ width: 90, padding: 4 }} value={row.time_from} onChange={(e) => updateScheduleRow(idx, 'time_from', e.target.value)}>
+                            <select className="input" name={`time_from_${idx}`} aria-label={`Hours from, row ${idx + 1}`} style={{ width: 90, padding: 4 }} value={row.time_from} onChange={(e) => updateScheduleRow(idx, 'time_from', e.target.value)}>
                               {TIME_BLOCKS.map((t) => <option key={t} value={t}>{t}</option>)}
                             </select>
                           </td>
                           <td style={{ padding: 4 }}>
-                            <select className="input" style={{ width: 90, padding: 4 }} value={row.time_to} onChange={(e) => updateScheduleRow(idx, 'time_to', e.target.value)}>
+                            <select className="input" name={`time_to_${idx}`} aria-label={`Hours to, row ${idx + 1}`} style={{ width: 90, padding: 4 }} value={row.time_to} onChange={(e) => updateScheduleRow(idx, 'time_to', e.target.value)}>
                               {TIME_BLOCKS.map((t) => <option key={t} value={t}>{t}</option>)}
                             </select>
                           </td>
                           <td style={{ padding: 4 }}>
-                            <select className="input" style={{ padding: 4 }} value={row.rate_type} onChange={(e) => updateScheduleRow(idx, 'rate_type', e.target.value)}>
+                            <select className="input" name={`rate_type_${idx}`} aria-label={`Rate type, row ${idx + 1}`} style={{ padding: 4 }} value={row.rate_type} onChange={(e) => updateScheduleRow(idx, 'rate_type', e.target.value)}>
                               <option value="">select</option>
                               <option value="Fixed">Fixed</option>
                               <option value="Variable">Variable</option>
                               <option value="Exchange linked">Exchange linked</option>
                             </select>
                           </td>
-                          <td style={{ padding: 4 }}><input type="number" step="any" className="input" style={{ padding: 4 }} value={row.rate} onChange={(e) => updateScheduleRow(idx, 'rate', e.target.value)} required /></td>
-                          <td style={{ padding: 4 }}><input type="number" step="any" className="input" style={{ padding: 4 }} value={row.quantum} onChange={(e) => updateScheduleRow(idx, 'quantum', e.target.value)} required /></td>
-                          <td style={{ padding: 4 }}><input type="text" className="input" style={{ padding: 4 }} value={row.variation} onChange={(e) => updateScheduleRow(idx, 'variation', e.target.value)} /></td>
+                          <td style={{ padding: 4 }}><input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name={`rate_${idx}`} aria-label={`Rate (INR/MWh), row ${idx + 1}`} style={{ padding: 4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} value={row.rate} onChange={(e) => updateScheduleRow(idx, 'rate', e.target.value)} required /></td>
+                          <td style={{ padding: 4 }}><input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name={`quantum_${idx}`} aria-label={`Quantum (MW), row ${idx + 1}`} style={{ padding: 4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} value={row.quantum} onChange={(e) => updateScheduleRow(idx, 'quantum', e.target.value)} required /></td>
+                          <td style={{ padding: 4 }}><input type="text" className="input" name={`variation_${idx}`} aria-label={`Variation, row ${idx + 1}`} autoComplete="off" style={{ padding: 4 }} value={row.variation} onChange={(e) => updateScheduleRow(idx, 'variation', e.target.value)} /></td>
                           <td style={{ padding: 4, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            <button type="button" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '2px 8px', marginRight: 4 }} onClick={addScheduleRow}>+</button>
-                            <button type="button" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '2px 8px' }} onClick={() => removeScheduleRow(idx)}>×</button>
+                            <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px', marginRight: 4 }} onClick={addScheduleRow} aria-label="Add schedule row"><span aria-hidden="true">+</span></button>
+                            <button type="button" className="btn btn-sm btn-danger" style={{ padding: '2px 8px' }} onClick={() => removeScheduleRow(idx)} aria-label={`Remove schedule row ${idx + 1}`}><span aria-hidden="true">×</span></button>
                           </td>
                         </>
                       ) : (
@@ -467,8 +469,8 @@ export default function ExchangeContractDetail() {
                           <td style={{ padding: '8px' }}>{row.time_from || '—'}</td>
                           <td style={{ padding: '8px' }}>{row.time_to || '—'}</td>
                           <td style={{ padding: '8px' }}>{row.rate_type || '—'}</td>
-                          <td style={{ padding: '8px' }}>{row.rate ?? '—'}</td>
-                          <td style={{ padding: '8px' }}>{row.quantum ?? '—'}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.rate ?? '—'}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{row.quantum ?? '—'}</td>
                           <td style={{ padding: '8px' }}>{row.variation ?? '—'}</td>
                         </>
                       )}
@@ -482,7 +484,7 @@ export default function ExchangeContractDetail() {
           <FormSection title="Billing Cycle">
             {editing ? (
               <Field label="Billing Type" required>
-                <select className="input" value={form.billing_type} onChange={(e) => set('billing_type', e.target.value)} required>
+                <select className="input" name="billing_type" value={form.billing_type} onChange={(e) => set('billing_type', e.target.value)} required>
                   <option value="">Select</option>
                   <option value="Weekly">Weekly</option>
                   <option value="Fortnightly">Fortnightly</option>
@@ -498,22 +500,22 @@ export default function ExchangeContractDetail() {
             {editing ? (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
                 <Field label="Bank Guarantee (Rs.)" required>
-                  <input type="number" step="any" className="input" value={form.bank_guarantee} onChange={(e) => set('bank_guarantee', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="bank_guarantee" value={form.bank_guarantee} onChange={(e) => set('bank_guarantee', e.target.value)} required />
                 </Field>
                 <Field label="Bank Guarantee Validity Period" required>
-                  <input type="date" className="input" value={form.bank_guarantee_validity} onChange={(e) => set('bank_guarantee_validity', e.target.value)} required />
+                  <input type="date" className="input" name="bank_guarantee_validity" value={form.bank_guarantee_validity} onChange={(e) => set('bank_guarantee_validity', e.target.value)} required />
                 </Field>
                 <Field label="Client Registration Fee (Rs.)" required>
-                  <input type="number" step="any" className="input" value={form.client_registration_fee} onChange={(e) => set('client_registration_fee', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="client_registration_fee" value={form.client_registration_fee} onChange={(e) => set('client_registration_fee', e.target.value)} required />
                 </Field>
                 <Field label="Trading Margin (Rs/KWh)" required>
-                  <input type="number" step="any" className="input" value={form.trading_margin} onChange={(e) => set('trading_margin', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="trading_margin" value={form.trading_margin} onChange={(e) => set('trading_margin', e.target.value)} required />
                 </Field>
                 <Field label="Application Fee" required>
-                  <input type="number" step="any" className="input" value={form.application_fee} onChange={(e) => set('application_fee', e.target.value)} required />
+                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="application_fee" value={form.application_fee} onChange={(e) => set('application_fee', e.target.value)} required />
                 </Field>
                 <Field label="Remarks" required>
-                  <textarea className="input" rows={2} value={form.remarks} onChange={(e) => set('remarks', e.target.value)} required />
+                  <textarea className="input" name="remarks" autoComplete="off" rows={2} value={form.remarks} onChange={(e) => set('remarks', e.target.value)} required />
                 </Field>
               </div>
             ) : (
@@ -572,11 +574,11 @@ export default function ExchangeContractDetail() {
 
           <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
             <Field label="Supply from">
-              <input type="date" className="input" value={billPeriod.from}
+              <input type="date" className="input" name="supply_from" value={billPeriod.from}
                 onChange={(e) => setBillPeriod({ ...billPeriod, from: e.target.value })} />
             </Field>
             <Field label="Supply to">
-              <input type="date" className="input" value={billPeriod.to}
+              <input type="date" className="input" name="supply_to" value={billPeriod.to}
                 onChange={(e) => setBillPeriod({ ...billPeriod, to: e.target.value })} />
             </Field>
             <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }}
@@ -607,8 +609,8 @@ export default function ExchangeContractDetail() {
                   ['Client position', `₹${fmtNumber(settlement.money?.client_energy_position)}`, settlement.side === 'Buyer' ? 'buy-side' : 'sell-side'],
                 ].map(([label, value, sub]) => (
                   <div key={label} style={{ padding: '10px 12px', background: 'var(--slate-50)', border: '1px solid var(--slate-200)', borderRadius: 8 }}>
-                    <div style={{ fontSize: 14.5, color: 'var(--slate-500)', textTransform: 'none', letterSpacing: 0.3 }}>{label}</div>
-                    <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2 }}>{value}</div>
+                    <div style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>{label}</div>
+                    <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
                     <div style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>{sub}</div>
                   </div>
                 ))}
@@ -634,7 +636,7 @@ export default function ExchangeContractDetail() {
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {EXCHANGE_BILL_TYPES.map(([type, label]) => (
-                  <WriteOnly key={type}><button type="button" className="btn btn-primary"
+                  <WriteOnly key={type}><button type="button" className={type === 'EXCHANGE_ENERGY' ? 'btn btn-primary' : 'btn btn-outline'}
                     disabled={billBusy === type || (settlement.cleared?.cleared_mwh ?? 0) <= 0}
                     onClick={() => handleRaiseBill(type)}>
                     {billBusy === type ? 'Raising…' : label}
@@ -661,15 +663,15 @@ export default function ExchangeContractDetail() {
               <div style={{ marginTop: 18 }}>
                 <strong style={{ fontSize: 14.5 }}>Bills raised against this contract</strong>
                 {contractInvoices.length === 0 ? (
-                  <p style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 6 }}>None yet.</p>
+                  <p style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 6 }}>No bills raised yet. Raise one with the buttons above once bids have cleared.</p>
                 ) : (
                   <div style={{ marginTop: 8 }}>
                     <Table
                       columns={[
                         { key: 'invoice_no', label: 'Invoice No' },
                         { key: 'bill_type', label: 'Type', render: (r) => billTypeLabel(r.bill_type) },
-                        { key: 'invoice_amount', label: 'Amount', render: (r) => `₹${fmtNumber(r.invoice_amount)}` },
-                        { key: 'quantum_mwh', label: 'MWh', render: (r) => (r.quantum_mwh == null ? '—' : fmtNumber(r.quantum_mwh)) },
+                        { key: 'invoice_amount', label: 'Amount', header: <span style={{ display: 'block', textAlign: 'right' }}>Amount</span>, render: (r) => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>₹{fmtNumber(r.invoice_amount)}</span> },
+                        { key: 'quantum_mwh', label: 'MWh', header: <span style={{ display: 'block', textAlign: 'right' }}>MWh</span>, render: (r) => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.quantum_mwh == null ? '—' : fmtNumber(r.quantum_mwh)}</span> },
                         { key: 'supply_from_date', label: 'Supply', render: (r) => (r.supply_from_date ? `${r.supply_from_date} → ${r.supply_to_date}` : '—') },
                         { key: 'invoice_due_date', label: 'Due' },
                         { key: 'settlement_basis', label: 'Basis', render: (r) => <Badge type={r.settlement_basis === 'FINAL' ? 'success' : 'warning'}>{r.settlement_basis || 'MANUAL'}</Badge> },

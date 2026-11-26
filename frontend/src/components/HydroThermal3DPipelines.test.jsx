@@ -224,8 +224,22 @@ describe('Hydro & Thermal 10 3D Settlement & Operations Pipelines', () => {
   });
 
   describe('9. SjvnMacroEnergyCorridor3D', () => {
-    it('renders full operating fleet and aggregate metrics', () => {
+    // The fleet comes from the stations on record (the component no longer
+    // carries a typed-in fleet), so the test hands it one.
+    const STATIONS = [
+      { id: 'S1', station_name: 'Nathpa Jhakri HPS', project_type: 'Hydro', capacity_mw: 1500, latest_scheduled_mu: 600, latest_billed_cr: 180, latest_collected_cr: 170, overdue_cr: 0 },
+      { id: 'S2', station_name: 'Rampur HPS', project_type: 'Hydro', capacity_mw: 412, latest_scheduled_mu: 160, latest_billed_cr: 50, latest_collected_cr: 48, overdue_cr: 0 },
+      { id: 'S3', station_name: 'Luhri Stage-I HEP', project_type: 'Hydro', capacity_mw: 210, latest_scheduled_mu: 0, latest_billed_cr: 0, latest_collected_cr: 0, overdue_cr: 0 },
+      { id: 'S4', station_name: 'Buxar Thermal Power Project', project_type: 'Thermal', capacity_mw: 1320, latest_scheduled_mu: 700, latest_billed_cr: 300, latest_collected_cr: 250, overdue_cr: 20 },
+    ];
+
+    it('says so when no station is on record', () => {
       render(<SjvnMacroEnergyCorridor3D />);
+      expect(host.textContent).toContain('No stations on record');
+    });
+
+    it('renders full operating fleet and aggregate metrics', () => {
+      render(<SjvnMacroEnergyCorridor3D stations={STATIONS} />);
       expect(host.textContent).toContain('SJVN Fleet-Wide Hydro-Thermal Macro Energy Corridor');
       expect(host.textContent).toContain('Nathpa Jhakri HPS');
       expect(host.textContent).toContain('Rampur HPS');
@@ -234,12 +248,15 @@ describe('Hydro & Thermal 10 3D Settlement & Operations Pipelines', () => {
     });
 
     it('filters fleet between ALL, HYDRO, and THERMAL', () => {
-      render(<SjvnMacroEnergyCorridor3D />);
+      render(<SjvnMacroEnergyCorridor3D stations={STATIONS} />);
       const hydroBtn = Array.from(host.querySelectorAll('button')).find((b) => b.textContent.includes('Hydro Fleet'));
       expect(hydroBtn).toBeDefined();
       act(() => hydroBtn.click());
       expect(host.textContent).toContain('Nathpa Jhakri');
-      expect(host.textContent).not.toContain('Buxar Thermal Power Project');
+      // The header line names the whole fleet; the station cards are what the
+      // filter narrows, so Buxar is left only in that header line.
+      const count = (t) => host.textContent.split(t).length - 1;
+      expect(count('Buxar Thermal Power Project')).toBe(1);
     });
   });
 

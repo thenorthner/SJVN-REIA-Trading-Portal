@@ -31,7 +31,7 @@ const hydroPtcGuide = {
       { k: 'Gross Sale', v: 'Total revenue realized from buyer / exchange clearing price' },
       { k: 'Trading Expense', v: 'Trader margin (e.g. 2-4 paise/kWh) + open access/POSOCO charges' },
       { k: 'Net Amount', v: 'Net receivable amount payable by trader to SJVN' },
-      { k: 'Bill Prefix', v: 'HPTC... generated sequentially on the station contract' },
+      { k: 'Bill Prefix', v: 'HPTC… generated sequentially on the station contract' },
     ],
   },
 

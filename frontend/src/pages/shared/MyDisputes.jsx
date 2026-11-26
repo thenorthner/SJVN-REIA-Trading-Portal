@@ -224,7 +224,7 @@ export default function MyDisputes({ role, direction }) {
       </div>
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : shown} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : rows.length ? 'No disputes match.' : 'No disputes raised.'} />
+        <Table columns={columns} rows={loading ? [] : shown} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : rows.length ? 'No disputes match.' : 'No disputes raised.'} />
       </Card>
 
       <Modal open={showCreate} onClose={() => !busy && setShowCreate(false)} title="Raise a Dispute" width={720}>
@@ -263,7 +263,7 @@ export default function MyDisputes({ role, direction }) {
             </Field>
             <Field label="Reason code">
               <select required value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value })}>
-                <option value="">Select...</option>
+                <option value="">Select…</option>
                 {REASON_CODES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </Field>

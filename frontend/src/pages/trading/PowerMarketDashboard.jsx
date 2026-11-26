@@ -37,19 +37,19 @@ function DailyMarket() {
       <div className="elite-filter-bar" style={{ marginBottom: 20 }}>
         <label className="elite-filter-label">
           Exchange
-          <select className="elite-select" value={sel.exchange} onChange={(e) => setSel({ ...sel, exchange: e.target.value })}>
+          <select className="elite-select" name="exchange" value={sel.exchange} onChange={(e) => setSel({ ...sel, exchange: e.target.value })}>
             {['IEX', 'PXIL', 'HPX'].map((x) => <option key={x}>{x}</option>)}
           </select>
         </label>
         <label className="elite-filter-label">
           Product
-          <select className="elite-select" value={sel.product} onChange={(e) => setSel({ ...sel, product: e.target.value })}>
+          <select className="elite-select" name="product" value={sel.product} onChange={(e) => setSel({ ...sel, product: e.target.value })}>
             {['DAM', 'GDAM', 'RTM'].map((x) => <option key={x}>{x}</option>)}
           </select>
         </label>
       </div>
       {!rows ? <div className="audit-placeholder">Loading…</div> : rows.length === 0 ? (
-        <div className="audit-placeholder">The platform holds no {sel.exchange} {sel.product} prices.</div>
+        <div className="audit-placeholder">The platform holds no {sel.exchange} {sel.product} prices. They appear here once that exchange's price file is loaded; pick another exchange or product above to see what is held.</div>
       ) : (
         <>
           <div style={{ width: '100%', height: 240 }}>

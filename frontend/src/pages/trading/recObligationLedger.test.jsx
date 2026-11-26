@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom';
 // anyone has seen how it was read, and draw a figure this platform computed the
 // same way as one the exchange stated.
 
-const state = vi.hoisted(() => ({ ledger: null, uploads: [], preview: null, committed: null, calls: [] }));
+const state = vi.hoisted(() => ({ ledger: null, uploads: [], preview: null, committed: null, calls: [], withdrawn: [] }));
 vi.mock('../../api/client.js', () => {
   const api = {
     recObligations: {
@@ -20,7 +20,7 @@ vi.mock('../../api/client.js', () => {
         if (opts.dry_run) return state.preview?.response ? Promise.reject(state.preview) : Promise.resolve(state.preview);
         return Promise.resolve(state.committed);
       },
-      withdraw: () => Promise.resolve({ ok: true }),
+      withdraw: (id) => { state.withdrawn.push(id); return Promise.resolve({ ok: true }); },
     },
   };
   return { api, default: api };
@@ -45,6 +45,7 @@ beforeEach(() => {
   state.preview = null;
   state.committed = null;
   state.calls = [];
+  state.withdrawn = [];
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -139,6 +140,41 @@ describe('REC purchase and sale ledger', () => {
 
     expect(state.calls.map((c) => c.dry_run)).toEqual([true, false]);
     expect(host.textContent).toMatch(/1 new trade\(s\) recorded/);
+  });
+
+  it('asks before withdrawing a report, and Cancel withdraws nothing', async () => {
+    state.uploads = [{
+      id: 'ROB-1', file_name: 'obligation.xlsx', platform: 'IEX', session_from: '2026-03-11', session_to: '2026-03-11',
+      line_count: 1, sold_qty: 500, bought_qty: 0,
+    }];
+    await render();
+    const view = host.querySelector('button[aria-label="View obligation.xlsx"]');
+    await act(async () => { view.click(); });
+    const withdrawBtn = [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Withdraw this report');
+    await act(async () => { withdrawBtn.click(); });
+
+    // Nothing is deleted yet — a confirmation is up.
+    expect(state.withdrawn).toEqual([]);
+    const dialog = document.body.querySelector('[role="alertdialog"]');
+    expect(dialog.textContent).toMatch(/Withdraw this report\?/);
+    const cancel = [...dialog.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Cancel');
+    await act(async () => { cancel.click(); });
+    expect(document.body.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(state.withdrawn).toEqual([]);
+
+    // Asked again and confirmed, it withdraws that one report.
+    await act(async () => { withdrawBtn.click(); });
+    await act(async () => { document.body.querySelector('[data-testid="confirm-withdraw"]').click(); });
+    expect(state.withdrawn).toEqual(['ROB-1']);
+  });
+
+  it('labels the net settlement in words, not colour', async () => {
+    state.ledger = { summary: { ...EMPTY_SUMMARY, net_amount: -5000 }, reconciliation: [], lines: [] };
+    await render();
+    expect(host.textContent).toMatch(/Net settlement · SJVN pays/);
+    expect(host.textContent).toMatch(/₹5,000/);
+    // The amount is shown without a sign: the label carries the direction.
+    expect(host.textContent).not.toMatch(/-₹5,000/);
   });
 
   it('reports a file it could not read instead of half-importing it', async () => {

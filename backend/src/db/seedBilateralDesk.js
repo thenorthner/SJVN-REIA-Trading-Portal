@@ -65,11 +65,14 @@ function userId(email) {
 }
 
 function ensureClient(c) {
+  // A trading-desk client, not a REIA stakeholder: left to the column default it
+  // was 'REIA' and showed in the REIA Stakeholders list. REIA is added only by
+  // linking it to REIA business (POST /api/entities/:id/verticals).
   if (c.entity_id && c.short_code) {
     const entityType = c.client_type === 'GENERATOR' ? 'SELLER' : 'BUYER';
     db.prepare(`
-      INSERT OR IGNORE INTO entities (id, entity_type, category, name, short_code, status)
-      VALUES (?, ?, ?, ?, ?, 'APPROVED')
+      INSERT OR IGNORE INTO entities (id, entity_type, category, name, short_code, status, verticals)
+      VALUES (?, ?, ?, ?, ?, 'APPROVED', 'TRADING')
     `).run(c.entity_id, entityType, c.client_type === 'GENERATOR' ? 'RE Generator' : 'DISCOM', c.name, c.short_code);
   }
   db.prepare(`

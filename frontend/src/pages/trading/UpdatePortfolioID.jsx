@@ -37,7 +37,7 @@ export default function UpdatePortfolioID() {
 
   const loadMappings = useCallback(() => api.clientPortfolios.list()
     .then((rows) => setMappings(rows || []))
-    .catch((e) => setError(e?.response?.data?.error || e?.message || 'Could not load the portfolio register')), []);
+    .catch((e) => setError(e?.response?.data?.error || e?.message || 'Could not load the portfolio register. Reload the page to try again.')), []);
 
   useEffect(() => {
     Promise.all([
@@ -72,7 +72,7 @@ export default function UpdatePortfolioID() {
       setNotice(`Saved — ${row.client_name} trades on ${labelOf(row.exchange)} as ${row.portfolio_id}.`);
       await loadMappings();
     } catch (err) {
-      setError(err?.response?.data?.error || err?.message || 'Could not save the portfolio');
+      setError(err?.response?.data?.error || err?.message || 'Could not save the portfolio. Check the fields and press Save Portfolio again.');
     } finally {
       setSaving(false);
     }
@@ -84,7 +84,14 @@ export default function UpdatePortfolioID() {
   };
 
   const columns = [
-    { key: 'client_name', label: 'Client' },
+    {
+      key: 'client_name',
+      label: 'Client',
+      // The row opens the mapping in the form; the name is the keyboard-reachable control for it.
+      render: (r) => (canWrite
+        ? <button type="button" className="btn-link" aria-label={`Edit ${labelOf(r.exchange)} portfolio of ${r.client_name}`} onClick={(e) => { e.stopPropagation(); pick(r); }}>{r.client_name}</button>
+        : r.client_name),
+    },
     { key: 'exchange', label: 'Exchange', render: (r) => labelOf(r.exchange) },
     { key: 'portfolio_id', label: 'Portfolio Id', render: (r) => <code>{r.portfolio_id}</code> },
     { key: 'portfolio_name', label: 'Portfolio Name' },
@@ -102,32 +109,32 @@ export default function UpdatePortfolioID() {
         <form onSubmit={save}>
           <div className="form-grid">
             <Field label="Client Name" required htmlFor="pf-client">
-              <select id="pf-client" value={form.client_id} onChange={set('client_id')} required disabled={!canWrite}>
+              <select id="pf-client" name="client_id" value={form.client_id} onChange={set('client_id')} required disabled={!canWrite}>
                 <option value="">— select a client —</option>
                 {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
             <Field label="Exchange Name" required htmlFor="pf-exchange">
-              <select id="pf-exchange" value={form.exchange} onChange={set('exchange')} required disabled={!canWrite}>
+              <select id="pf-exchange" name="exchange" value={form.exchange} onChange={set('exchange')} required disabled={!canWrite}>
                 {EXCHANGES.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
               </select>
             </Field>
             <Field label="Portfolio Id" required htmlFor="pf-id">
               <input
-                id="pf-id" value={form.portfolio_id} onChange={set('portfolio_id')} required
-                maxLength={40} placeholder="e.g. N1HP0PTC0850" autoComplete="off" disabled={!canWrite}
+                id="pf-id" name="portfolio_id" spellCheck={false} value={form.portfolio_id} onChange={set('portfolio_id')} required
+                maxLength={40} placeholder="e.g. N1HP0PTC0850…" autoComplete="off" disabled={!canWrite}
               />
             </Field>
             <Field label="Portfolio Name" required htmlFor="pf-name">
               <input
-                id="pf-name" value={form.portfolio_name} onChange={set('portfolio_name')} required
+                id="pf-name" name="portfolio_name" value={form.portfolio_name} onChange={set('portfolio_name')} required
                 maxLength={120} autoComplete="off" disabled={!canWrite}
               />
             </Field>
           </div>
 
           {form.client_id && (
-            <p style={{ color: 'var(--text-light)', fontSize: 14.5, margin: '4px 0 12px' }}>
+            <p style={{ color: 'var(--text-light)', fontSize: 14, margin: '4px 0 12px' }}>
               {current
                 ? <>On record: <strong>{current.portfolio_id}</strong> — {current.portfolio_name}, last updated {when(current.updated_at)}. Saving replaces it.</>
                 : <>No {labelOf(form.exchange)} portfolio is on record for this client yet.</>}
@@ -137,14 +144,14 @@ export default function UpdatePortfolioID() {
           {canWrite ? (
             <div style={{ display: 'flex', gap: 8 }}>
               <button type="submit" className="btn btn-primary" disabled={saving || !form.client_id}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? 'Saving…' : 'Save Portfolio'}
               </button>
-              <button type="button" className="btn" onClick={() => { setForm(EMPTY); setNotice(''); setError(''); }}>
-                Clear
+              <button type="button" className="btn btn-ghost" onClick={() => { setForm(EMPTY); setNotice(''); setError(''); }}>
+                Clear Form
               </button>
             </div>
           ) : (
-            <p style={{ color: 'var(--text-light)', fontSize: 14.5 }}>
+            <p style={{ color: 'var(--text-light)', fontSize: 14 }}>
               Read-only — changing a portfolio needs a trading desk role.
             </p>
           )}
@@ -153,9 +160,9 @@ export default function UpdatePortfolioID() {
 
       <Card title={`Portfolios on record (${mappings.length})`}>
         <Table
-          columns={columns} rows={mappings} loading={loading}
+          columns={columns} rows={mappings} loading={loading} caption="Portfolios on record"
           onRowClick={canWrite ? pick : undefined}
-          emptyMessage="No portfolio has been recorded yet."
+          emptyMessage="No portfolio has been recorded yet. Pick a client and exchange above, enter the portfolio the exchange assigned, and save it."
         />
       </Card>
     </div>

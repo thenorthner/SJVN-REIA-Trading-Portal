@@ -645,7 +645,7 @@ function FullRecordModal({ log, onClose, onPivot }) {
               </>
             )}
 
-            <div className="section-title" style={{ marginTop: 14 }}>Tamper-proof fingerprint</div>
+            <div className="section-title" style={{ marginTop: 14 }}>Tamper-evident fingerprint</div>
             <p className="audit-tech-note">Every action is linked to the one before it with a digital fingerprint. Auditors use these to confirm no record was altered or deleted.</p>
             <div className="audit-hash">
               <div><span className="audit-k">Previous</span> <code>{log.prev_hash || '—'}</code></div>
@@ -1006,7 +1006,7 @@ export default function AuditLogs() {
     <div>
       <PageHeader
         title="Audit Trail"
-        subtitle="A complete, tamper-proof history of every action taken on the platform"
+        subtitle="A complete history of every action taken on the platform, in which any change or deletion shows"
         actions={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn btn-outline" disabled={!!reportBusy} onClick={() => downloadReport('audit')}>

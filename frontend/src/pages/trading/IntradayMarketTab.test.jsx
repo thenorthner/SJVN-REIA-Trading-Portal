@@ -22,6 +22,7 @@ vi.mock('recharts', () => {
     ResponsiveContainer: Stub, LineChart: Stub, BarChart: Stub, ComposedChart: Stub,
     Line: () => null, Bar: () => null, XAxis: () => null, YAxis: () => null,
     CartesianGrid: () => null, Tooltip: () => null, Legend: () => null,
+    AreaChart: Stub, Area: () => null, ReferenceLine: () => null, Cell: () => null,
   };
 });
 

@@ -244,7 +244,7 @@ export default function EnergyBanking() {
       <Card>
         <Field label="PPA Contract">
           <select value={contractId} onChange={(e) => setContractId(e.target.value)} style={{ maxWidth: 420 }}>
-            <option value="">Select PPA...</option>
+            <option value="">Select PPA…</option>
             {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no}{c.seller_name ? ` — ${c.seller_name}` : ''}</option>)}
           </select>
         </Field>
@@ -285,7 +285,7 @@ export default function EnergyBanking() {
         <Table
           columns={columns}
           rows={loading ? [] : rows}
-          emptyMessage={loading ? 'Loading...' : contractId ? 'Nothing banked against this contract.' : 'Select a PPA to see its banked position.'}
+          emptyMessage={loading ? 'Loading…' : contractId ? 'Nothing banked against this contract.' : 'Select a PPA to see its banked position.'}
         />
       </Card>
 

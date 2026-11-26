@@ -107,7 +107,7 @@ export default function ConsolidatedDashboard() {
   }, []);
 
   if (error) return <div className="empty-state"><h3>Something went wrong</h3><p>{error}</p></div>;
-  if (!data) return <div className="page-loading">Loading dashboard...</div>;
+  if (!data) return <div className="page-loading">Loading dashboard…</div>;
 
   const canViewReia = ROLE_GROUPS.REIA_ALL.includes(user.role);
   const canViewTrading = ROLE_GROUPS.TRADING_ALL.includes(user.role);
@@ -387,7 +387,7 @@ export default function ConsolidatedDashboard() {
                     padding: '20px',
                     display: 'flex',
                     flexDirection: 'column',
-                    transition: 'all 0.2s ease',
+                    transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                     boxShadow: '0 1px 2px rgba(0, 0, 0, 0.03)',
                   }}
                 >
@@ -437,7 +437,7 @@ export default function ConsolidatedDashboard() {
                       fontWeight: 500,
                       cursor: busyReport === r.path ? 'not-allowed' : 'pointer',
                       opacity: busyReport === r.path ? 0.6 : 1,
-                      transition: 'all 0.15s ease',
+                      transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
                     }}
                   >
                     <span>{busyReport === r.path ? 'Preparing…' : 'Download PDF'}</span>

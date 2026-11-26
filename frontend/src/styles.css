@@ -459,7 +459,7 @@ html, body {
 body {
   margin: 0;
   /* MeitY DBIM v3 Mandated Typeface: Noto Sans */
-  font-family: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
+  font-family: 'Noto Sans Variable', 'Noto Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue',
     Arial, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -476,6 +476,10 @@ body {
 }
 
 h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.012em; }
+/* Headings wrap evenly instead of leaving one word on the last line. */
+h1, h2, h3, h4 { text-wrap: balance; }
+/* No 300 ms double-tap-zoom wait on controls on touch screens. */
+button, a, input, select, textarea, label, [role="button"], [role="tab"] { touch-action: manipulation; }
 p { margin: 0; }
 
 /* This is a billing and settlement platform: every figure sits in a column
@@ -1460,7 +1464,7 @@ input[type="file"] {
   border-radius: 8px;
   padding: 6px 12px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
@@ -1482,7 +1486,7 @@ input[type="file"]::file-selector-button {
   margin-right: 12px;
   cursor: pointer;
   box-shadow: 0 2px 4px rgba(2, 132, 199, 0.25);
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 
 input[type="file"]::file-selector-button:hover {
@@ -3102,7 +3106,7 @@ label.checkbox-label {
   border: 1px solid var(--slate-300);
   border-radius: 6px;
   outline: none;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
   font-size: 14.5px;
   background: var(--slate-50);
 }
@@ -3121,7 +3125,7 @@ label.checkbox-label {
   font-weight: 500;
   font-size: 14.5px;
   box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
   cursor: pointer;
 }
 .btn-navy:hover { 
@@ -3197,7 +3201,7 @@ label.checkbox-label {
   vertical-align: middle;
   color: var(--slate-700);
   font-size: 15.5px;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .report-table tbody tr:nth-child(even) td { background: var(--slate-50); }
 .report-table tbody tr:hover td { background: var(--t-green-50); color: var(--slate-900); }
@@ -3529,7 +3533,7 @@ label.checkbox-label {
   display: flex; justify-content: space-between; align-items: center;
   background: transparent; border: none; border-radius: 12px;
   padding: 10px 14px; font: inherit; color: var(--text); cursor: pointer; text-align: left;
-  transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+  transition: color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), background-color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), border-color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), box-shadow 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), filter 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), outline-color 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), fill 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), stroke 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
   font-weight: 500;
 }
 .mail-folder:hover { 
@@ -3573,7 +3577,7 @@ label.checkbox-label {
   padding: 10px 16px;
   background: var(--bg);
   border: 1px solid transparent;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .mail-search input:focus {
   border-color: var(--primary);
@@ -3584,7 +3588,7 @@ label.checkbox-label {
   display: block; width: calc(100% - 16px); margin: 8px auto; text-align: left; 
   background: var(--surface); border: 1px solid transparent;
   border-radius: 12px; padding: 12px 16px; font: inherit; color: var(--text); cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .mail-row:hover { 
   background: var(--bg); 
@@ -3630,7 +3634,7 @@ label.checkbox-label {
   display: inline-flex; align-items: center; gap: 8px; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: 20px; padding: 6px 14px; font-size: 14.5px;
   box-shadow: 0 2px 4px rgba(0,0,0,0.02);
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .mail-chip:hover {
   box-shadow: 0 4px 8px rgba(0,0,0,0.05);
@@ -3645,7 +3649,7 @@ label.checkbox-label {
 .mail-chips {
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 44px;
   border: 1px solid var(--border); border-radius: 12px; padding: 6px 10px; background: var(--surface); cursor: text;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .mail-chips:focus-within {
   border-color: var(--primary);
@@ -3661,12 +3665,12 @@ label.checkbox-label {
   display: flex; flex-direction: column; width: 100%; text-align: left; background: none; border: none;
   padding: 10px 14px; cursor: pointer; font: inherit; color: var(--text);
   border-radius: 8px;
-  transition: all 0.2s ease;
+  transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease;
 }
 .mail-option:hover { background: var(--bg); transform: translateX(4px); }
 .mail-option-name { font-size: 15.5px; font-weight: 600; }
 .mail-option-meta { font-size: 14.5px; color: var(--text-light); margin-top: 2px; }
-.mail-compose textarea { width: 100%; font: inherit; border-radius: 12px; padding: 12px; border: 1px solid var(--border); transition: all 0.2s ease; }
+.mail-compose textarea { width: 100%; font: inherit; border-radius: 12px; padding: 12px; border: 1px solid var(--border); transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease; }
 .mail-compose textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-light); outline: none; }
 
 @media (max-width: 1280px) {

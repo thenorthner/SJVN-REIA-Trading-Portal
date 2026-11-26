@@ -422,7 +422,7 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   if (b.order_details && b.order_details.length > 0) {
     if (!b.quantum_mw) b.quantum_mw = Math.max(...b.order_details.map(o => Number(o.quantum) || 0));
     if (!b.tariff_per_unit && !b.sale_rate_per_unit) b.tariff_per_unit = Number(b.order_details[0].rate) || 0;
-    if (!b.counterparty) b.counterparty = b.type_of_contract === 'Sale Side' ? b.procurer_name : b.supplier_name;
+    if (!b.counterparty) b.counterparty = (b.type_of_contract === 'Sell Side' || b.type_of_contract === 'Sale Side') ? b.procurer_name : b.supplier_name;
   }
 
   // Validate before touching the DB, so a missing field is a 400 naming the

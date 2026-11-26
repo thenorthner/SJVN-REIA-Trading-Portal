@@ -3,7 +3,8 @@ import WriteOnly from '../../components/WriteOnly.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { PortfolioSelect, usePortfolios } from '../../context/PortfolioContext.jsx';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, Field, fmtNumber } from '../../components/ui.jsx';
+import { PageHeader, Card, Table, Badge, Modal, Field, Tabs, Tab, fmtNumber } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { DocumentManager } from '../../components/DocumentManager.jsx';
 import NettingModal from './NettingModal.jsx';
 import { showAlert, askConfirm, askText } from '../../lib/dialogs.js';
@@ -12,6 +13,18 @@ import { showAlert, askConfirm, askText } from '../../lib/dialogs.js';
 // date built at local midnight east of Greenwich.
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const thisMonth = () => iso(new Date()).slice(0, 7);
+
+/**
+ * Ledger balance as accounting prints it: the amount, then Dr when the client
+ * owes SJVN (running_balance = previous + debit − credit, so positive) and Cr
+ * when SJVN holds the client's money (negative). Rounded to paise first so a
+ * float residue never prints as "₹0.00 Dr".
+ */
+export function ledgerBalanceText(value) {
+  const bal = Math.round((Number(value) || 0) * 100) / 100;
+  const side = bal > 0 ? ' Dr' : bal < 0 ? ' Cr' : '';
+  return `₹${fmtNumber(Math.abs(bal))}${side}`;
+}
 
 /** Whole calendar month, `offset` months from the current one. */
 function monthRange(offset) {
@@ -33,6 +46,11 @@ function financialYearLabel() {
   return `${String(startYear).slice(2)}-${String(startYear + 1).slice(2)}`;
 }
 
+// Money and energy columns read down a column, so they sit right-aligned in
+// figures of equal width; the header lines up with them.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const numHead = (text) => <span style={NUM}>{text}</span>;
+
 /** Whether the signed-in user raised this note (they cannot approve their own). */
 export function isOwnTradingNote(note, user) {
   if (!note || !user) return false;
@@ -41,9 +59,10 @@ export function isOwnTradingNote(note, user) {
 
 export default function BillingSettlement() {
   const { user } = useAuth();
-  const [tab, setTab] = useState('INVOICES');
+  const [tab, setTab] = useUrlState('tab', 'INVOICES');
   const [invoices, setInvoices] = useState([]);
   const [clients, setClients] = useState([]);
+  // The ledger client stays in plain state; only the tab is kept in the URL.
   const [selectedClient, setSelectedClient] = useState('');
   const [ledger, setLedger] = useState([]);
   const [soa, setSoa] = useState([]);
@@ -159,7 +178,7 @@ export default function BillingSettlement() {
       loadNotes();
       loadNotesSummary();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to raise trading note');
+      showAlert(err.response?.data?.error || 'The note was not raised. Check the fields and try again.');
     }
   }
 
@@ -170,7 +189,7 @@ export default function BillingSettlement() {
       loadNotesSummary();
       if (selectedClient) api.billingSettlement.getLedger(selectedClient).then(setLedger).catch(() => {});
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to approve the note');
+      showAlert(err.response?.data?.error || 'The note was not approved. Reload the list and try again.');
     }
   }
 
@@ -182,7 +201,7 @@ export default function BillingSettlement() {
       loadNotes();
       loadNotesSummary();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to reject the note');
+      showAlert(err.response?.data?.error || 'The note was not rejected. Reload the list and try again.');
     }
   }
 
@@ -193,7 +212,7 @@ export default function BillingSettlement() {
       loadNotes();
       loadNotesSummary();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to settle note');
+      showAlert(err.response?.data?.error || 'The note was not marked settled. Reload the list and try again.');
     }
   }
 
@@ -207,7 +226,7 @@ export default function BillingSettlement() {
       loadNotes();
       loadNotesSummary();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to cancel note');
+      showAlert(err.response?.data?.error || 'The note was not cancelled. Reload the list and try again.');
     }
   }
 
@@ -219,7 +238,7 @@ export default function BillingSettlement() {
       loadInvoices();
     } catch (err) {
       // The API says what was wrong with the bill; a fixed message hid it.
-      showAlert(err.response?.data?.error || 'Failed to generate invoice');
+      showAlert(err.response?.data?.error || 'The bill was not generated. Check the fields and try again.');
     }
   }
 
@@ -229,7 +248,7 @@ export default function BillingSettlement() {
       await api.billingSettlement.issueInvoice(inv.id);
       loadInvoices();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to issue the invoice');
+      showAlert(err.response?.data?.error || 'The invoice was not issued. Reload the list and try again.');
     }
   }
 
@@ -271,11 +290,11 @@ export default function BillingSettlement() {
     // No placeholder period here — a fixed date range printed under every
     // invoice that lacks one reads as a real delivery period.
     { key: 'billing_period', label: 'Delivery Period', render: r => r.billing_period || '—' },
-    { key: 'quantum_mwh', label: 'Billed Energy (kWh)', render: r => fmtNumber((r.quantum_mwh || 0) * 1000) },
-    { key: 'rate_per_unit', label: 'Tariff (₹/kWh)', render: r => (r.rate_per_unit != null ? `₹${fmtNumber(r.rate_per_unit)}` : '—') },
-    { key: 'taxable_value', label: 'Taxable Value', render: r => `₹${fmtNumber((r.total_amount || 0) - (r.gst_amount || 0))}` },
-    { key: 'gst_amount', label: 'GST Amount', render: r => `₹${fmtNumber(r.gst_amount || 0)}` },
-    { key: 'total_amount', label: 'Total Payable/Receivable', render: r => <span style={{fontWeight:'bold'}}>₹{fmtNumber(r.total_amount)}</span> },
+    { key: 'quantum_mwh', label: 'Billed Energy (kWh)', header: numHead('Billed Energy (kWh)'), render: r => <span style={NUM}>{fmtNumber((r.quantum_mwh || 0) * 1000)}</span> },
+    { key: 'rate_per_unit', label: 'Tariff (₹/kWh)', header: numHead('Tariff (₹/kWh)'), render: r => <span style={NUM}>{r.rate_per_unit != null ? `₹${fmtNumber(r.rate_per_unit)}` : '—'}</span> },
+    { key: 'taxable_value', label: 'Taxable Value', header: numHead('Taxable Value'), render: r => <span style={NUM}>₹{fmtNumber((r.total_amount || 0) - (r.gst_amount || 0))}</span> },
+    { key: 'gst_amount', label: 'GST Amount', header: numHead('GST Amount'), render: r => <span style={NUM}>₹{fmtNumber(r.gst_amount || 0)}</span> },
+    { key: 'total_amount', label: 'Total Payable/Receivable', header: numHead('Total Payable/Receivable'), render: r => <span style={{ ...NUM, fontWeight: 'bold' }}>₹{fmtNumber(r.total_amount)}</span> },
     { key: 'status', label: 'Status', render: r => {
         let type = 'neutral';
         let label = r.status;
@@ -287,7 +306,7 @@ export default function BillingSettlement() {
     }},
     // A draft is not yet owed: issuing it is what puts it in front of the client.
     { key: 'actions', label: 'Action', render: (r) => (r.status === 'DRAFT'
-      ? <WriteOnly><button className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => handleIssue(r)}>Issue</button></WriteOnly>
+      ? <WriteOnly><button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => handleIssue(r)} aria-label={`Issue ${r.invoice_no}`}>Issue</button></WriteOnly>
       : null) },
   ];
 
@@ -296,17 +315,24 @@ export default function BillingSettlement() {
     { key: 'transaction_type', label: 'Type', render: r => <Badge>{r.transaction_type}</Badge> },
     { key: 'reference_id', label: 'Ref ID' },
     { key: 'description', label: 'Description' },
-    { key: 'debit', label: 'Debit (Dr)', render: r => r.debit ? `₹${fmtNumber(r.debit)}` : '-' },
-    { key: 'credit', label: 'Credit (Cr)', render: r => r.credit ? `₹${fmtNumber(r.credit)}` : '-' },
-    { key: 'running_balance', label: 'Balance', render: r => <span style={{fontWeight:'bold', color: r.running_balance < 0 ? 'var(--red)' : 'var(--green)'}}>₹{fmtNumber(r.running_balance)}</span> }
+    { key: 'debit', label: 'Debit (Dr)', header: numHead('Debit (Dr)'), render: r => <span style={NUM}>{r.debit ? `₹${fmtNumber(r.debit)}` : '—'}</span> },
+    { key: 'credit', label: 'Credit (Cr)', header: numHead('Credit (Cr)'), render: r => <span style={NUM}>{r.credit ? `₹${fmtNumber(r.credit)}` : '—'}</span> },
+    // The backend posts running_balance = previous + debit − credit (an invoice
+    // or debit note debits, a payment, set-off or credit note credits), so a
+    // positive balance means the client owes SJVN: Dr. A negative one means
+    // SJVN holds the client's money: Cr. Direction is read from the suffix, not
+    // a colour; a balance is not an alarm.
+    { key: 'running_balance', label: 'Balance', header: numHead('Balance'), render: r => {
+      return <span style={{ ...NUM, fontWeight: 'bold', color: 'var(--text)' }} data-testid="ledger-balance">{ledgerBalanceText(r.running_balance)}</span>;
+    } }
   ];
 
   const soaColumns = [
     { key: 'client_name', label: 'Client' },
     { key: 'period_start', label: 'From' },
     { key: 'period_end', label: 'To' },
-    { key: 'opening_balance', label: 'Opening Balance', render: r => `₹${fmtNumber(r.opening_balance)}` },
-    { key: 'closing_balance', label: 'Closing Balance', render: r => `₹${fmtNumber(r.closing_balance)}` },
+    { key: 'opening_balance', label: 'Opening Balance', header: numHead('Opening Balance'), render: r => <span style={NUM}>₹{fmtNumber(r.opening_balance)}</span> },
+    { key: 'closing_balance', label: 'Closing Balance', header: numHead('Closing Balance'), render: r => <span style={NUM}>₹{fmtNumber(r.closing_balance)}</span> },
     { key: 'status', label: 'Status', render: r => <Badge type={r.status === 'ACKNOWLEDGED' ? 'success' : 'neutral'}>{r.status}</Badge> },
   ];
 
@@ -316,7 +342,7 @@ export default function BillingSettlement() {
       key: 'note_type',
       label: 'Type',
       render: (r) => (
-        <Badge type={r.note_type === 'DEBIT' ? 'danger' : 'success'}>
+        <Badge type={r.note_type === 'DEBIT' ? 'primary' : 'neutral'}>
           {r.note_type === 'DEBIT' ? 'DEBIT (+ve)' : 'CREDIT (-ve)'}
         </Badge>
       ),
@@ -329,39 +355,45 @@ export default function BillingSettlement() {
       label: 'Reason / Reconciled Item',
       render: (r) => (
         <div>
-          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--slate-800)' }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--text)' }}>
             {r.reason_code ? r.reason_code.replace(/_/g, ' ') : '—'}
           </span>
-          {r.reason && <div style={{ fontSize: 14.5, color: 'var(--slate-500)', maxWidth: 260 }}>{r.reason}</div>}
+          {r.reason && <div style={{ fontSize: 14, color: 'var(--text-muted)', maxWidth: 260 }}>{r.reason}</div>}
         </div>
       ),
     },
     {
       key: 'quantum_mwh',
       label: 'Energy (MWh)',
-      render: (r) => (r.quantum_mwh != null ? fmtNumber(r.quantum_mwh) : '—'),
+      header: numHead('Energy (MWh)'),
+      render: (r) => <span style={NUM}>{r.quantum_mwh != null ? fmtNumber(r.quantum_mwh) : '—'}</span>,
     },
     {
       key: 'rate_per_unit',
       label: 'Rate (₹/kWh)',
-      render: (r) => (r.rate_per_unit != null ? `₹${fmtNumber(r.rate_per_unit)}` : '—'),
+      header: numHead('Rate (₹/kWh)'),
+      render: (r) => <span style={NUM}>{r.rate_per_unit != null ? `₹${fmtNumber(r.rate_per_unit)}` : '—'}</span>,
     },
     {
       key: 'amount',
       label: 'Adjustment (₹)',
+      header: numHead('Adjustment (₹)'),
+      // The sign says debit or credit; a cancelled note is greyed out because it no longer counts.
       render: (r) => (
         <span
           style={{
+            ...NUM,
             fontWeight: 800,
-            fontSize: 14.5,
-            color: r.status === 'CANCELLED' ? '#94a3b8' : (r.note_type === 'DEBIT' ? 'var(--red-strong)' : 'var(--green-strong)'),
+            fontSize: 15,
+            color: r.status === 'CANCELLED' ? 'var(--text-muted)' : 'var(--text)',
+            textDecoration: r.status === 'CANCELLED' ? 'line-through' : undefined,
           }}
         >
           {r.note_type === 'DEBIT' ? '+' : '-'}₹{fmtNumber(r.amount)}
         </span>
       ),
     },
-    { key: 'broker_reference', label: 'Broker / Manual Ref', render: (r) => r.broker_reference ? <span style={{ background: 'var(--slate-100)', padding: '2px 6px', borderRadius: 4, fontSize: 14.5 }}>{r.broker_reference}</span> : '—' },
+    { key: 'broker_reference', label: 'Broker / Manual Ref', render: (r) => r.broker_reference ? <span style={{ background: 'var(--slate-100)', padding: '2px 6px', borderRadius: 4, fontSize: 13 }}>{r.broker_reference}</span> : '—' },
     {
       key: 'status',
       label: 'Status',
@@ -369,12 +401,13 @@ export default function BillingSettlement() {
         let type = 'neutral';
         if (r.status === 'ISSUED') type = 'primary';
         else if (r.status === 'SETTLED') type = 'success';
-        else if (r.status === 'CANCELLED' || r.status === 'REJECTED') type = 'danger';
+        // A cancelled note is closed, not failed; a rejected one goes back to its maker.
+        else if (r.status === 'REJECTED') type = 'danger';
         else if (r.status === 'DRAFT') type = 'warning';
         return (
           <>
             <Badge type={type}>{r.status}</Badge>
-            <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>
+            <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>
               {r.status === 'DRAFT' ? `raised by ${r.created_by || '—'}`
                 : r.approved_by ? `${r.status === 'REJECTED' ? 'rejected' : 'approved'} by ${r.approved_by}` : ''}
               {r.on_ledger ? ' · on ledger' : ''}
@@ -389,21 +422,25 @@ export default function BillingSettlement() {
       render: (r) => (
         <div style={{ display: 'flex', gap: 6 }}>
           {r.status === 'DRAFT' && (isOwnTradingNote(r, user)
-            ? <span style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>awaiting another approver</span>
+            ? <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>awaiting another approver</span>
             : (
               <>
                 <button
-                  className="btn btn-sm"
-                  style={{ fontSize: 14.5, padding: '2px 8px', background: '#1d4ed8', color: '#fff', border: 'none' }}
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  style={{ fontSize: 14, padding: '2px 8px' }}
                   onClick={() => handleApproveNote(r.id)}
                   title="Issue the note and post it to the client ledger"
+                  aria-label={`Approve note ${r.note_no || ''}`.trim()}
                 >
                   Approve
                 </button>
                 <button
-                  className="btn btn-sm"
-                  style={{ fontSize: 14.5, padding: '2px 8px' }}
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  style={{ fontSize: 14, padding: '2px 8px' }}
                   onClick={() => handleRejectNote(r.id)}
+                  aria-label={`Reject note ${r.note_no || ''}`.trim()}
                 >
                   Reject
                 </button>
@@ -412,18 +449,22 @@ export default function BillingSettlement() {
           {r.status === 'ISSUED' && (
             <>
               <button
-                className="btn btn-sm"
-                style={{ fontSize: 14.5, padding: '2px 8px', background: '#059669', color: '#fff', border: 'none' }}
+                type="button"
+                className="btn btn-sm btn-primary"
+                style={{ fontSize: 14, padding: '2px 8px' }}
                 onClick={() => handleSettleNote(r.id)}
                 title="Mark as Settled / Reconciled in Payment Report"
+                aria-label={`Settle note ${r.note_no || ''}`.trim()}
               >
                  Settle
               </button>
               <button
+                type="button"
                 className="btn btn-sm btn-danger"
-                style={{ fontSize: 14.5, padding: '2px 8px' }}
+                style={{ fontSize: 14, padding: '2px 8px' }}
                 onClick={() => { setCancelNoteObj(r); setCancelReason(''); }}
                 title="Cancel Note"
+                aria-label={`Cancel note ${r.note_no || ''}`.trim()}
               >
                  Cancel
               </button>
@@ -441,44 +482,36 @@ export default function BillingSettlement() {
         actions={
           <div style={{ display: 'flex', gap: 10 }}>
             {tab === 'NOTES' ? (
-              <WriteOnly><button className="btn btn-primary" onClick={() => setShowCreateNote(true)}>+ Raise Debit / Credit Note</button></WriteOnly>
+              <WriteOnly><button type="button" className="btn btn-primary" onClick={() => setShowCreateNote(true)}>+ Raise Debit / Credit Note</button></WriteOnly>
             ) : (
               <>
-                <WriteOnly><button className="btn btn-outline" onClick={() => setShowNetting(true)}>Apply Netting</button></WriteOnly>
-                <WriteOnly><button className="btn btn-primary" onClick={() => setShowGenerate(true)}>+ Generate Bill</button></WriteOnly>
+                <WriteOnly><button type="button" className="btn btn-outline" onClick={() => setShowNetting(true)}>Apply Netting</button></WriteOnly>
+                <WriteOnly><button type="button" className="btn btn-primary" onClick={() => setShowGenerate(true)}>+ Generate Bill</button></WriteOnly>
               </>
             )}
           </div>
         }
       />
 
-      <div style={{ marginBottom: 20, borderBottom: '1px solid var(--border)', display: 'flex', gap: 20 }}>
+      <Tabs label="Billing sections" style={{ marginBottom: 20, flexWrap: 'wrap' }}>
         {[
           { id: 'INVOICES', label: 'Invoices & Tax Statements' },
           { id: 'NOTES', label: 'Debit & Credit Notes (Reconciliation)' },
           { id: 'LEDGER', label: 'Bank & Pool Ledger' },
           { id: 'SOA', label: 'Statements of Account' },
         ].map(t => (
-          <button 
-            key={t.id}
-            onClick={() => setTab(t.id)}
-            style={{
-              padding: '10px 0', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16,
-              borderBottom: tab === t.id ? '2px solid #0052cc' : '2px solid transparent',
-              color: tab === t.id ? 'var(--on-blue)' : 'var(--slate-600)', fontWeight: tab === t.id ? 'bold' : 'normal'
-            }}
-          >
+          <Tab key={t.id} active={tab === t.id} onClick={() => setTab(t.id)}>
             {t.label}
-          </button>
+          </Tab>
         ))}
-      </div>
+      </Tabs>
 
       <Card>
         {tab === 'INVOICES' && (
           <div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 15, alignItems: 'end', marginBottom: 20, background: 'var(--slate-50)', padding: 15, borderRadius: 6 }}>
               <div>
-                <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="billingsettlement-portfolio-id">Portfolio Id:</label>
+                <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="billingsettlement-portfolio-id">Portfolio:</label>
                 <PortfolioSelect id="billingsettlement-portfolio-id"
                   includeAll
                   value={invFilter.portfolio}
@@ -487,7 +520,7 @@ export default function BillingSettlement() {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="billingsettlement-from-delivery-date">Invoice Date From:</label>
-                <input id="billingsettlement-from-delivery-date" type="date" className="input" value={invFilter.fromDate} onChange={e => setInvFilter({...invFilter, fromDate: e.target.value})} />
+                <input id="billingsettlement-from-delivery-date" name="invoice_date_from" type="date" className="input" value={invFilter.fromDate} onChange={e => setInvFilter({...invFilter, fromDate: e.target.value})} />
                 <div style={{ marginTop: 4, display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                   <button type="button" className="btn btn-sm" style={{fontSize: 14, padding: '2px 4px'}} onClick={() => setInvFilter({...invFilter, ...monthRange(0)})}>This Month</button>
                   <button type="button" className="btn btn-sm" style={{fontSize: 14, padding: '2px 4px'}} onClick={() => setInvFilter({...invFilter, ...monthRange(-1)})}>Last Month</button>
@@ -496,7 +529,7 @@ export default function BillingSettlement() {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="billingsettlement-to-delivery-date">Invoice Date To:</label>
-                <input id="billingsettlement-to-delivery-date" type="date" className="input" value={invFilter.toDate} onChange={e => setInvFilter({...invFilter, toDate: e.target.value})} />
+                <input id="billingsettlement-to-delivery-date" name="invoice_date_to" type="date" className="input" value={invFilter.toDate} onChange={e => setInvFilter({...invFilter, toDate: e.target.value})} />
               </div>
               {/* The filters apply as they are changed; there is no separate search. */}
               <div style={{ display: 'flex', gap: 10 }}>
@@ -513,7 +546,14 @@ export default function BillingSettlement() {
                 >clear filters</button>
               </div>
             )}
-            <Table columns={invoiceColumns} data={visibleInvoices} emptyMessage="Nothing found to display." />
+            <Table
+              columns={invoiceColumns}
+              data={visibleInvoices}
+              caption="Trading invoices"
+              emptyMessage={invoices.length
+                ? 'No invoice matches these filters. Clear the filters to see every invoice.'
+                : 'No trading invoice yet. Use Generate Bill to create the first one.'}
+            />
           </div>
         )}
 
@@ -521,38 +561,29 @@ export default function BillingSettlement() {
           <div>
             {noteSummary && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 20 }}>
-                <div style={{ background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 8, padding: '12px 16px' }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--on-red)', fontWeight: 600, textTransform: 'none' }}>Total Debit Notes (+ve)</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--red-strong)', marginTop: 4 }}>+₹{fmtNumber(noteSummary.total_debit || 0)}</div>
-                  <div style={{ fontSize: 14.5, color: 'var(--red-deep)', marginTop: 2 }}>Shortfall market purchases / additions</div>
-                </div>
-
-                <div style={{ background: 'var(--t-green-50)', border: '1px solid var(--t-green-line)', borderRadius: 8, padding: '12px 16px' }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--on-green)', fontWeight: 600, textTransform: 'none' }}>Total Credit Notes (-ve)</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--green-strong)', marginTop: 4 }}>-₹{fmtNumber(noteSummary.total_credit || 0)}</div>
-                  <div style={{ fontSize: 14.5, color: 'var(--on-green-2)', marginTop: 2 }}>Rebates / cheaper replacements</div>
-                </div>
-
-                <div style={{ background: 'var(--slate-50)', border: '1px solid var(--slate-300)', borderRadius: 8, padding: '12px 16px' }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--slate-600)', fontWeight: 600, textTransform: 'none' }}>Net Reconciled Differential</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: noteSummary.net_payable >= 0 ? 'var(--red-strong)' : 'var(--green-strong)', marginTop: 4 }}>
-                    {noteSummary.net_payable >= 0 ? '+' : ''}₹{fmtNumber(noteSummary.net_payable || 0)}
+                {/* Four plain figures: a debit total is not a fault and a credit total is
+                    not good news, so none of the tiles is tinted red or green. */}
+                {[
+                  ['Total Debit Notes (+ve)', `+₹${fmtNumber(noteSummary.total_debit || 0)}`, 'Shortfall market purchases / additions'],
+                  ['Total Credit Notes (-ve)', `-₹${fmtNumber(noteSummary.total_credit || 0)}`, 'Rebates / cheaper replacements'],
+                  ['Net Reconciled Differential', `${noteSummary.net_payable >= 0 ? '+' : ''}₹${fmtNumber(noteSummary.net_payable || 0)}`, 'Obligation vs Payment Report gap'],
+                  ['Total Active Notes', String(noteSummary.note_count || 0), 'PTC & Exchange broker adjustments'],
+                ].map(([label, value, hint]) => (
+                  <div key={label} style={{ background: 'var(--slate-50)', border: '1px solid var(--border)', borderRadius: 8, padding: '12px 16px' }}>
+                    <div style={{ fontSize: 14, color: 'var(--text-muted)', fontWeight: 600 }}>{label}</div>
+                    <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--text)', marginTop: 4, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
+                    <div style={{ fontSize: 14, color: 'var(--text-muted)', marginTop: 2 }}>{hint}</div>
                   </div>
-                  <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 2 }}>Obligation vs Payment Report gap</div>
-                </div>
-
-                <div style={{ background: 'var(--slate-50)', border: '1px solid var(--slate-300)', borderRadius: 8, padding: '12px 16px' }}>
-                  <div style={{ fontSize: 14.5, color: 'var(--slate-600)', fontWeight: 600, textTransform: 'none' }}>Total Active Notes</div>
-                  <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--slate-900)', marginTop: 4 }}>{noteSummary.note_count || 0}</div>
-                  <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 2 }}>PTC & Exchange broker adjustments</div>
-                </div>
+                ))}
               </div>
             )}
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12, alignItems: 'end', marginBottom: 16, background: 'var(--slate-50)', padding: 14, borderRadius: 6, border: '1px solid var(--slate-200)' }}>
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--slate-600)', marginBottom: 4 }}>Client / Beneficiary:</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }} htmlFor="billingsettlement-note-client">Client / Beneficiary:</label>
                 <select
+                  id="billingsettlement-note-client"
+                  name="note_client_id"
                   className="input"
                   style={{ width: '100%', fontSize: 15 }}
                   value={noteFilter.client_id}
@@ -564,8 +595,10 @@ export default function BillingSettlement() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--slate-600)', marginBottom: 4 }}>Billing Period (YYYY-MM):</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }} htmlFor="billingsettlement-note-period">Billing Period (YYYY-MM):</label>
                 <input
+                  id="billingsettlement-note-period"
+                  name="note_billing_period"
                   type="month"
                   className="input"
                   style={{ width: '100%', fontSize: 15 }}
@@ -575,8 +608,10 @@ export default function BillingSettlement() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--slate-600)', marginBottom: 4 }}>Note Type:</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }} htmlFor="billingsettlement-note-type">Note Type:</label>
                 <select
+                  id="billingsettlement-note-type"
+                  name="note_note_type"
                   className="input"
                   style={{ width: '100%', fontSize: 15 }}
                   value={noteFilter.note_type}
@@ -589,8 +624,10 @@ export default function BillingSettlement() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--slate-600)', marginBottom: 4 }}>Status:</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }} htmlFor="billingsettlement-note-status">Status:</label>
                 <select
+                  id="billingsettlement-note-status"
+                  name="note_status"
                   className="input"
                   style={{ width: '100%', fontSize: 15 }}
                   value={noteFilter.status}
@@ -606,8 +643,10 @@ export default function BillingSettlement() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, fontWeight: 700, color: 'var(--slate-600)', marginBottom: 4 }}>Reason Category:</label>
+                <label style={{ display: 'block', fontSize: 14, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 4 }} htmlFor="billingsettlement-note-reason">Reason Category:</label>
                 <select
+                  id="billingsettlement-note-reason"
+                  name="note_reason_code"
                   className="input"
                   style={{ width: '100%', fontSize: 15 }}
                   value={noteFilter.reason_code}
@@ -619,91 +658,91 @@ export default function BillingSettlement() {
               </div>
             </div>
 
-            <Table columns={noteColumns} data={notes} emptyMessage="No trading debit/credit notes found." />
+            <Table columns={noteColumns} data={notes} caption="Trading debit and credit notes" emptyMessage="No debit or credit note matches these filters. Change a filter, or raise a note with Raise Debit / Credit Note." />
           </div>
         )}
 
         {tab === 'LEDGER' && (
           <div>
-            <div style={{ display: 'flex', gap: 15, marginBottom: 20, alignItems: 'center' }}>
-              <strong>Select Client:</strong>
-              <select className="input" style={{ width: 300 }} value={selectedClient} onChange={e => setSelectedClient(e.target.value)}>
+            <div style={{ display: 'flex', gap: 15, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
+              <label htmlFor="billingsettlement-ledger-client" style={{ fontWeight: 700 }}>Select Client:</label>
+              <select id="billingsettlement-ledger-client" name="ledger_client_id" className="input" style={{ width: 300, maxWidth: '100%' }} value={selectedClient} onChange={e => setSelectedClient(e.target.value)}>
                 <option value="">-- Choose Client --</option>
                 {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             {selectedClient ? (
-              <Table columns={ledgerColumns} data={ledger} />
+              <Table columns={ledgerColumns} data={ledger} caption="Client ledger" emptyMessage="No ledger entry for this client yet. Entries appear once a bill is issued, a note is approved or netting is applied." />
             ) : (
-              <p style={{ color: 'var(--slate-500)' }}>Please select a client to view their ledger.</p>
+              <p style={{ color: 'var(--text-muted)' }}>Choose a client above to see their bank and pool ledger.</p>
             )}
           </div>
         )}
         {tab === 'SOA' && (
-          <Table columns={soaColumns} data={soa} />
+          <Table columns={soaColumns} data={soa} caption="Statements of account" emptyMessage="No statement of account has been prepared yet." />
         )}
       </Card>
 
       <div style={{ marginTop: 24 }}>
         <DocumentManager 
           moduleName="TRADING_BILLING"
-          title="Global Trading Billing Documents (TDS, Obligations)" 
+          title="Trading Billing Documents (TDS, Obligations)" 
         />
       </div>
 
       {showGenerate && (
-        <Modal open={true} onClose={() => setShowGenerate(false)} title="Generate Bill" width={800}>
+        <Modal open={true} onClose={() => setShowGenerate(false)} title="Generate Bill" width="form">
           <form onSubmit={handleGenerate}>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 20 }}>
               <Field label="Client" required>
-                <select className="input" value={invForm.client_id} onChange={e => setInvForm({...invForm, client_id: e.target.value})} required>
+                <select name="client_id" className="input" value={invForm.client_id} onChange={e => setInvForm({...invForm, client_id: e.target.value})} required>
                   <option value="">Select Client</option>
                   {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </Field>
               <Field label="Invoice Kind" required>
-                <select className="input" value={invForm.invoice_kind} onChange={e => setInvForm({...invForm, invoice_kind: e.target.value})}>
+                <select name="invoice_kind" className="input" value={invForm.invoice_kind} onChange={e => setInvForm({...invForm, invoice_kind: e.target.value})}>
                   <option value="EXCHANGE">Exchange</option>
                   <option value="BILATERAL">Bilateral</option>
                 </select>
               </Field>
               <Field label="Trade Date" required>
-                <input type="date" className="input" value={invForm.trade_date} onChange={e => setInvForm({...invForm, trade_date: e.target.value})} required />
+                <input type="date" name="trade_date" className="input" value={invForm.trade_date} onChange={e => setInvForm({...invForm, trade_date: e.target.value})} required />
               </Field>
               <Field label="Settlement Date (T+x)" required>
-                <input type="date" className="input" min={invForm.trade_date || undefined} value={invForm.settlement_date} onChange={e => setInvForm({...invForm, settlement_date: e.target.value})} required />
+                <input type="date" name="settlement_date" className="input" min={invForm.trade_date || undefined} value={invForm.settlement_date} onChange={e => setInvForm({...invForm, settlement_date: e.target.value})} required />
               </Field>
               {/* The month the bill belongs to: its number, and netting for that month, are read from it. */}
               <Field label="Billing Month" required>
-                <input type="month" className="input" value={invForm.billing_period} onChange={e => setInvForm({...invForm, billing_period: e.target.value})} required />
+                <input type="month" name="billing_period" className="input" value={invForm.billing_period} onChange={e => setInvForm({...invForm, billing_period: e.target.value})} required />
               </Field>
             </div>
 
             <h4 style={{ marginBottom: 10 }}>Charges Breakdown</h4>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 15, marginBottom: 20 }}>
               <Field label="Quantum (MWh)" required>
-                <input type="number" step="0.1" min="0" className="input" value={invForm.quantum_mwh} onChange={e => setInvForm({...invForm, quantum_mwh: e.target.value})} required />
+                <input type="number" name="quantum_mwh" inputMode="decimal" autoComplete="off" step="0.1" min="0" className="input" value={invForm.quantum_mwh} onChange={e => setInvForm({...invForm, quantum_mwh: e.target.value})} required />
               </Field>
               <Field label="SJVN Margin (₹)" required>
-                <input type="number" step="0.01" min="0" className="input" value={invForm.sjvn_margin} onChange={e => setInvForm({...invForm, sjvn_margin: e.target.value})} required />
+                <input type="number" name="sjvn_margin" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={invForm.sjvn_margin} onChange={e => setInvForm({...invForm, sjvn_margin: e.target.value})} required />
               </Field>
               
               {invForm.invoice_kind === 'EXCHANGE' ? (
                 <>
                   <Field label="Exchange Fee (₹)">
-                    <input type="number" step="0.01" min="0" className="input" value={invForm.exchange_fee} onChange={e => setInvForm({...invForm, exchange_fee: e.target.value})} />
+                    <input type="number" name="exchange_fee" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={invForm.exchange_fee} onChange={e => setInvForm({...invForm, exchange_fee: e.target.value})} />
                   </Field>
                   <Field label="Clearing Charges (₹)">
-                    <input type="number" step="0.01" min="0" className="input" value={invForm.clearing_charges} onChange={e => setInvForm({...invForm, clearing_charges: e.target.value})} />
+                    <input type="number" name="clearing_charges" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={invForm.clearing_charges} onChange={e => setInvForm({...invForm, clearing_charges: e.target.value})} />
                   </Field>
                 </>
               ) : (
                 <>
                   <Field label="Transmission Charges (₹)">
-                    <input type="number" step="0.01" min="0" className="input" value={invForm.transmission_charges} onChange={e => setInvForm({...invForm, transmission_charges: e.target.value})} />
+                    <input type="number" name="transmission_charges" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={invForm.transmission_charges} onChange={e => setInvForm({...invForm, transmission_charges: e.target.value})} />
                   </Field>
                   <Field label="DSM Charges (₹)">
-                    <input type="number" step="0.01" className="input" value={invForm.dsm_charges} onChange={e => setInvForm({...invForm, dsm_charges: e.target.value})} />
+                    <input type="number" name="dsm_charges" inputMode="decimal" autoComplete="off" step="0.01" className="input" value={invForm.dsm_charges} onChange={e => setInvForm({...invForm, dsm_charges: e.target.value})} />
                   </Field>
                 </>
               )}
@@ -711,7 +750,7 @@ export default function BillingSettlement() {
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button type="button" className="btn btn-outline" onClick={() => setShowGenerate(false)}>Cancel</button>
-              <button type="submit" className="btn btn-primary">Generate</button>
+              <button type="submit" className="btn btn-primary">Generate Bill</button>
             </div>
           </form>
         </Modal>
@@ -726,29 +765,31 @@ export default function BillingSettlement() {
 
       {/* Raise Trading Debit / Credit Note Modal */}
       {showCreateNote && (
-        <Modal open={true} onClose={() => setShowCreateNote(false)} title="Raise Trading Debit / Credit Note" width={680}>
+        <Modal open={true} onClose={() => setShowCreateNote(false)} title="Raise Trading Debit / Credit Note" width="form">
           <form onSubmit={handleCreateNote}>
             <div style={{ background: 'var(--slate-50)', padding: 12, borderRadius: 6, marginBottom: 16, border: '1px solid var(--slate-200)' }}>
-              <div style={{ fontSize: 15, color: 'var(--slate-700)', lineHeight: 1.5 }}>
-                <strong>Settlement Reconciler:</strong> Use this note to reconcile market borrowing differentials (e.g., shortfall replacement energy purchased via PTC / power exchange where broker raised a manual invoice in obligation report that was omitted in weekly payment report). The note is saved as a draft: someone other than you approves it, and only then is it numbered and posted to the client's ledger.
+              <div style={{ fontSize: 15, color: 'var(--text)', lineHeight: 1.5 }}>
+                Use this note to reconcile market borrowing differentials (e.g., shortfall replacement energy purchased via PTC / power exchange where broker raised a manual invoice in obligation report that was omitted in weekly payment report). The note is saved as a draft: someone other than you approves it, and only then is it numbered and posted to the client's ledger.
               </div>
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
               <Field label="Client / Beneficiary" required>
                 <select
+                  name="client_id"
                   className="input"
                   required
                   value={noteForm.client_id}
                   onChange={(e) => setNoteForm({ ...noteForm, client_id: e.target.value, trading_invoice_id: '' })}
                 >
-                  <option value="">Select Client...</option>
+                  <option value="">Select Client…</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </Field>
 
               <Field label="Note Type" required>
                 <select
+                  name="note_type"
                   className="input"
                   required
                   value={noteForm.note_type}
@@ -764,6 +805,7 @@ export default function BillingSettlement() {
               <Field label="Billing Period (YYYY-MM)" required>
                 <input
                   type="month"
+                  name="billing_period"
                   className="input"
                   required
                   value={noteForm.billing_period}
@@ -774,6 +816,7 @@ export default function BillingSettlement() {
               {/* A note adjusts a bill; the API refuses one that names none. */}
               <Field label="Against Invoice" required>
                 <select
+                  name="trading_invoice_id"
                   className="input"
                   required
                   disabled={!noteForm.client_id}
@@ -799,6 +842,7 @@ export default function BillingSettlement() {
               <Field label="Delivery / Trade Date">
                 <input
                   type="date"
+                  name="delivery_date"
                   className="input"
                   value={noteForm.delivery_date}
                   onChange={(e) => setNoteForm({ ...noteForm, delivery_date: e.target.value })}
@@ -809,6 +853,7 @@ export default function BillingSettlement() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 14 }}>
               <Field label="Reason / Category" required>
                 <select
+                  name="reason_code"
                   className="input"
                   required
                   value={noteForm.reason_code}
@@ -822,7 +867,7 @@ export default function BillingSettlement() {
 
               <Field label="Tax on the note (₹)">
                 <input
-                  type="number" step="0.01" min="0" className="input" placeholder="0 if none"
+                  type="number" name="tax_amount" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" placeholder="0 if none"
                   value={noteForm.tax_amount}
                   onChange={(e) => setNoteForm({ ...noteForm, tax_amount: e.target.value })}
                 />
@@ -830,7 +875,8 @@ export default function BillingSettlement() {
 
               <Field label="Tax label">
                 <input
-                  className="input" placeholder="e.g. IGST 18%"
+                  name="tax_label" autoComplete="off"
+                  className="input" placeholder="e.g. IGST 18%…"
                   value={noteForm.tax_label}
                   onChange={(e) => setNoteForm({ ...noteForm, tax_label: e.target.value })}
                 />
@@ -838,8 +884,11 @@ export default function BillingSettlement() {
 
               <Field label="Broker / Manual Invoice Ref">
                 <input
+                  name="broker_reference"
+                  autoComplete="off"
+                  spellCheck={false}
                   className="input"
-                  placeholder="e.g. PTC/MANUAL/2026/05/882"
+                  placeholder="e.g. PTC/MANUAL/2026/05/882…"
                   value={noteForm.broker_reference}
                   onChange={(e) => setNoteForm({ ...noteForm, broker_reference: e.target.value })}
                 />
@@ -850,6 +899,9 @@ export default function BillingSettlement() {
               <Field label="Energy Quantum (MWh)">
                 <input
                   type="number"
+                  name="quantum_mwh"
+                  inputMode="decimal"
+                  autoComplete="off"
                   step="0.01"
                   className="input"
                   placeholder="0.00"
@@ -861,6 +913,9 @@ export default function BillingSettlement() {
               <Field label="Rate (₹/kWh)">
                 <input
                   type="number"
+                  name="rate_per_unit"
+                  inputMode="decimal"
+                  autoComplete="off"
                   step="0.01"
                   className="input"
                   placeholder="0.00"
@@ -872,6 +927,9 @@ export default function BillingSettlement() {
               <Field label="Note Amount (₹)" required>
                 <input
                   type="number"
+                  name="amount"
+                  inputMode="decimal"
+                  autoComplete="off"
                   step="0.01"
                   required
                   min="0.01"
@@ -885,10 +943,11 @@ export default function BillingSettlement() {
 
             <Field label="Commercial Justification / Detail Remarks">
               <textarea
+                name="reason"
                 rows={3}
                 className="input"
                 style={{ width: '100%' }}
-                placeholder="Explain the differential: e.g. Promised 50 MW schedule fulfilled by borrowing from IEX RTM via PTC broker at ₹5.20/unit against PPA rate of ₹3.85/unit."
+                placeholder="Explain the differential: e.g. Promised 50 MW schedule fulfilled by borrowing from IEX RTM via PTC broker at ₹5.20/unit against PPA rate of ₹3.85/unit…"
                 value={noteForm.reason}
                 onChange={(e) => setNoteForm({ ...noteForm, reason: e.target.value })}
               />
@@ -904,25 +963,26 @@ export default function BillingSettlement() {
 
       {/* Cancel Note Modal */}
       {cancelNoteObj && (
-        <Modal open={true} onClose={() => setCancelNoteObj(null)} title="Cancel Trading Note" width={500}>
+        <Modal open={true} onClose={() => setCancelNoteObj(null)} title="Cancel Trading Note" width="compact">
           <form onSubmit={handleCancelNote}>
-            <p style={{ fontSize: 14.5, color: 'var(--slate-700)', marginTop: 0 }}>
+            <p style={{ fontSize: 15, color: 'var(--text)', marginTop: 0 }}>
               Are you sure you want to cancel note <strong>{cancelNoteObj.note_no}</strong> for <strong>₹{fmtNumber(cancelNoteObj.amount)}</strong>?
             </p>
             <Field label="Cancellation Justification" required>
               <textarea
+                name="cancel_reason"
                 required
                 rows={3}
                 className="input"
                 style={{ width: '100%' }}
-                placeholder="Reason for cancellation (e.g. Broker superseded with revised settlement statement)"
+                placeholder="e.g. Broker superseded it with a revised settlement statement…"
                 value={cancelReason}
                 onChange={(e) => setCancelReason(e.target.value)}
               />
             </Field>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
               <button type="button" className="btn btn-outline" onClick={() => setCancelNoteObj(null)}>Back</button>
-              <button type="submit" className="btn btn-danger">Confirm Cancellation</button>
+              <button type="submit" className="btn btn-danger">Cancel Note</button>
             </div>
           </form>
         </Modal>

@@ -7,6 +7,8 @@
  * Google Fonts for the stylesheet and font files. Inline *style* attributes are
  * allowed because React's `style={{}}` renders them; they cannot run code.
  */
+// The portal bundles its own fonts. Google Fonts stays allowed only for the
+// REIA Playbook (public/reia-playbook), which still loads its fonts from there.
 const CSP = [
   "default-src 'self'",
   "script-src 'self'",

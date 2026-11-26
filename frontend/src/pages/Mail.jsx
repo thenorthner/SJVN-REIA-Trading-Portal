@@ -930,7 +930,7 @@ export default function Mail() {
             <h2>{FOLDERS.find(f => f.key === folder)?.label}</h2>
             <div className="mail-search-box">
               <Search size={16} />
-              <input type="search" placeholder="Search messages..." value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search mail" />
+              <input type="search" placeholder="Search messages…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search mail" />
             </div>
             {!isDrafts && (
               <div className="mail-list-tools">
@@ -976,7 +976,7 @@ export default function Mail() {
             {isTrash && items.length > 0 && (
               <div className="mail-trash-note">Messages are removed from the trash after {TRASH_DAYS} days.</div>
             )}
-            {loading && !items.length && <div className="mail-empty">Loading messages...</div>}
+            {loading && !items.length && <div className="mail-empty">Loading messages…</div>}
             {!loading && !items.length && (
               <div className="mail-empty">
                 {q ? 'Nothing matches that search.' : onlyUnread && canFilterUnread ? 'Nothing unread.' : EMPTY[folder]}
@@ -1048,7 +1048,7 @@ export default function Mail() {
           )}
           {openId && !thread && (
             <div className="mail-read-empty">
-              <p>Loading thread...</p>
+              <p>Loading thread…</p>
             </div>
           )}
           {thread && (

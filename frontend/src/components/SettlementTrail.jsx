@@ -201,7 +201,7 @@ export function SettlementTrailPanel({
               alignItems: 'center',
               gap: 6,
               boxShadow: viewMode === '3D' ? '0 0 12px rgba(37, 99, 235, 0.5)' : 'none',
-              transition: 'all 0.2s',
+              transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
             }}
           >
             <span>3D Pipeline Flow</span>
@@ -221,7 +221,7 @@ export function SettlementTrailPanel({
               display: 'flex',
               alignItems: 'center',
               gap: 6,
-              transition: 'all 0.2s',
+              transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
             }}
           >
             <span>Audit Ledger</span>
@@ -383,7 +383,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
             onClick={() => setSelectedNode(selectedNode === 'PPA' ? null : 'PPA')}
             style={{
               transform: selectedNode === 'PPA' ? 'translateZ(25px) scale(1.02)' : 'rotateY(6deg) translateZ(8px)',
-              transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+              transition: 'color 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s cubic-bezier(0.16, 1, 0.3, 1), outline-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), fill 0.3s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
               background: 'linear-gradient(145deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.85))',
               border: selectedNode === 'PPA' ? '1.5px solid #10b981' : '1px solid rgba(16, 185, 129, 0.3)',
               boxShadow: selectedNode === 'PPA'
@@ -523,7 +523,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
             onClick={() => setSelectedNode(selectedNode === 'HUB' ? null : 'HUB')}
             style={{
               transform: selectedNode === 'HUB' ? 'translateZ(35px) scale(1.04)' : 'translateZ(20px) scale(1.02)',
-              transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+              transition: 'color 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s cubic-bezier(0.16, 1, 0.3, 1), outline-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), fill 0.3s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
               background: 'linear-gradient(145deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.95))',
               border: selectedNode === 'HUB' ? '2px solid #38bdf8' : '1.5px solid rgba(56, 189, 248, 0.45)',
               boxShadow: selectedNode === 'HUB'
@@ -573,7 +573,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
               SJVN Limited (REIA)
             </div>
             <div style={{ fontSize: 14.5, color: '#94a3b8', marginBottom: 14 }}>
-              Intermediary Trading & Allocation Hub
+              Intermediary Allocation Hub
             </div>
 
             {/* Core Commercial Spread Grid */}
@@ -604,7 +604,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
                   <div style={{ fontSize: 15, color: '#94a3b8' }}>Energy passed through SJVN</div>
                 ) : (
                   <>
-                    <div style={{ fontSize: 15, color: '#94a3b8' }}>Total Trading Spread</div>
+                    <div style={{ fontSize: 15, color: '#94a3b8' }}>Total Margin Spread</div>
                     <div style={{ fontSize: 16, fontWeight: 700, color: '#10b981', marginTop: 2 }}>{fmtCurrency(totalSpread)}</div>
                   </>
                 )}
@@ -694,7 +694,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
             onClick={() => setSelectedNode(selectedNode === 'PSA' ? null : 'PSA')}
             style={{
               transform: selectedNode === 'PSA' ? 'translateZ(25px) scale(1.02)' : 'rotateY(-6deg) translateZ(8px)',
-              transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+              transition: 'color 0.3s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.3s cubic-bezier(0.16, 1, 0.3, 1), transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), filter 0.3s cubic-bezier(0.16, 1, 0.3, 1), outline-color 0.3s cubic-bezier(0.16, 1, 0.3, 1), fill 0.3s cubic-bezier(0.16, 1, 0.3, 1), stroke 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
               background: 'linear-gradient(145deg, rgba(129, 140, 248, 0.08), rgba(15, 23, 42, 0.85))',
               border: selectedNode === 'PSA' ? '1.5px solid #818cf8' : '1px solid rgba(129, 140, 248, 0.3)',
               boxShadow: selectedNode === 'PSA'
@@ -1023,7 +1023,7 @@ function VisualPipeline3D({ trail, topo, selectedNode, setSelectedNode }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ fontSize: 18 }}>🌊</span>
               <span>
-                Hydro Frequency Response Performance: <strong>β = {Number(trail.frequency_beta.beta_value).toFixed(2)}</strong>
+                Frequency Response Performance: <strong>β = {Number(trail.frequency_beta.beta_value).toFixed(2)}</strong>
                 {trail.frequency_beta.station_name ? ` (${trail.frequency_beta.station_name})` : ''} ·
                 Incentive: <strong style={{ color: '#10b981' }}>{fmtCurrency(trail.frequency_beta.computed_incentive || 0)}</strong>
               </span>

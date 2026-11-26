@@ -17,7 +17,7 @@ export default function GTAMAnalyticsWidget() {
     <>
       <Card><div className="report-criteria"><PeriodSelect data={data} onChange={setPeriod} /></div></Card>
       <TermAheadCard period={data.period} market="GTAM" />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 16, marginTop: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 16, marginTop: 16 }}>
         <ParticipantsCard period={data.period} segment="BILATERAL" side="SELL" />
         <ParticipantsCard period={data.period} segment="BILATERAL" side="BUY" />
         <ParticipantsCard period={data.period} segment="DAM" side="SELL" />

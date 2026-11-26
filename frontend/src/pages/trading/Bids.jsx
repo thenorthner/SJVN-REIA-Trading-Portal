@@ -11,6 +11,8 @@ import RtmSessionBanner from '../../components/RtmSessionBanner.jsx';
 import DayAheadGateBanner from '../../components/DayAheadGateBanner.jsx';
 import { triggerUrjaCelebration } from '../../components/UrjaCelebration.jsx';
 import { showAlert, askText } from '../../lib/dialogs.js';
+import { useUrlState } from '../../lib/useUrlState.js';
+import { AlertTriangle, History, Upload, X } from 'lucide-react';
 
 const EMPTY_FORM = {
   client_id: '', exchange: 'IEX', product: 'DAM', bid_date: '', delivery_date: '', gate_closure_time: '',
@@ -37,6 +39,12 @@ const BULK_COLUMNS = [
 ];
 
 const SHEET_EXT = /\.(xlsx|xlsm|xls)$/i;
+
+/** A numeric table cell: right-aligned, figures in fixed-width digits so columns line up. */
+const num = (v) => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{v ?? '—'}</span>;
+
+// Clearance state words for the portfolio profile, from the client's own record.
+const CLEARANCE_STATE_LABEL = { ACTIVE: 'Active', RENEWAL_DUE: 'Renewal due', EXPIRED: 'Expired', NOT_ON_RECORD: 'Not on record' };
 
 /** Admin-configured default premium/discount for a carry-forward route, as form text. */
 function ocfDefaultFor(bid, toProduct) {
@@ -117,6 +125,20 @@ function LiveClock({ format = 'time', prefix = '' }) {
   return <>{prefix}{now.toLocaleTimeString('en-US', { hour12: false })}</>;
 }
 
+/** Client-master contact fields, shown only when the record carries them. */
+const PROFILE_CONTACT_FIELDS = [
+  ['Contact Person Name:', ['contact_person', 'contact_name']],
+  ['Full Address:', ['address', 'full_address']],
+  ['Zip Code:', ['pin_code', 'pincode', 'zip_code']],
+  ['Mobile No.1:', ['mobile', 'mobile_no', 'phone']],
+];
+function profileContactRows(client) {
+  if (!client) return [];
+  return PROFILE_CONTACT_FIELDS
+    .map(([k, keys]) => ({ k, v: keys.map(f => client[f]).find(x => x != null && String(x).trim() !== '') }))
+    .filter(r => r.v != null);
+}
+
 export default function Bids({ product = 'DAM', externalView = null, onCreateClosed = null }) {
   const { user } = useAuth();
   const [rows, setRows] = useState([]);
@@ -129,9 +151,13 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
   // kept the user from reaching anything else. Closing also tells the tab.
   const closeCreate = () => { setShowCreate(false); onCreateClosed?.(); };
   const activeTab = product;
-  const [globalClient, setGlobalClient] = useState('');
-  const [deliveryDateFilter, setDeliveryDateFilter] = useState('');
-  const [appliedDeliveryDate, setAppliedDeliveryDate] = useState('');
+  // Client and applied delivery-date filters live in the URL, so a reload, Back
+  // or a shared link opens the same list. The date box is a draft until applied.
+  const [globalClient, setGlobalClient] = useUrlState('bidClient', '');
+  const [appliedDeliveryDate, setAppliedDeliveryDate] = useUrlState('delivery', '');
+  const [deliveryDateFilter, setDeliveryDateFilter] = useState(appliedDeliveryDate);
+  // Back/Forward changes the applied date in the URL; keep the date box in step.
+  useEffect(() => { setDeliveryDateFilter(appliedDeliveryDate); }, [appliedDeliveryDate]);
   const [bidView, setBidView] = useState(externalView === 'HISTORY' ? 'history' : 'manage');
   const [selectedForCompare, setSelectedForCompare] = useState([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
@@ -463,7 +489,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       <span>
         {r.id}
         {(r.source_kind === 'ISET' || r.source_kind === 'ISET_LATEST') && (
-          <span style={{ marginLeft: 6, fontSize: 14, color: 'var(--slate-500)', fontWeight: 600 }}>ISET</span>
+          <span style={{ marginLeft: 6, fontSize: 13, color: 'var(--slate-500)', fontWeight: 600 }}>ISET</span>
         )}
       </span>
     ) },
@@ -472,7 +498,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
     { key: 'delivery_date', label: 'Delivery Date' },
     { key: 'structure', label: 'Bid Structure', render: r => r.structure || 'Single' },
     { key: 'type', label: 'Bid Type', render: r => r.type || 'Sell' },
-    { key: 'revision_no', label: 'Rev No', render: r => r.revision_no || 1 },
+    { key: 'revision_no', label: 'Rev No', render: r => num(r.revision_no || 1) },
     { key: 'internal_status', label: 'Internal Status', render: r => (
       bidView === 'history' ? <span style={{ color: 'var(--green-strong)', fontWeight: '500', fontSize: 15 }}>File Prepared</span> : 
       <Badge type={r.approval_status === 'APPROVED' ? 'success' : r.approval_status === 'REJECTED' ? 'danger' : 'warning'}>{r.approval_status}</Badge>
@@ -483,7 +509,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       if (r.status === 'SUBMITTED' && r.submission_mode === 'STUB') {
         return (
           <span
-            style={{ color: '#ca8a04', fontWeight: 'bold', fontSize: 15, cursor: 'help' }}
+            style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }}
             title={`Recorded without contacting the exchange (stub mode). Receipt ${r.exchange_receipt_ref || '—'} is local, not an exchange acknowledgement.`}
           >
             Not sent — stub
@@ -492,24 +518,25 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       }
       if (tab.short === 'RTM') {
         if (r.status === 'SUBMITTED') return <span style={{ color: 'var(--green-strong)', fontWeight: 'bold', fontSize: 15 }}>Submitted to Exchange</span>;
-        if (r.status === 'PENDING') return <span style={{ color: '#ca8a04', fontWeight: 'bold', fontSize: 15 }}>Pending Gateway</span>;
-        if (r.status === 'REJECTED') return <span style={{ color: 'var(--red-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }} title={r.rejection_reason || 'Error Code 402: Bid quantity exceeds standing clearance limit'}>Rejected by Exchange</span>;
-        return <span style={{ color: '#ca8a04', fontWeight: 'bold', fontSize: 15 }}>Pending Gateway</span>; // Default mock for new RTM bids
+        if (r.status === 'PENDING') return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15 }}>Pending Gateway</span>;
+        if (r.status === 'REJECTED') return <span style={{ color: 'var(--red-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }} title={r.rejection_reason || 'No rejection reason recorded'}>Rejected by Exchange</span>;
+        // Any other status (draft, cleared) shows as it is, below — it used to
+        // read "Pending Gateway" whatever the bid's real state was.
       }
       return <Badge type={r.status === 'CLEARED' ? 'success' : r.status === 'DRAFT' ? 'neutral' : 'primary'}>{r.status}</Badge>;
     } },
     { key: 'actions', label: 'Actions', render: r => (
       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-        <button className="btn btn-outline" onClick={() => {
+        <button type="button" className="btn btn-outline" aria-label={`View bid ${r.id}`} onClick={() => {
           if (bidView === 'history' && tab.short === 'DAM') {
             setAuditBid(r);
           } else {
             setSelectedBid(r);
           }
         }}>View</button>
-        <WriteOnly><button className="btn btn-outline" title="Re-bid using this bid's blocks" onClick={() => handleCloneBid(r)}>Re-bid</button></WriteOnly>
+        <WriteOnly><button type="button" className="btn btn-outline" title="Re-bid using this bid's blocks" aria-label={`Re-bid using the blocks of bid ${r.id}`} onClick={() => handleCloneBid(r)}>Re-bid</button></WriteOnly>
         {bidView === 'history' && tab.short === 'RTM' && (
-          <button className="btn btn-outline" title="View Day Timeline" onClick={() => { setTimelineDate(r.delivery_date); setShowTimelineModal(true); }}></button>
+          <button type="button" className="btn btn-outline" title="View Day Timeline" aria-label={`View revision timeline for ${r.delivery_date}`} onClick={() => { setTimelineDate(r.delivery_date); setShowTimelineModal(true); }}><History size={16} aria-hidden="true" /></button>
         )}
         {bidView === 'history' && (
           <input 
@@ -524,6 +551,8 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               }
             }}
             title="Select for comparison"
+            aria-label={`Select bid ${r.id} for comparison`}
+            name="compare_bid"
             style={{ marginLeft: 8, cursor: 'pointer' }}
           />
         )}
@@ -549,6 +578,26 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
 
   const viewBids = bidView === 'history' ? historyBids : manageBids;
 
+  // The bid history rows as filtered on screen, one row per bid.
+  function exportHistoryExcel() {
+    const data = historyBids.map(r => ({
+      'Bid Ref': r.id,
+      Client: r.client_name || '',
+      Exchange: r.exchange || '',
+      Product: r.product || '',
+      'Delivery Date': r.delivery_date || '',
+      'Bid Structure': r.structure || 'Single',
+      'Bid Type': r.type || 'Sell',
+      'Rev No': Number(r.revision_no || 1),
+      Blocks: (r.blocks || []).length,
+      'Approval Status': r.approval_status || '',
+      'Exchange Status': r.status === 'SUBMITTED' && r.submission_mode === 'STUB' ? 'Not sent — stub' : (r.status || ''),
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Bid History');
+    XLSX.writeFile(wb, `${tab.short}_bid_history${appliedDeliveryDate ? `_${appliedDeliveryDate}` : ''}.xlsx`);
+  }
+
   // This product's position, from the blocks the list endpoint already returns.
   const summary = useMemo(() => {
     const blockSum = (b, field) => (b.blocks || []).reduce((a, k) => a + Number(k[field] || 0), 0);
@@ -570,11 +619,11 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
         addLabel={(!externalView || externalView === 'MANAGE') ? `New ${tab.short} Bid` : undefined}
         actions={
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <select className="input" aria-label="Filter bids by client portfolio" value={globalClient} onChange={e => setGlobalClient(e.target.value)} style={{ padding: '4px 10px' }}>
+            <select className="input" name="bid_client_filter" aria-label="Filter bids by client portfolio" value={globalClient} onChange={e => setGlobalClient(e.target.value)} style={{ padding: '4px 10px' }}>
               <option value="">All Clients (Portfolio)</option>
               {clients.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
-            <WriteOnly><button className="btn btn-outline" onClick={openBulk}>
+            <WriteOnly><button type="button" className="btn btn-outline" onClick={openBulk}>
               Bulk Upload ({tab.short})
             </button></WriteOnly>
           </div>
@@ -587,9 +636,9 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
         // it does not stop trading. Only a clearance that has actually lapsed
         // blocks bids, and that refusal is enforced by the API.
         const tone = {
-          EXPIRED:       { bg: '#fef2f2', border: 'var(--t-red-line)', fg: 'var(--red-strong)', label: 'EXPIRED' },
-          RENEWAL_DUE:   { bg: '#fffbeb', border: 'var(--t-amber-line)', fg: 'var(--amber-strong)', label: 'RENEWAL DUE' },
-          ACTIVE:        { bg: '#f0fdf4', border: 'var(--t-green-line)', fg: 'var(--green-strong)', label: 'ACTIVE' },
+          EXPIRED:       { bg: 'var(--t-red-50)', border: 'var(--t-red-line)', fg: 'var(--red-strong)', label: 'EXPIRED' },
+          RENEWAL_DUE:   { bg: 'var(--t-amber-50)', border: 'var(--t-amber-line)', fg: 'var(--amber-strong)', label: 'RENEWAL DUE' },
+          ACTIVE:        { bg: 'var(--t-green-50)', border: 'var(--t-green-line)', fg: 'var(--green-strong)', label: 'ACTIVE' },
           NOT_ON_RECORD: { bg: 'var(--slate-50)', border: 'var(--slate-200)', fg: 'var(--slate-500)', label: 'NOT ON RECORD' },
         }[clearance.state];
         return (
@@ -599,7 +648,6 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             background: tone.bg, border: `1px solid ${tone.border}`,
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span style={{ fontSize: 16 }}></span>
               <div>
                 <span style={{ fontWeight: 700, fontSize: 14.5, color: 'var(--slate-700)' }}>
                   {clearance.sldc_name || 'SLDC'} Standing Clearance:{' '}
@@ -624,9 +672,6 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--amber-strong)' }}>
                     Expires in: {clearance.days_left} day(s) — bidding continues
                   </span>
-                  <button className="btn btn-sm" style={{ background: 'var(--amber-strong)', color: '#fff', fontSize: 14.5 }}>
-                    Trigger Renewal Declaration
-                  </button>
                 </>
               )}
               {clearance.state === 'EXPIRED' && (
@@ -634,9 +679,6 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--red-strong)' }}>
                     Lapsed {Math.abs(clearance.days_left)} day(s) ago — new bids refused
                   </span>
-                  <WriteOnly><button className="btn btn-sm" style={{ background: 'var(--red-strong)', color: '#fff', fontSize: 14.5 }}>
-                    Submit Renewal NOW
-                  </button></WriteOnly>
                 </>
               )}
               {clearance.state === 'NOT_ON_RECORD' && (
@@ -674,30 +716,13 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             </div>
             <div>
               <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="bids-delivery-date">Delivery Date</label>
-              <input id="bids-delivery-date" type="date" className="input" value={deliveryDateFilter} onChange={e => setDeliveryDateFilter(e.target.value)} />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="bids-submission-date">Submission Date</label>
-              <input id="bids-submission-date" type="date" className="input" />
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="bids-bid-type">Bid Type</label>
-              <select id="bids-bid-type" className="input"><option>--Select--</option><option>Sell</option><option>Buy</option></select>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="bids-bid">Bid</label>
-              <select id="bids-bid" className="input"><option>--Select--</option><option>Single</option><option>Block</option></select>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 5 }} htmlFor="bids-bid-source">Bid Source</label>
-              <select id="bids-bid-source" className="input"><option>--Select--</option><option>Web Portal</option><option>API Gateway</option><option>Excel Upload</option></select>
+              <input id="bids-delivery-date" name="delivery_date_filter" type="date" className="input" value={deliveryDateFilter} onChange={e => setDeliveryDateFilter(e.target.value)} />
             </div>
             
-            <button className="btn btn-primary" onClick={() => setAppliedDeliveryDate(deliveryDateFilter)}>Search</button>
+            <button type="button" className="btn btn-primary" onClick={() => setAppliedDeliveryDate(deliveryDateFilter)}>Search</button>
 
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 10 }}>
-              <button className="btn btn-outline" style={{ color: '#27ae60', borderColor: '#27ae60' }}>[ EXCEL v ]</button>
-              <button className="btn btn-outline">Export File</button>
+              <button type="button" className="btn btn-outline" data-testid="bids-history-export" disabled={historyBids.length === 0} onClick={exportHistoryExcel}>Export to Excel</button>
             </div>
           </div>
         </Card>
@@ -705,13 +730,13 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 20, background: 'var(--surface)', padding: 15, border: '1px solid var(--border)', borderRadius: 8 }}>
           <div>
             <label style={{ display: 'block', fontSize: 15, marginBottom: 5, color: 'var(--text-muted)' }} htmlFor="bids-delivery-date-2">Delivery Date</label>
-            <input id="bids-delivery-date-2" type="date" className="input" value={deliveryDateFilter} onChange={e => setDeliveryDateFilter(e.target.value)} />
+            <input id="bids-delivery-date-2" name="delivery_date_filter" type="date" className="input" value={deliveryDateFilter} onChange={e => setDeliveryDateFilter(e.target.value)} />
           </div>
-          <button className="btn btn-primary" disabled={!deliveryDateFilter} onClick={() => setAppliedDeliveryDate(deliveryDateFilter)}>
+          <button type="button" className="btn btn-primary" disabled={!deliveryDateFilter} onClick={() => setAppliedDeliveryDate(deliveryDateFilter)}>
             Display
           </button>
           {appliedDeliveryDate && (
-            <button className="btn btn-outline" onClick={() => { setDeliveryDateFilter(''); setAppliedDeliveryDate(''); }}>
+            <button type="button" className="btn btn-outline" onClick={() => { setDeliveryDateFilter(''); setAppliedDeliveryDate(''); }}>
               Clear Filter
             </button>
           )}
@@ -726,13 +751,14 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           {[
             { label: 'Bids', value: summary.count },
             { label: 'Quantum bid', value: `${fmtNumber(summary.quantumBid)} MW` },
-            { label: 'Cleared', value: `${fmtNumber(summary.clearedMw)} MW`, tone: '#166534' },
-            { label: 'Uncleared', value: `${fmtNumber(summary.unclearedMw)} MW`, tone: summary.unclearedMw > 0 ? '#92400e' : undefined },
+            { label: 'Cleared', value: `${fmtNumber(summary.clearedMw)} MW` },
+            // Uncleared quantum is the one figure here that asks for action (carry it forward).
+            { label: 'Uncleared', value: `${fmtNumber(summary.unclearedMw)} MW`, tone: summary.unclearedMw > 0 ? 'var(--amber-strong)' : undefined },
             { label: 'Clear ratio', value: summary.quantumBid > 0 ? `${Math.round(summary.clearRatio)}%` : '—' },
           ].map((s) => (
             <div key={s.label}>
               <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{s.label}</div>
-              <div style={{ fontSize: 20, fontWeight: 600, color: s.tone || 'var(--slate-900)' }}>{s.value}</div>
+              <div style={{ fontSize: 20, fontWeight: 600, color: s.tone || 'var(--slate-900)', fontVariantNumeric: 'tabular-nums' }}>{s.value}</div>
             </div>
           ))}
         </div>
@@ -747,7 +773,9 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               { key: 'history', label: `Bid History (${historyBids.length})` },
             ].map((v) => (
               <button
+                type="button"
                 key={v.key}
+                aria-pressed={bidView === v.key}
                 className={`btn btn-sm ${bidView === v.key ? 'btn-primary' : 'btn-outline'}`}
                 onClick={() => { setBidView(v.key); setSelectedForCompare([]); }}
               >
@@ -756,8 +784,9 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             ))}
           </div>
           {bidView === 'history' && (
-            <button 
-              className="btn btn-primary btn-sm" 
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
               disabled={selectedForCompare.length !== 2}
               onClick={() => setShowCompareModal(true)}
             >
@@ -786,7 +815,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           </p>
 
           <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="btn btn-outline" onClick={handleDownloadTemplate}>Download CSV Template</button>
+            <button type="button" className="btn btn-outline" onClick={handleDownloadTemplate}>Download CSV Template</button>
           </div>
 
           <label 
@@ -800,16 +829,18 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               background: 'var(--slate-50)', 
               marginBottom: 20,
               cursor: 'pointer',
-              transition: 'all 0.2s'
+              transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s'
             }}
             onMouseOver={e => { e.currentTarget.style.background = 'var(--slate-100)'; e.currentTarget.style.borderColor = 'var(--slate-400)'; }}
             onMouseOut={e => { e.currentTarget.style.background = 'var(--slate-50)'; e.currentTarget.style.borderColor = 'var(--slate-300)'; }}
           >
-            <div style={{ fontSize: 40, marginBottom: 10 }}></div>
-            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--slate-700)' }}>Drag & Drop Bid CSV/Excel Here</div>
-            <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 5 }}>or click to <strong>Browse Files</strong></div>
+            <Upload size={32} aria-hidden="true" style={{ marginBottom: 10, color: 'var(--slate-500)' }} />
+            {/* This box opens the file picker; it has no drop handler, so it does not offer drag and drop. */}
+            <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--slate-700)' }}>Choose a bid CSV or Excel file</div>
+            <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 5 }}>Click here to <strong>browse files</strong></div>
             <input
               id="bulk-file-upload"
+              name="bulk_bid_file"
               type="file"
               accept=".csv,.txt,.tsv,.xlsx,.xlsm,.xls"
               onChange={handlePickFile}
@@ -821,6 +852,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           <div style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ fontSize: 14.5, color: 'var(--slate-600)' }} htmlFor="bids-copy-from-previous-bid">Copy from previous bid:</label>
             <select id="bids-copy-from-previous-bid"
+              name="reuse_bid_id"
               className="input"
               style={{ maxWidth: 380 }}
               value={reuseId}
@@ -833,7 +865,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                 </option>
               ))}
             </select>
-            <WriteOnly><button className="btn btn-outline" disabled={!reuseId} onClick={handleReuseBid}>Load rows</button></WriteOnly>
+            <WriteOnly><button type="button" className="btn btn-outline" disabled={!reuseId} onClick={handleReuseBid}>Load rows</button></WriteOnly>
           </div>
 
           {bulkFileNote && <div style={{ marginBottom: 10, fontSize: 14.5, color: 'var(--slate-600)' }}>{bulkFileNote}</div>}
@@ -841,8 +873,8 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           {bulkResult && (
             <div style={{ marginTop: 15 }}>
               {bulkResult.bids_created > 0 && (
-                <div style={{ color: 'green', marginBottom: 10 }}>
-                   {bulkResult.bids_created} bid(s) created from {bulkResult.rows_received} row(s).
+                <div role="status" style={{ color: 'var(--green-strong)', marginBottom: 10 }}>
+                  {bulkResult.bids_created} bid(s) created from {bulkResult.rows_received} row(s).
                 </div>
               )}
               {bulkResult.preview?.length > 0 && (
@@ -854,9 +886,9 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                       { key: 'exchange', label: 'Exchange' },
                       { key: 'product', label: 'Product' },
                       { key: 'delivery_date', label: 'Delivery' },
-                      { key: 'blocks', label: 'Blocks' },
-                      { key: 'total_mw', label: 'Total MW' },
-                      { key: 'exposure', label: 'Exposure (₹)', render: (r) => fmtNumber(r.exposure) },
+                      { key: 'blocks', label: 'Blocks', render: (r) => num(r.blocks) },
+                      { key: 'total_mw', label: 'Total MW', render: (r) => num(r.total_mw) },
+                      { key: 'exposure', label: 'Exposure (₹)', render: (r) => num(fmtNumber(r.exposure)) },
                       { key: 'source_rows', label: 'From rows', render: (r) => (r.source_rows || []).join(', ') },
                     ]}
                     data={bulkResult.preview}
@@ -864,8 +896,8 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                 </>
               )}
               {bulkResult.errors?.length > 0 && (
-                <div style={{ marginTop: 12 }}>
-                  <h4 style={{ marginBottom: 8, color: 'var(--on-red)' }}>Errors ({bulkResult.errors.length})</h4>
+                <div role="alert" style={{ marginTop: 12 }}>
+                  <h4 style={{ marginBottom: 8, color: 'var(--on-red)' }}>Errors ({bulkResult.errors.length}) — fix these rows, then Validate again</h4>
                   {bulkResult.errors.map((e, i) => (
                     <div key={i} style={{ color: 'var(--on-red)', fontSize: 14.5 }}>
                       {e.row ? `Row ${e.row}: ` : ''}{e.errors.join('; ')}
@@ -877,9 +909,10 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           )}
 
           <div style={{ marginTop: 20, display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button className="btn btn-outline" onClick={() => setShowBulk(false)}>Close</button>
-            <WriteOnly><button className="btn btn-outline" disabled={bulkBusy} onClick={() => runBulk(true)}>Validate (Preview)</button></WriteOnly>
+            <button type="button" className="btn btn-outline" onClick={() => setShowBulk(false)}>Close</button>
+            <WriteOnly><button type="button" className="btn btn-outline" disabled={bulkBusy} onClick={() => runBulk(true)}>{bulkBusy ? 'Checking…' : 'Validate (Preview)'}</button></WriteOnly>
             <WriteOnly><button
+              type="button"
               className="btn btn-primary"
               disabled={bulkBusy || !bulkResult || bulkResult.errors?.length > 0 || !bulkResult.preview?.length}
               onClick={() => runBulk(false)}
@@ -891,16 +924,16 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       )}
 
       {(showCreate || externalView === 'CREATE') && (
-        <Modal open={true} onClose={closeCreate} title="" width={960}>
-          {/* ── PTC-Style CREATE DAM NEW BID Header with Clock Fallback ── */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 0', borderBottom: '2px solid var(--navy)', marginBottom: 20 }}>
-            <h3 style={{ margin: 0, color: 'var(--navy)', fontWeight: 700, letterSpacing: 0.5 }}>CREATE DAM NEW BID</h3>
+        <Modal open={true} onClose={closeCreate} title={`Create ${tab.short} Bid`} width={960}>
+          {/* The dialog title names the product; this bar only carries the clock.
+              It used to read "CREATE DAM NEW BID" on the RTM and GDAM tabs too. */}
+          <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', padding: '0 0 14px', borderBottom: '2px solid var(--navy)', marginBottom: 20 }}>
             <div style={{ display: 'flex', gap: 6, alignItems: 'center', fontFamily: 'monospace', fontSize: 14.5, color: 'var(--slate-700)', background: 'var(--slate-100)', padding: '6px 14px', borderRadius: 4, border: '1px solid var(--slate-300)' }}>
               <span>DATE : <LiveClock format="date" /></span>
               <span style={{ margin: '0 6px', color: 'var(--text-subtle)' }}>|</span>
-              {/* Clock Fallback: if server clock payload is empty, use local synced clock with visual indicator */}
+              {/* The clock is this computer's own; nothing syncs it with a server. */}
               <span>TIME : <LiveClock format="time24" /></span>
-              <span style={{ fontSize: 14, color: 'var(--green-strong)', animation: 'pulse 2s infinite', marginLeft: 4 }} title="Local clock sync — server WebSocket fallback active">● SYNC</span>
+              <span style={{ fontSize: 13, color: 'var(--slate-500)', marginLeft: 4 }}>(this computer's clock)</span>
             </div>
           </div>
 
@@ -943,7 +976,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               {/* LEFT — Dropdowns */}
               <div style={{ padding: 20, borderRight: '1px solid var(--slate-200)', display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <Field label="Exchange" required>
-                  <select className="input" value={form.exchange} onChange={e => {
+                  <select className="input" name="exchange" value={form.exchange} onChange={e => {
                     // State Reset: clear file attachment on exchange switch, preserve block format radios
                     setBulkText(''); setBulkResult(null); setBulkFileNote('');
                     setForm({...form, exchange: e.target.value});
@@ -963,7 +996,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--navy)', background: 'var(--t-blue-50)', padding: '2px 10px', borderRadius: 4 }}>{tab.short}</span>
                 </div>
                 <Field label="Delivery Date" required>
-                  <input type="date" className="input" value={form.delivery_date} onChange={e => setForm({...form, delivery_date: e.target.value})} required />
+                  <input type="date" name="delivery_date" className="input" value={form.delivery_date} onChange={e => setForm({...form, delivery_date: e.target.value})} required />
                 </Field>
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
@@ -973,15 +1006,15 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                       <span className="sr-only"> (required)</span>
                     </label>
                     {form.client_id && (
-                      <button type="button" onClick={() => setShowProfile(true)} style={{ background: 'none', border: 'none', color: 'var(--navy)', fontSize: 14.5, cursor: 'pointer', textDecoration: 'underline' }}>
+                      <button type="button" className="btn-link" onClick={() => setShowProfile(true)} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'var(--navy)', fontSize: 14.5, cursor: 'pointer', textDecoration: 'underline' }}>
                         View Profile
                       </button>
                     )}
                   </div>
-                  <select id="bids-create-portfolio" className="input" value={form.client_id} onChange={e => {
+                  <select id="bids-create-portfolio" name="client_id" className="input" value={form.client_id} onChange={e => {
                     const selectedClient = clients.find(c => c.id === e.target.value);
                     const isGenerator = selectedClient?.client_type === 'GENERATOR';
-                    // State Reset: clear file attachment on portfolio switch, preserve block format radios
+                    // State Reset: clear file attachment on portfolio switch
                     setBulkText(''); setBulkResult(null); setBulkFileNote('');
                     setForm({
                       ...form,
@@ -1012,9 +1045,11 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   <span style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 6, color: 'var(--slate-600)' }}>Bid Type</span>
                   <div role="group" aria-label="Bid Type" style={{ display: 'flex', gap: 16 }}>
                     {[
-                      { value: 'Buy', emoji: '', color: 'var(--green-strong)', bg: '#f0fdf4' },
-                      { value: 'Sell', emoji: '', color: 'var(--red-strong)', bg: '#fef2f2' },
-                      { value: 'Both', emoji: '', color: 'var(--slate-600)', bg: 'transparent' },
+                      // Sell is not a warning, so it is no longer red; the border used to be
+                      // `${color}30`, which is not valid CSS once the colour is a token.
+                      { value: 'Buy', color: 'var(--on-green)', bg: 'var(--t-green-50)', line: 'var(--t-green-line)' },
+                      { value: 'Sell', color: 'var(--on-blue)', bg: 'var(--t-blue-50)', line: 'var(--t-blue-line)' },
+                      { value: 'Both', color: 'var(--slate-700)', bg: 'var(--slate-50)', line: 'var(--slate-300)' },
                     ].map(opt => (
                       <label key={opt.value} style={{
                         display: 'flex', alignItems: 'center', gap: 6, fontSize: 14.5, cursor: 'pointer',
@@ -1022,11 +1057,11 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                         fontWeight: (form.type || 'Sell') === opt.value ? 700 : 400,
                         background: (form.type || 'Sell') === opt.value ? opt.bg : 'transparent',
                         padding: '4px 10px', borderRadius: 6,
-                        border: (form.type || 'Sell') === opt.value ? `1px solid ${opt.color}30` : '1px solid transparent',
-                        transition: 'all 0.15s',
+                        border: (form.type || 'Sell') === opt.value ? `1px solid ${opt.line}` : '1px solid transparent',
+                        transition: 'color 0.15s, background-color 0.15s, border-color 0.15s, box-shadow 0.15s, opacity 0.15s, transform 0.15s, filter 0.15s, outline-color 0.15s, fill 0.15s, stroke 0.15s',
                       }}>
                         <input type="radio" name="bidType" value={opt.value} checked={(form.type || 'Sell') === opt.value} onChange={e => setForm({...form, type: e.target.value})} style={{ accentColor: opt.color || 'var(--navy)' }} />
-                        {opt.emoji && <span>{opt.emoji}</span>}{opt.value}
+                        {opt.value}
                       </label>
                     ))}
                   </div>
@@ -1078,29 +1113,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               blocks={blocks}
             />
 
-            {/* ── Row 2: Excel File Upload Zone with Block Granularity ── */}
+            {/* ── Row 2: Excel File Upload Zone ── */}
             <div style={{ border: '1px solid var(--slate-200)', borderRadius: 8, padding: 20, marginBottom: 20, background: 'var(--t-blue-50)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                <div>
-                  <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--slate-600)' }}>Select Excel File Bid Type to Upload :</span>
-                  <div role="group" aria-label="Select Excel File Bid Type to Upload " style={{ display: 'flex', gap: 18, marginTop: 8 }}>
-                    {['24 Blocks', '50 Blocks', '96 Blocks'].map(opt => (
-                      <label key={opt} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14.5, cursor: 'pointer', color: 'var(--slate-700)' }}>
-                        <input type="radio" name="blockGranularity" value={opt} defaultChecked={opt === '96 Blocks'} style={{ accentColor: 'var(--navy)' }} />
-                        {opt}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <div style={{ display: 'flex', gap: 8, fontSize: 15 }}>
-                  <span style={{ color: 'var(--slate-500)' }}>Download formats:</span>
-                  {['24 blocks', '50 blocks', '96 blocks'].map((t, i) => (
-                    <React.Fragment key={t}>
-                      {i > 0 && <span style={{ color: 'var(--slate-300)' }}>|</span>}
-                      <button type="button" onClick={handleDownloadTemplate} style={{ background: 'none', border: 'none', color: 'var(--navy)', textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 15 }}>{t}</button>
-                    </React.Fragment>
-                  ))}
-                </div>
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--slate-600)' }}>Upload a bid file</span>
+                {/* One template: the 24/50/96 radios all fetched the same CSV and were never read. */}
+                <button type="button" onClick={handleDownloadTemplate} style={{ background: 'none', border: 'none', color: 'var(--navy)', textDecoration: 'underline', cursor: 'pointer', padding: 0, fontSize: 15 }}>Download template</button>
               </div>
 
               {/* Drag-and-Drop Upload Zone */}
@@ -1109,16 +1127,16 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                   border: '2px dashed var(--slate-400)', borderRadius: 8, padding: '30px 20px',
-                  background: 'var(--surface)', cursor: 'pointer', transition: 'all 0.2s',
+                  background: 'var(--surface)', cursor: 'pointer', transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
                   minHeight: 100,
                 }}
-                onMouseOver={e => { e.currentTarget.style.background = '#f0f7ff'; e.currentTarget.style.borderColor = 'var(--navy)'; }}
-                onMouseOut={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = 'var(--slate-400)'; }}
-                onDragOver={e => { e.preventDefault(); e.currentTarget.style.background = '#e0f2fe'; e.currentTarget.style.borderColor = 'var(--sky)'; }}
-                onDragLeave={e => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = 'var(--slate-400)'; }}
+                onMouseOver={e => { e.currentTarget.style.background = 'var(--t-blue-50)'; e.currentTarget.style.borderColor = 'var(--navy)'; }}
+                onMouseOut={e => { e.currentTarget.style.background = 'var(--surface)'; e.currentTarget.style.borderColor = 'var(--slate-400)'; }}
+                onDragOver={e => { e.preventDefault(); e.currentTarget.style.background = 'var(--t-blue-100)'; e.currentTarget.style.borderColor = 'var(--sky)'; }}
+                onDragLeave={e => { e.currentTarget.style.background = 'var(--surface)'; e.currentTarget.style.borderColor = 'var(--slate-400)'; }}
                 onDrop={e => {
                   e.preventDefault();
-                  e.currentTarget.style.background = '#fff';
+                  e.currentTarget.style.background = 'var(--surface)';
                   e.currentTarget.style.borderColor = 'var(--slate-400)';
                   const file = e.dataTransfer.files?.[0];
                   if (file) {
@@ -1128,20 +1146,21 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   }
                 }}
               >
-                <div style={{ fontSize: 36, marginBottom: 8 }}></div>
+                <Upload size={28} aria-hidden="true" style={{ marginBottom: 8, color: 'var(--slate-500)' }} />
                 <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--slate-700)' }}>Drag & Drop .xlsx Bid File Here</div>
                 <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 4 }}>or click to <strong>Browse Files</strong></div>
                 <input
                   id="dam-file-upload"
+                  name="bid_file"
                   type="file"
                   accept=".xlsx,.xlsm,.xls,.csv"
                   onChange={handlePickFile}
                   style={{ display: 'none' }}
                 />
               </label>
-              {bulkFileNote && <div style={{ marginTop: 10, fontSize: 14.5, color: 'var(--navy)', fontWeight: 500 }}> {bulkFileNote}</div>}
+              {bulkFileNote && <div style={{ marginTop: 10, fontSize: 14.5, color: 'var(--navy)', fontWeight: 500 }}>{bulkFileNote}</div>}
               <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
-                <WriteOnly><button type="button" className="btn btn-primary" style={{ background: 'var(--navy)' }} disabled={!bulkText} onClick={() => runBulk(true)}>Import File Data</button></WriteOnly>
+                <WriteOnly><button type="button" className="btn btn-primary" style={{ background: 'var(--navy)' }} disabled={!bulkText || bulkBusy} onClick={() => runBulk(true)}>{bulkBusy ? 'Checking…' : 'Validate File Rows'}</button></WriteOnly>
               </div>
             </div>
 
@@ -1149,7 +1168,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             {bulkResult && (
               <div style={{ marginBottom: 20 }}>
                 {bulkResult.bids_created > 0 && (
-                  <div style={{ color: 'green', marginBottom: 10 }}> {bulkResult.bids_created} bid(s) created from {bulkResult.rows_received} row(s).</div>
+                  <div role="status" style={{ color: 'var(--green-strong)', marginBottom: 10 }}>{bulkResult.bids_created} bid(s) created from {bulkResult.rows_received} row(s).</div>
                 )}
                 {bulkResult.preview?.length > 0 && (
                   <>
@@ -1160,17 +1179,17 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                         { key: 'exchange', label: 'Exchange' },
                         { key: 'product', label: 'Product' },
                         { key: 'delivery_date', label: 'Delivery' },
-                        { key: 'blocks', label: 'Blocks' },
-                        { key: 'total_mw', label: 'Total MW' },
-                        { key: 'exposure', label: 'Exposure (₹)', render: (r) => fmtNumber(r.exposure) },
+                        { key: 'blocks', label: 'Blocks', render: (r) => num(r.blocks) },
+                        { key: 'total_mw', label: 'Total MW', render: (r) => num(r.total_mw) },
+                        { key: 'exposure', label: 'Exposure (₹)', render: (r) => num(fmtNumber(r.exposure)) },
                       ]}
                       data={bulkResult.preview}
                     />
                   </>
                 )}
                 {bulkResult.errors?.length > 0 && (
-                  <div style={{ marginTop: 12 }}>
-                    <h4 style={{ marginBottom: 8, color: 'var(--on-red)' }}>Errors ({bulkResult.errors.length})</h4>
+                  <div role="alert" style={{ marginTop: 12 }}>
+                    <h4 style={{ marginBottom: 8, color: 'var(--on-red)' }}>Errors ({bulkResult.errors.length}) — fix these rows in the file, then validate again</h4>
                     {bulkResult.errors.map((e, i) => (
                       <div key={i} style={{ color: 'var(--on-red)', fontSize: 14.5 }}>{e.row ? `Row ${e.row}: ` : ''}{e.errors.join('; ')}</div>
                     ))}
@@ -1193,7 +1212,9 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               const lossMultiplier = 1 - (Number(clearance.periphery_loss_percent) || 0) / 100;
               const maxBidMW = Math.max(0, ...activeBlocks.map(b => Number(b.quantum_mw || 0)));
               const regionalMW = isExBus ? (maxBidMW * lossMultiplier) : maxBidMW;
-              const utilPercent = Math.min(100, (regionalMW / clearance.tgna_approved_mw) * 100);
+              // The real share of the cap: it can pass 100 %, and that breach must
+              // show. Only the bar's width is held at 100 %.
+              const utilPercent = clearance.tgna_approved_mw > 0 ? (regionalMW / clearance.tgna_approved_mw) * 100 : 0;
 
               let grossRevenue = 0;
               let totalMWBlocks = 0;
@@ -1218,10 +1239,10 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   <div style={{ padding: 12, borderRadius: 8, background: 'var(--slate-50)', border: '1px solid var(--slate-300)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8, alignItems: 'center' }}>
                       <span style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--slate-700)' }}>Approved NOAR Cap: {clearance.tgna_approved_mw} MW</span>
-                      <span style={{ fontSize: 15, fontWeight: 700, color: utilPercent > 100 ? 'var(--red-strong)' : '#0ea5e9' }}>{utilPercent.toFixed(1)}% Utilized</span>
+                      <span data-testid="bid-cap-utilisation" style={{ fontSize: 15, fontWeight: 700, color: utilPercent > 100 ? 'var(--red-strong)' : 'var(--sky)', fontVariantNumeric: 'tabular-nums' }}>{utilPercent.toFixed(1)}% Utilized{utilPercent > 100 ? ' — over the cap' : ''}</span>
                     </div>
                     <div style={{ height: 6, background: 'var(--slate-200)', borderRadius: 3, overflow: 'hidden', marginBottom: 8 }}>
-                      <div style={{ height: '100%', background: utilPercent > 100 ? 'var(--red-strong)' : '#0ea5e9', width: `${Math.min(100, utilPercent)}%` }} />
+                      <div style={{ height: '100%', background: utilPercent > 100 ? 'var(--red-strong)' : 'var(--sky)', width: `${Math.min(100, utilPercent)}%` }} />
                     </div>
                     <div style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>
                       Current Bid: {maxBidMW.toFixed(2)} MW {isExBus ? `(EX-BUS) → ${regionalMW.toFixed(2)} MW (Periphery)` : '(Regional Periphery)'}
@@ -1230,18 +1251,18 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
 
                   {/* Net Financial Estimator */}
                   <div style={{ padding: 12, borderRadius: 8, background: 'var(--t-green-50)', border: '1px solid var(--t-green-line)' }}>
-                    <h4 style={{ fontSize: 14.5, color: 'var(--green-strong)', margin: '0 0 8px 0' }}>Automated Clearing Net Financial Estimator</h4>
+                    <h4 style={{ fontSize: 14.5, color: 'var(--green-strong)', margin: '0 0 8px 0' }}>Estimated net realisation (before clearing)</h4>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--slate-600)', marginBottom: 4 }}>
                       <span>Gross Revenue (Estimated):</span>
-                      <span>₹ {grossRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>₹ {grossRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--red-strong)', marginBottom: 4 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--slate-600)', marginBottom: 4 }}>
                       <span>Transmission & SLDC Fees:</span>
-                      <span>- ₹ {(regionalTxFee + stateTxFee + dailySLDCFee).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>- ₹ {(regionalTxFee + stateTxFee + dailySLDCFee).toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: 'var(--green-strong)', fontWeight: 700, marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--t-green-line)' }}>
                       <span>Net Realization:</span>
-                      <span>₹ {netRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
+                      <span style={{ fontVariantNumeric: 'tabular-nums' }}>₹ {netRevenue.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
                     </div>
                   </div>
                 </div>
@@ -1251,22 +1272,22 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             {/* ── Manual Block Entry (fallback/alternative) ── */}
             <details style={{ marginBottom: 20 }}>
               <summary style={{ cursor: 'pointer', fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)', marginBottom: 10 }}>
-                ▸ Manual Block Entry (add blocks individually)
+                Manual Block Entry (add blocks individually)
               </summary>
               <div style={{ paddingTop: 10 }}>
                 {blocks.map((b, idx) => (
                   <div key={idx} style={{ display: 'flex', gap: 10, marginBottom: 10, alignItems: 'flex-end' }}>
                     <Field label="Time Block">
-                      <input type="text" className="input" value={b.time_block} onChange={e => { const nb = [...blocks]; nb[idx].time_block = e.target.value; setBlocks(nb); }} required />
+                      <input type="text" name={`time_block_${idx}`} autoComplete="off" spellCheck={false} placeholder="e.g. Block-1…" className="input" value={b.time_block} onChange={e => { const nb = [...blocks]; nb[idx].time_block = e.target.value; setBlocks(nb); }} required />
                     </Field>
                     <Field label="Quantum (MW)">
-                      <input type="number" step="0.1" className="input" value={b.quantum_mw} onChange={e => { const nb = [...blocks]; nb[idx].quantum_mw = e.target.value; setBlocks(nb); }} required />
+                      <input type="number" name={`quantum_mw_${idx}`} inputMode="decimal" autoComplete="off" step="0.1" className="input" value={b.quantum_mw} onChange={e => { const nb = [...blocks]; nb[idx].quantum_mw = e.target.value; setBlocks(nb); }} required />
                     </Field>
                     <Field label="Price (₹/unit)">
-                      <input type="number" step="0.01" className="input" value={b.price_per_unit} onChange={e => { const nb = [...blocks]; nb[idx].price_per_unit = e.target.value; setBlocks(nb); }} required />
+                      <input type="number" name={`price_per_unit_${idx}`} inputMode="decimal" autoComplete="off" step="0.01" className="input" value={b.price_per_unit} onChange={e => { const nb = [...blocks]; nb[idx].price_per_unit = e.target.value; setBlocks(nb); }} required />
                     </Field>
                     {blocks.length > 1 && (
-                      <button type="button" className="btn btn-danger" style={{ marginBottom: 4 }} onClick={() => setBlocks(blocks.filter((_, i) => i !== idx))}>X</button>
+                      <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }} aria-label={`Remove block ${idx + 1}`} title="Remove this block" onClick={() => setBlocks(blocks.filter((_, i) => i !== idx))}><X size={16} aria-hidden="true" /></button>
                     )}
                   </div>
                 ))}
@@ -1274,11 +1295,11 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               </div>
             </details>
 
-            {error && <div style={{ color: 'red', marginBottom: 15 }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--on-red)', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, padding: '8px 12px', marginBottom: 15, whiteSpace: 'pre-line' }}>{error}</div>}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, borderTop: '1px solid var(--slate-200)', paddingTop: 15 }}>
               <button type="button" className="btn btn-outline" onClick={closeCreate}>Cancel</button>
-              <button type="submit" className="btn btn-primary" style={{ background: 'var(--navy)' }}>Create Draft Portfolio</button>
+              <button type="submit" className="btn btn-primary" style={{ background: 'var(--navy)' }}>Save Draft Bid</button>
             </div>
           </form>
         </Modal>
@@ -1303,15 +1324,15 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           </div>
 
           <h4 style={{ marginBottom: 10 }}>Blocks</h4>
-          <Table 
+          <Table
             columns={[
               { key: 'time_block', label: 'Time Block' },
-              { key: 'quantum_mw', label: 'Req Quantum (MW)' },
-              { key: 'price_per_unit', label: 'Req Price (₹)' },
-              { key: 'cleared_quantum_mw', label: 'Cleared Quantum' },
-              { key: 'cleared_price', label: 'Cleared Price' },
+              { key: 'quantum_mw', label: 'Req Quantum (MW)', render: (b) => num(b.quantum_mw) },
+              { key: 'price_per_unit', label: 'Req Price (₹)', render: (b) => num(b.price_per_unit) },
+              { key: 'cleared_quantum_mw', label: 'Cleared Quantum', render: (b) => num(b.cleared_quantum_mw) },
+              { key: 'cleared_price', label: 'Cleared Price', render: (b) => num(b.cleared_price) },
               { key: 'status', label: 'Status' }
-            ]} 
+            ]}
             data={selectedBid.blocks || []} 
           />
 
@@ -1322,15 +1343,17 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 {chain.legs.map((l, i) => (
                   <React.Fragment key={l.id}>
-                    {i > 0 && <span style={{ color: 'var(--navy)' }}>→</span>}
-                    <span
+                    {i > 0 && <span aria-hidden="true" style={{ color: 'var(--navy)' }}>→</span>}
+                    <button
+                      type="button"
                       style={{
-                        padding: '4px 8px', borderRadius: 4, fontSize: 15,
+                        font: 'inherit', padding: '4px 8px', borderRadius: 4, fontSize: 15,
                         background: l.id === selectedBid.id ? 'var(--navy)' : 'var(--surface)',
                         color: l.id === selectedBid.id ? '#fff' : 'var(--slate-700)',
-                        border: '1px solid var(--t-blue-100)', cursor: 'pointer',
+                        border: '1px solid var(--t-blue-100)', cursor: 'pointer', textAlign: 'inherit',
                       }}
                       onClick={() => setSelectedBid(l)}
+                      aria-current={l.id === selectedBid.id ? 'true' : undefined}
                       title={l.id}
                     >
                       <b>{l.product}</b> {fmtNumber(l.quantum_mw)} MW
@@ -1338,7 +1361,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                         ? ` (${l.premium_discount > 0 ? '+' : '−'}₹${Math.abs(l.premium_discount).toFixed(2)})`
                         : ''}
                       {' · '}cleared {fmtNumber(l.cleared_quantum_mw)}
-                    </span>
+                    </button>
                   </React.Fragment>
                 ))}
               </div>
@@ -1351,6 +1374,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               {!resultForm ? (
                 <div style={{ display: 'flex', gap: '10px' }}>
                   <button
+                    type="button"
                     className="btn btn-outline"
                     onClick={() => setResultForm(Object.fromEntries(
                       (selectedBid.blocks || []).map((b) => [b.time_block, { cleared_quantum_mw: '', cleared_price: '' }])
@@ -1359,11 +1383,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                     Record Exchange Result
                   </button>
                   <WriteOnly><button
+                    type="button"
                     className="btn btn-secondary"
                     onClick={handleSyncResult}
                     disabled={syncBusy}
                   >
-                    {syncBusy ? 'Syncing...' : 'Sync IEX Result'}
+                    {syncBusy ? 'Syncing…' : 'Sync IEX Result'}
                   </button></WriteOnly>
                 </div>
               ) : (
@@ -1373,12 +1398,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                     <div key={b.time_block} style={{ display: 'flex', gap: 10, alignItems: 'flex-end', marginBottom: 8 }}>
                       <div style={{ minWidth: 150 }}>{b.time_block} — bid {b.quantum_mw} MW @ ₹{b.price_per_unit}</div>
                       <Field label="Cleared MW">
-                        <input type="number" step="0.1" min="0" max={b.quantum_mw} className="input" required
+                        <input type="number" name={`cleared_quantum_mw_${b.time_block}`} inputMode="decimal" autoComplete="off" step="0.1" min="0" max={b.quantum_mw} className="input" required
                           value={resultForm[b.time_block]?.cleared_quantum_mw ?? ''}
                           onChange={(e) => setResultForm({ ...resultForm, [b.time_block]: { ...resultForm[b.time_block], cleared_quantum_mw: e.target.value } })} />
                       </Field>
                       <Field label="Cleared Price (₹)">
-                        <input type="number" step="0.01" min="0" className="input"
+                        <input type="number" name={`cleared_price_${b.time_block}`} inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input"
                           value={resultForm[b.time_block]?.cleared_price ?? ''}
                           onChange={(e) => setResultForm({ ...resultForm, [b.time_block]: { ...resultForm[b.time_block], cleared_price: e.target.value } })} />
                       </Field>
@@ -1405,13 +1430,14 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             <div style={{ marginTop: 20 }}>
               {!ocfForm ? (
                 <button
+                  type="button"
                   className="btn btn-outline"
                   onClick={() => {
                     const to = selectedBid.carry_forward_options[0];
                     setOcfForm({ to_product: to, premium_discount: ocfDefaultFor(selectedBid, to), gate_closure_time: '' });
                   }}
                 >
-                  Carry Forward {fmtNumber(selectedBid.uncleared_mw)} MW uncleared →
+                  Carry Forward {fmtNumber(selectedBid.uncleared_mw)} MW uncleared <span aria-hidden="true">→</span>
                 </button>
               ) : (
                 <form onSubmit={handleCarryForward} style={{ padding: 12, border: '1px solid var(--border)' }}>
@@ -1420,7 +1446,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   </h4>
                   <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <Field label="To Segment" required>
-                      <select className="input" value={ocfForm.to_product}
+                      <select className="input" name="to_product" value={ocfForm.to_product}
                         onChange={(e) => setOcfForm({
                           ...ocfForm,
                           to_product: e.target.value,
@@ -1431,12 +1457,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                       </select>
                     </Field>
                     <Field label="Premium (+) / Discount (−) ₹/unit">
-                      <input type="number" step="0.01" className="input" placeholder="0.00"
+                      <input type="number" name="premium_discount" inputMode="decimal" autoComplete="off" step="0.01" className="input" placeholder="e.g. 0.25…"
                         value={ocfForm.premium_discount}
                         onChange={(e) => setOcfForm({ ...ocfForm, premium_discount: e.target.value })} />
                     </Field>
                     <Field label="Gate Closure (new leg)">
-                      <input type="datetime-local" className="input" value={ocfForm.gate_closure_time}
+                      <input type="datetime-local" name="gate_closure_time" className="input" value={ocfForm.gate_closure_time}
                         onChange={(e) => setOcfForm({ ...ocfForm, gate_closure_time: e.target.value })} />
                     </Field>
                     <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }} onClick={() => setOcfForm(null)}>Cancel</button>
@@ -1457,12 +1483,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           <div style={{ marginTop: 20, display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
             {selectedBid.approval_status === 'PENDING' && (
               <>
-                <button className="btn btn-danger" onClick={() => handleApprove(selectedBid.id, 'REJECTED')}>Reject</button>
-                <button className="btn btn-success" onClick={() => handleApprove(selectedBid.id, 'APPROVED')}>Approve</button>
+                <button type="button" className="btn btn-danger" onClick={() => handleApprove(selectedBid.id, 'REJECTED')}>Reject Bid</button>
+                <button type="button" className="btn btn-success" onClick={() => handleApprove(selectedBid.id, 'APPROVED')}>Approve Bid</button>
               </>
             )}
             {selectedBid.approval_status === 'APPROVED' && selectedBid.status === 'DRAFT' && (
-              <button className="btn btn-primary" onClick={() => handleSubmitToExchange(selectedBid.id)}>Submit to Exchange</button>
+              <button type="button" className="btn btn-primary" onClick={() => handleSubmitToExchange(selectedBid.id)}>Submit to Exchange</button>
             )}
           </div>
         </Modal>
@@ -1475,19 +1501,19 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               const bid = rows.find(r => r.id === id);
               if (!bid) return null;
               return (
-                <div key={id} style={{ flex: 1, border: '1px solid var(--slate-200)', borderRadius: 8, padding: 15, background: index === 0 ? 'var(--slate-50)' : 'var(--t-green-50)' }}>
-                  <h4 style={{ marginBottom: 10, color: index === 0 ? 'var(--slate-600)' : 'var(--on-green)' }}>
+                <div key={id} style={{ flex: 1, border: '1px solid var(--slate-200)', borderRadius: 8, padding: 15, background: 'var(--slate-50)' }}>
+                  <h4 style={{ marginBottom: 10, color: 'var(--text)' }}>
                     {index === 0 ? 'Base Revision' : 'Target Revision'} ({bid.revision_no || '1'})
                   </h4>
                   <div style={{ fontSize: 14.5, marginBottom: 15, color: 'var(--slate-500)' }}>
                     <p><strong>Ref:</strong> {bid.id}</p>
                     <p><strong>Status:</strong> {bid.status}</p>
                   </div>
-                  <Table 
+                  <Table
                     columns={[
                       { key: 'time_block', label: 'Block' },
-                      { key: 'quantum_mw', label: 'Req (MW)' },
-                      { key: 'price_per_unit', label: 'Price (₹)' }
+                      { key: 'quantum_mw', label: 'Req (MW)', render: (b) => num(b.quantum_mw) },
+                      { key: 'price_per_unit', label: 'Price (₹)', render: (b) => num(b.price_per_unit) }
                     ]}
                     data={bid.blocks || []}
                   />
@@ -1496,7 +1522,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             })}
           </div>
           <div style={{ marginTop: 20, textAlign: 'right' }}>
-            <button className="btn btn-outline" onClick={() => setShowCompareModal(false)}>Close Comparison</button>
+            <button type="button" className="btn btn-outline" onClick={() => setShowCompareModal(false)}>Close Comparison</button>
           </div>
         </Modal>
       )}
@@ -1509,7 +1535,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
               .map((bid, i, arr) => (
               <div key={bid.id} style={{ display: 'flex', gap: 15, marginBottom: 20 }}>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                  <div style={{ width: 12, height: 12, borderRadius: '50%', background: bid.status === 'REJECTED' ? '#ef4444' : '#10b981' }}></div>
+                  <div style={{ width: 12, height: 12, borderRadius: '50%', background: bid.status === 'CLEARED' ? 'var(--green-strong)' : 'var(--red-strong)' }} aria-hidden="true"></div>
                   {i !== arr.length - 1 && <div style={{ width: 2, flex: 1, background: 'var(--slate-200)', marginTop: 4 }}></div>}
                 </div>
                 <div>
@@ -1518,51 +1544,60 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                     <strong>Submitted:</strong> {bid.id} | <strong>Type:</strong> {bid.type}
                   </div>
                   <div style={{ fontSize: 14.5, marginTop: 4, display: 'flex', gap: 10 }}>
-                    <span style={{ color: 'var(--green-strong)' }}>File Prepared</span>
-                    <span>|</span>
-                    {bid.status === 'REJECTED' ? 
-                      <span style={{ color: 'var(--red-strong)' }}>Exchange Error 402</span> : 
-                      <span style={{ color: 'var(--green-strong)' }}>Exchange Cleared</span>
-                    }
+                    <span>File Prepared</span>
+                    <span aria-hidden="true">|</span>
+                    {/* The outcome the bid carries. It used to read "Exchange Error 402"
+                        for every rejection and "Exchange Cleared" for anything else,
+                        including a bid turned down at internal review. */}
+                    {bid.status === 'CLEARED' ? (
+                      <span style={{ color: 'var(--green-strong)' }}>Cleared by exchange</span>
+                    ) : bid.status === 'REJECTED' ? (
+                      <span style={{ color: 'var(--red-strong)' }} title={bid.rejection_reason || undefined}>Rejected by exchange</span>
+                    ) : (
+                      <span style={{ color: 'var(--red-strong)' }}>Rejected at internal review</span>
+                    )}
                   </div>
                 </div>
               </div>
             ))}
           </div>
           <div style={{ marginTop: 20, textAlign: 'right' }}>
-            <button className="btn btn-outline" onClick={() => setShowTimelineModal(false)}>Close Timeline</button>
+            <button type="button" className="btn btn-outline" onClick={() => setShowTimelineModal(false)}>Close Timeline</button>
           </div>
         </Modal>
       )}
 
       {/* Slide-over Audit Trail Viewer for DAM History */}
       {auditBid && (
-        <div style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '600px', background: 'var(--surface)', zIndex: 9999, boxShadow: '-5px 0 25px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', animation: 'slideIn 0.3s ease-out forwards' }}>
+        <div role="dialog" aria-label={`Audit trail for bid ${auditBid.id}`} style={{ position: 'fixed', top: 0, right: 0, bottom: 0, width: '600px', maxWidth: '100vw', background: 'var(--surface)', zIndex: 9999, boxShadow: '-5px 0 25px rgba(0,0,0,0.2)', display: 'flex', flexDirection: 'column', animation: 'slideIn 0.3s ease-out forwards' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', padding: 20, background: 'var(--slate-50)', borderBottom: '1px solid var(--slate-100)' }}>
             <div>
               <h3 style={{ margin: 0 }}>Audit Trail Viewer: {auditBid.id}</h3>
               <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 5 }}>Portfolio: {auditBid.client_name} | Delivery: {auditBid.delivery_date}</div>
             </div>
-            <button onClick={() => setAuditBid(null)} style={{ background: 'none', border: 'none', fontSize: 24, cursor: 'pointer', lineHeight: 1 }}>&times;</button>
+            <button type="button" aria-label="Close audit trail" onClick={() => setAuditBid(null)} style={{ background: 'none', border: 'none', color: 'var(--text)', cursor: 'pointer', lineHeight: 1, padding: 4 }}><X size={22} aria-hidden="true" /></button>
           </div>
           <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
             <div style={{ background: 'var(--slate-50)', padding: 15, borderRadius: 6, border: '1px solid var(--slate-200)', marginBottom: 20 }}>
-               <h4 style={{ margin: '0 0 10px 0', color: 'var(--slate-700)' }}>Digital Signature & Provenance</h4>
+               {/* Only what the bid record holds. This box used to show a fixed source
+                   ("API Gateway"), time (10:45:12 UTC), user agent and signature hash
+                   for every bid — none of it came from the bid. */}
+               <h4 style={{ margin: '0 0 10px 0', color: 'var(--slate-700)' }}>Bid record</h4>
                <div style={{ fontSize: 14.5, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div><strong>Bid Source:</strong> API Gateway</div>
-                  <div><strong>Origin Timestamp:</strong> {auditBid.bid_date} 10:45:12 UTC</div>
-                  <div><strong>User Agent:</strong> SJVN_Algo_Bot/2.1</div>
-                  <div><strong>Signature Hash:</strong> <span style={{ fontFamily: 'monospace', color: 'var(--sky)' }}>e3b0c44298fc...</span></div>
+                  <div><strong>Bid Source:</strong> {auditBid.source_kind || 'Not recorded'}</div>
+                  <div><strong>Bid Date:</strong> {auditBid.bid_date || '—'}</div>
+                  <div><strong>Revision:</strong> {auditBid.revision_no || 1}</div>
+                  <div><strong>Receipt Ref:</strong> <span style={{ fontFamily: 'monospace' }}>{auditBid.exchange_receipt_ref || '—'}</span></div>
                </div>
             </div>
             
-            <h4 style={{ marginBottom: 10, color: 'var(--slate-700)' }}>Submitted 96-Block MW/Price Matrix</h4>
-            <Table 
+            <h4 style={{ marginBottom: 10, color: 'var(--slate-700)' }}>Submitted blocks ({(auditBid.blocks || []).length}) — MW and price</h4>
+            <Table
               columns={[
                 { key: 'time_block', label: 'Time Block' },
-                { key: 'quantum_mw', label: 'Req Quantum (MW)' },
-                { key: 'price_per_unit', label: 'Req Price (₹)' },
-              ]} 
+                { key: 'quantum_mw', label: 'Req Quantum (MW)', render: (b) => num(b.quantum_mw) },
+                { key: 'price_per_unit', label: 'Req Price (₹)', render: (b) => num(b.price_per_unit) },
+              ]}
               data={auditBid.blocks || []} 
             />
           </div>
@@ -1570,10 +1605,10 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       )}
       {/* ── Clause 23: Forced Outage Verification Modal ── */}
       {showOutageModal && (
-        <Modal open={true} onClose={() => setShowOutageModal(false)} title="Compliance Check: Clause 23">
+        <Modal open={true} onClose={() => setShowOutageModal(false)} title="Compliance Check: Clause 23" width="compact">
           <div style={{ padding: 20 }}>
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, marginBottom: 20 }}>
-              <div style={{ fontSize: 32 }}></div>
+              <AlertTriangle size={28} aria-hidden="true" style={{ color: 'var(--red-strong)', flexShrink: 0 }} />
               <div>
                 <h4 style={{ margin: '0 0 8px 0', color: 'var(--red-strong)', fontSize: 16 }}>Regulatory Constraint Violation Risk</h4>
                 <p style={{ margin: 0, fontSize: 14.5, color: 'var(--slate-700)', lineHeight: 1.5 }}>
@@ -1584,9 +1619,10 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             
             <div style={{ background: 'var(--slate-50)', padding: 15, borderRadius: 8, border: '1px solid var(--slate-200)', marginBottom: 24 }}>
               <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer' }}>
-                <input 
-                  type="checkbox" 
-                  checked={outageAcknowledged} 
+                <input
+                  type="checkbox"
+                  name="forced_outage_acknowledged"
+                  checked={outageAcknowledged}
                   onChange={e => setOutageAcknowledged(e.target.checked)} 
                   style={{ marginTop: 4, accentColor: 'var(--red-strong)', width: 16, height: 16 }}
                 />
@@ -1597,9 +1633,10 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <button className="btn btn-outline" onClick={() => setShowOutageModal(false)}>Cancel Bid</button>
-              <button 
-                className="btn btn-primary" 
+              <button type="button" className="btn btn-outline" onClick={() => setShowOutageModal(false)}>Cancel Bid</button>
+              <button
+                type="button"
+                className="btn btn-primary"
                 style={{ background: outageAcknowledged ? 'var(--red-strong)' : 'var(--slate-400)', borderColor: outageAcknowledged ? 'var(--red-deep)' : 'var(--slate-400)' }} 
                 disabled={!outageAcknowledged}
                 onClick={(e) => {
@@ -1617,7 +1654,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       {showProfile && (
         <Modal open={true} onClose={() => setShowProfile(false)} title="Portfolio Profile" width={640}>
           <div style={{ padding: '0 20px 20px 20px' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5, border: '1px solid var(--slate-200)' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15, border: '1px solid var(--slate-200)' }}>
               <tbody>
                 {[
                   { k: 'Portfolio ID:', v: clearance?.client_id || '—' },
@@ -1627,24 +1664,25 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
                   { k: 'Issuing SLDC:', v: clearance?.sldc_name || '—' },
                   { k: 'Valid Till:', v: clearance?.valid_till || '—' },
                   { k: 'T-GNA Cap:', v: clearance?.tgna_approved_mw != null ? `${clearance.tgna_approved_mw} MW` : '—' },
-                  { k: 'Status:', v: <span style={{ color: 'var(--green-strong)', fontWeight: 600 }}>Active</span> },
-                  { k: 'Tick Value:', v: '1' },
-                  { k: 'Bid:', v: 'Single' },
-                  { k: 'Bid On:', v: 'Regional Periphery' },
-                  { k: 'Contact Person Name:', v: 'SJVN LTD' },
-                  { k: 'Full Address:', v: 'SJVN LTD, CORPORATE HEAD QUARTERS, SHAKTI SADAN, SHANAN, SHIMLA-171006' },
-                  { k: 'Zip Code:', v: '171006' },
-                  { k: 'Mobile No.1:', v: '8894300943' },
+                  // Status comes from the clearance record; it used to read "Active"
+                  // in green even for an expired clearance.
+                  { k: 'Status:', v: <span style={{ fontWeight: 600, color: clearance?.state === 'EXPIRED' ? 'var(--red-strong)' : clearance?.state === 'RENEWAL_DUE' ? 'var(--amber-strong)' : 'var(--text)' }}>{CLEARANCE_STATE_LABEL[clearance?.state] || '—'}</span> },
+                  // The bid choices on the form, not fixed text.
+                  { k: 'Bid:', v: form.structure || 'Single' },
+                  { k: 'Bid On:', v: (form.bid_on || 'EX-BUS') === 'EX-BUS' ? 'EX-BUS' : 'Regional Periphery' },
+                  // Contact details only when the client master carries them; they
+                  // used to be SJVN's own address and phone for every portfolio.
+                  ...profileContactRows(clients.find(c => c.id === form.client_id)),
                 ].map((row, i) => (
                   <tr key={i} style={{ borderBottom: '1px solid var(--slate-200)', background: i % 2 === 0 ? 'var(--slate-50)' : 'var(--surface)' }}>
-                    <td style={{ padding: '8px 12px', fontWeight: 600, color: 'var(--slate-600)', width: '35%', borderRight: '1px solid var(--slate-200)' }}>{row.k}</td>
+                    <th scope="row" style={{ padding: '8px 12px', fontWeight: 600, textAlign: 'left', color: 'var(--slate-600)', width: '35%', borderRight: '1px solid var(--slate-200)' }}>{row.k}</th>
                     <td style={{ padding: '8px 12px', color: 'var(--slate-800)' }}>{row.v}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
-              <button className="btn btn-outline" onClick={() => setShowProfile(false)}>Close</button>
+              <button type="button" className="btn btn-outline" onClick={() => setShowProfile(false)}>Close</button>
             </div>
           </div>
         </Modal>

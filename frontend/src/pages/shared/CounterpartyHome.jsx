@@ -43,7 +43,7 @@ export default function CounterpartyHome() {
   useEffect(load, [load]);
 
   if (error && !d) return <div className="empty-state"><h3>Unable to load the dashboard</h3><p>{error}</p></div>;
-  if (!d) return <div className="page-loading">Loading dashboard...</div>;
+  if (!d) return <div className="page-loading">Loading dashboard…</div>;
 
   const seller = d.side === 'SELLER';
   const P = d.prefix;

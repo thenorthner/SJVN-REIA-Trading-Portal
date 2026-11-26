@@ -24,7 +24,9 @@ export const CONSENT_VERSION = 'v1';
 const OPEN_EVENT = 'sjvn:cookie-preferences';
 
 // Keys written only with functionality consent; removed when it is refused.
-export const FUNCTIONAL_KEYS = ['sjvn_command_recents', 'sjvn_recent_company_ids'];
+// Simple/Full view and closed screen guides (lib/simpleView.js) are remembered
+// only with this consent too.
+export const FUNCTIONAL_KEYS = ['sjvn_command_recents', 'sjvn_recent_company_ids', 'sjvn_simple_view', 'sjvn_guide_closed'];
 
 export function readConsent() {
   try {

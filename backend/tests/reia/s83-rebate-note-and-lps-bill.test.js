@@ -5,6 +5,7 @@ import db from '../../src/db/index.js';
 import { tokenFor, auth, makeContract, makeInvoice, resetReia } from '../helpers/reia.js';
 import { invalidateParamCache } from '../../src/mastersService.js';
 import { onLpsBillApproved, releaseLpsBill, lpsBillPreview } from '../../src/services/lpsBills.js';
+import { findSystemCounterpart } from '../../src/services/sellerInvoiceMatch.js';
 
 // What a payment earns or costs goes on its own paper, as the REIA workflow has
 // it (CP-53-57, 23-Nov-2026): the bill stays the bill that was issued.
@@ -75,6 +76,9 @@ describe('a late payment: surcharge billed on its own LPS bill', () => {
     expect(lps).toBeTruthy();
     expect(lps.invoice_no).toMatch(/^LPS-PSA\//);
     expect(lps).toMatchObject({ status: 'DRAFT', total_amount: frozen, invoice_type: 'SUPPLEMENTARY', billing_period: '2026-07' });
+    // The system raised it, not the Finance user who recorded the payment, or
+    // that user could never approve its Finance level (E2E 23-Nov).
+    expect(lps).toMatchObject({ created_by: 'System (late payment)', created_by_id: null });
     // Until approved, the surcharge is still the paid bill's.
     expect(row(inv.id).lps).toBe(frozen);
     // And the month's run does not count the payment's LPS bill as the month's own.
@@ -92,6 +96,22 @@ describe('a late payment: surcharge billed on its own LPS bill', () => {
     db.prepare(`UPDATE invoices SET status = 'CANCELLED' WHERE id = ?`).run(lps.id);
     releaseLpsBill(row(lps.id));
     expect(row(inv.id)).toMatchObject({ lps: frozen, lps_invoiced: 0 });
+  });
+
+  it('prints an LPS bill as surcharge: its own note 1, and no surcharge on surcharge', async () => {
+    const inv = buyerBill();
+    await pay(inv.id, { amount: 100000, payment_date: '2026-07-18' });
+    const [lps] = lpsBillsOn(inv.id);
+    const binary = (res, cb) => { const c = []; res.on('data', (x) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); };
+    const res = await request(app).get(`/api/invoices/${lps.id}/pdf`).set(auth(tokenFor('REIA_MAKER'))).buffer(true).parse(binary);
+    expect(res.status).toBe(200);
+    const { PDFParse } = await import('pdf-parse');
+    const parser = new PDFParse({ data: new Uint8Array(res.body) });
+    const text = (await parser.getText()).text.replace(/\s+/g, ' ');
+    await parser.destroy?.();
+    expect(text).toContain('Raised for the surcharge on the late payment of the bill(s)');
+    expect(text).toContain('surcharge is not charged on surcharge');
+    expect(text).not.toContain('Raised for the energy scheduled');
   });
 
   it('moves surcharge already received with the payment onto the LPS bill', async () => {
@@ -120,5 +140,16 @@ describe('a late payment: surcharge billed on its own LPS bill', () => {
     const [lps] = lpsBillsOn(inv.id);
     expect(lps?.invoice_no).toMatch(/^LPS-PPA\//);
     expect(lps.direction).toBe('SELLER_TO_SJVN');
+
+    // A second late payment in the same month, on another bill: its LPS bill is
+    // not the first one's "system figure" (E2E 23-Nov: it failed validation).
+    const other = makeInvoice({
+      contract_id: ppa.id, direction: 'SELLER_TO_SJVN', status: 'APPROVED', total_amount: 50000, energy_charges: 50000,
+      billing_period: '2026-05', created_at: '2026-06-04 05:00:00', issued_at: '2026-06-04 05:00:00', due_date: '2026-06-25',
+    });
+    await pay(other.id, { amount: 50000, payment_date: '2026-07-20' });
+    const [lps2] = lpsBillsOn(other.id);
+    expect(lps2.billing_period).toBe(lps.billing_period);
+    expect(findSystemCounterpart(row(lps2.id))).toBeNull();
   });
 });

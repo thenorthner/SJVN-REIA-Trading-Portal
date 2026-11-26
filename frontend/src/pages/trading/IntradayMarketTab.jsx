@@ -62,13 +62,13 @@ export default function IntradayMarketTab() {
       <div className="elite-filter-bar" style={{ marginBottom: 24 }}>
         <label className="elite-filter-label">
           Exchange
-          <select className="elite-select" value={exchange} onChange={(e) => { setExchange(e.target.value); setDate(''); }}>
+          <select className="elite-select" name="intraday-exchange" value={exchange} onChange={(e) => { setExchange(e.target.value); setDate(''); }}>
             {['IEX', 'PXIL', 'HPX'].map((x) => <option key={x}>{x}</option>)}
           </select>
         </label>
         <label className="elite-filter-label">
           Delivery date
-          <select className="elite-select" value={data?.date || ''} onChange={(e) => setDate(e.target.value)} disabled={!data?.available_dates.length}>
+          <select className="elite-select" name="intraday-date" value={data?.date || ''} onChange={(e) => setDate(e.target.value)} disabled={!data?.available_dates.length}>
             {!data?.available_dates.length && <option value="">No block-wise days</option>}
             {data?.available_dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
           </select>

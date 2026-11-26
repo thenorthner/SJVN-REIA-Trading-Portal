@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { Modal, Field, Card, Badge, fmtNumber } from '../../components/ui.jsx';
 import { askText } from '../../lib/dialogs.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 function fmtDisplayDate(iso) {
   if (!iso) return '';
@@ -92,8 +93,16 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [showCancelled, setShowCancelled] = useState(false);
+  // The search and the cancelled toggle live in the address, so a reload, Back
+  // or a shared link opens the same view of the ledger. The keys carry a bill-
+  // prefix: this ledger also sits inside the market screens' Invoice tab, next
+  // to other tabs that keep their own filters there. The sort stays local: a
+  // column click sets key and direction together, and two URL writes in one
+  // event would overwrite each other.
+  const [search, setSearch] = useUrlState('billSearch', '');
+  const [cancelledParam, setCancelledParam] = useUrlState('billCancelled', '');
+  const showCancelled = cancelledParam === '1';
+  const setShowCancelled = (on) => setCancelledParam(on ? '1' : '');
   const [sortKey, setSortKey] = useState('invoice_date');
   const [sortDir, setSortDir] = useState('desc');
   const [editRow, setEditRow] = useState(null);
@@ -263,7 +272,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       const blob = await api.viewBillInvoices.downloadPdf(r.id);
       downloadBlob(`${r.invoice_no || r.id}.pdf`, blob);
     } catch (err) {
-      say('error', err.response?.data?.error || 'PDF download failed');
+      say('error', err.response?.data?.error || 'Could not download the invoice PDF. Try again; if it keeps failing, tell the administrator.');
     }
   }
 
@@ -288,7 +297,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       setNoteRow(null);
       if (viewRow?.id === noteRow.id) openView(noteRow);
     } catch (err) {
-      setFormError(err.response?.data?.error || 'Failed to draft the note');
+      setFormError(err.response?.data?.error || 'Could not draft the note. Check the amount and details, then try again.');
     } finally {
       setBusy(false);
     }
@@ -301,7 +310,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       await api.tradingNotes.cancel(note.id, { reason });
       if (viewRow) openView(viewRow);
     } catch (err) {
-      say('error', err.response?.data?.error || 'Failed to cancel note');
+      say('error', err.response?.data?.error || 'Could not cancel the note. Reload the invoice and try again.');
     }
   }
 
@@ -316,7 +325,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       setEditRow(null);
       load();
     } catch (err) {
-      setFormError(err.response?.data?.error || 'Update failed');
+      setFormError(err.response?.data?.error || 'Could not save the changes. Check the fields and try again.');
     } finally {
       setBusy(false);
     }
@@ -333,7 +342,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       setPayRow(null);
       load();
     } catch (err) {
-      setFormError(err.response?.data?.error || 'Payment save failed');
+      setFormError(err.response?.data?.error || 'Could not save the payment. Check the amount and date, then try again.');
     } finally {
       setBusy(false);
     }
@@ -348,7 +357,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       say('success', `Cancelled ${r.invoice_no}`);
       load();
     } catch (err) {
-      say('error', err.response?.data?.error || 'Cancel failed');
+      say('error', err.response?.data?.error || 'Could not cancel the invoice. Reload the ledger and try again.');
     }
   }
 
@@ -368,8 +377,12 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
         onClick={() => toggleSort(k)}
         aria-sort={on ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
       >
-        {label}
-        <span className="sort-arrow">{on && sortDir === 'desc' ? '▼' : '▲'}</span>
+        {/* The click lands on the <th>; the button gives the header a keyboard
+            stop, and its Enter/Space click bubbles up to the same handler. */}
+        <button type="button" className="btn-link" style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'inherit' }}>
+          {label}
+          <span className="sort-arrow" aria-hidden="true">{on && sortDir === 'desc' ? '▼' : '▲'}</span>
+        </button>
       </th>
     );
   };
@@ -388,17 +401,20 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             <button type="button" className="btn btn-sm btn-navy" onClick={exportPdf}>PDF</button>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <input type="checkbox" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
+            <input type="checkbox" name="show_cancelled" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
             Show cancelled
           </label>
           <label className="report-search">
             Search:
             <input
               type="search"
+              name="invoice_search"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter these invoices"
+              placeholder="Client, invoice no or amount…"
             />
           </label>
         </div>
@@ -446,7 +462,15 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
               {loading ? (
                 <tr><td className="empty-cell" colSpan={colCount}>Loading invoices…</td></tr>
               ) : filtered.length === 0 ? (
-                <tr><td className="empty-cell" colSpan={colCount}>No data available in table</td></tr>
+                <tr>
+                  <td className="empty-cell" colSpan={colCount}>
+                    {search.trim()
+                      ? 'No invoice matches this search. Clear the search box to see every invoice in this ledger.'
+                      : showCancelled
+                        ? 'No invoices in this ledger yet. They appear here once they are raised.'
+                        : 'No live invoices in this ledger. Invoices appear here once they are raised; tick "Show cancelled" to include cancelled ones.'}
+                  </td>
+                </tr>
               ) : filtered.map((r, i) => (
                 <tr key={r.id} style={live(r) ? undefined : { opacity: 0.6 }}>
                   <td>{i + 1}</td>
@@ -474,26 +498,26 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                     </>
                   )}
                   <td>
-                    <button type="button" className="btn-link" onClick={() => openView(r)} title={`View ${r.invoice_no}`}>View</button>
+                    <button type="button" className="btn-link" onClick={() => openView(r)} title={`View ${r.invoice_no}`} aria-label={`View ${r.invoice_no}`}>View</button>
                   </td>
                   {showPaymentColumns && (
                     <td>
                       {!live(r) ? '—'
                         : !(r.outstanding > 0) ? 'Paid'
-                          : canPay ? <button type="button" className="btn-link" onClick={() => openPay(r)}>Payment Details</button> : '—'}
+                          : canPay ? <button type="button" className="btn-link" onClick={() => openPay(r)} aria-label={`Payment Details for ${r.invoice_no}`}>Payment Details</button> : '—'}
                     </td>
                   )}
                   <td>
-                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => openEdit(r)}>Edit</button> : '—'}
+                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => openEdit(r)} aria-label={`Edit ${r.invoice_no}`}>Edit</button> : '—'}
                   </td>
                   <td>
-                    <button type="button" className="btn-link" onClick={() => downloadInvoicePdf(r)}>PDF</button>
+                    <button type="button" className="btn-link" onClick={() => downloadInvoicePdf(r)} aria-label={`PDF of ${r.invoice_no}`}>PDF</button>
                   </td>
                   <td>
-                    {canNote && live(r) ? <button type="button" className="btn-link" onClick={() => openNote(r)}>Note</button> : '—'}
+                    {canNote && live(r) ? <button type="button" className="btn-link" onClick={() => openNote(r)} aria-label={`Note against ${r.invoice_no}`}>Note</button> : '—'}
                   </td>
                   <td>
-                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => cancelInv(r)}>Cancel</button> : '—'}
+                    {canEdit && live(r) ? <button type="button" className="btn-link" onClick={() => cancelInv(r)} aria-label={`Cancel ${r.invoice_no}`}>Cancel</button> : '—'}
                   </td>
                 </tr>
               ))}
@@ -509,7 +533,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
 
       {viewRow && (
         <Modal open onClose={() => setViewRow(null)} title={viewRow.invoice_no} width={560}>
-          <div style={{ fontSize: 14.5, lineHeight: 1.7 }}>
+          <div style={{ fontSize: 15, lineHeight: 1.7 }}>
             <div><strong>Client:</strong> {viewRow.client_name}</div>
             <div><strong>Amount:</strong> ₹{fmtNumber(viewRow.invoice_amount, 2)}</div>
             <div><strong>Invoice Date:</strong> {fmtDisplayDate(viewRow.invoice_date)}</div>
@@ -554,7 +578,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                   {n.note_no} · {n.note_type} · ₹{fmtNumber(n.amount, 2)} · {n.status}
                   {canNote && !['CANCELLED', 'REJECTED', 'SETTLED'].includes(n.status) && (
                     <>
-                      {' '}<button type="button" className="btn-link" onClick={() => cancelNote(n)}>Cancel</button>
+                      {' '}<button type="button" className="btn-link" onClick={() => cancelNote(n)} aria-label={`Cancel note ${n.note_no}`}>Cancel</button>
                     </>
                   )}
                 </div>
@@ -565,7 +589,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       )}
 
       {editRow && (
-        <Modal open onClose={() => setEditRow(null)} title={`Edit · ${editRow.invoice_no}`} width={520}>
+        <Modal open onClose={() => setEditRow(null)} title={`Edit · ${editRow.invoice_no}`} width="form">
           <form onSubmit={saveEdit}>
             {generatedEdit && (
               <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>
@@ -576,29 +600,29 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             {formError && <div className="alert alert-error" role="alert">{formError}</div>}
             <div style={{ display: 'grid', gap: 12 }}>
               <Field label="Client Name" required>
-                <input className="input" value={form.client_name} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, client_name: e.target.value })} />
+                <input className="input" name="client_name" autoComplete="off" value={form.client_name} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, client_name: e.target.value })} />
               </Field>
               <Field label="Invoice Amount" required>
-                <input type="number" step="any" min="0.01" className="input" value={form.invoice_amount} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_amount: e.target.value })} />
+                <input type="number" name="invoice_amount" inputMode="decimal" autoComplete="off" step="any" min="0.01" className="input" value={form.invoice_amount} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_amount: e.target.value })} />
               </Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="Invoice Date" required><input type="date" className="input" value={form.invoice_date} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_date: e.target.value })} /></Field>
-                <Field label="Due Date"><input type="date" className="input" value={form.invoice_due_date} min={form.invoice_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, invoice_due_date: e.target.value })} /></Field>
-                <Field label="Supply From"><input type="date" className="input" value={form.supply_from_date} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_from_date: e.target.value })} /></Field>
-                <Field label="Supply To"><input type="date" className="input" value={form.supply_to_date} min={form.supply_from_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_to_date: e.target.value })} /></Field>
+                <Field label="Invoice Date" required><input type="date" name="invoice_date" autoComplete="off" className="input" value={form.invoice_date} disabled={generatedEdit} required onChange={(e) => setForm({ ...form, invoice_date: e.target.value })} /></Field>
+                <Field label="Due Date"><input type="date" name="invoice_due_date" autoComplete="off" className="input" value={form.invoice_due_date} min={form.invoice_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, invoice_due_date: e.target.value })} /></Field>
+                <Field label="Supply From"><input type="date" name="supply_from_date" autoComplete="off" className="input" value={form.supply_from_date} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_from_date: e.target.value })} /></Field>
+                <Field label="Supply To"><input type="date" name="supply_to_date" autoComplete="off" className="input" value={form.supply_to_date} min={form.supply_from_date || undefined} disabled={generatedEdit} onChange={(e) => setForm({ ...form, supply_to_date: e.target.value })} /></Field>
               </div>
-              <Field label="Remarks"><input className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
+              <Field label="Remarks"><input className="input" name="remarks" autoComplete="off" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button type="button" className="btn btn-outline" onClick={() => setEditRow(null)}>Close</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Changes'}</button>
             </div>
           </form>
         </Modal>
       )}
 
       {payRow && (
-        <Modal open onClose={() => setPayRow(null)} title={`Payment Details · ${payRow.invoice_no}`} width={480}>
+        <Modal open onClose={() => setPayRow(null)} title={`Payment Details · ${payRow.invoice_no}`} width="form">
           <form onSubmit={savePay}>
             <p style={{ marginTop: 0 }}>
               Outstanding: <strong>₹{fmtNumber(payRow.outstanding, 2)}</strong>
@@ -607,17 +631,17 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             </p>
             {formError && <div className="alert alert-error" role="alert">{formError}</div>}
             <div style={{ display: 'grid', gap: 12 }}>
-              <Field label="Received Amount (Rs.)" required><input type="number" step="any" min="0.01" max={payRow.outstanding} className="input" value={form.received_amount} onChange={(e) => setForm({ ...form, received_amount: e.target.value })} required /></Field>
-              <Field label="Date of Payment" required><input type="date" className="input" value={form.payment_date} min={payRow.invoice_date || undefined} max={todayIso()} onChange={(e) => setForm({ ...form, payment_date: e.target.value })} required /></Field>
+              <Field label="Received Amount (Rs.)" required><input type="number" name="received_amount" inputMode="decimal" autoComplete="off" step="any" min="0.01" max={payRow.outstanding} className="input" value={form.received_amount} onChange={(e) => setForm({ ...form, received_amount: e.target.value })} required /></Field>
+              <Field label="Date of Payment" required><input type="date" name="payment_date" autoComplete="off" className="input" value={form.payment_date} min={payRow.invoice_date || undefined} max={todayIso()} onChange={(e) => setForm({ ...form, payment_date: e.target.value })} required /></Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="TDS Rate (%)"><input type="number" step="any" min="0" max={MAX_TDS_RATE} className="input" value={form.tds_rate} onChange={(e) => setForm({ ...form, tds_rate: e.target.value })} /></Field>
-                <Field label="TDS Deducted (Rs)"><input type="number" step="any" min="0" className="input" value={form.tds_deducted} onChange={(e) => setForm({ ...form, tds_deducted: e.target.value })} /></Field>
+                <Field label="TDS Rate (%)"><input type="number" name="tds_rate" inputMode="decimal" autoComplete="off" step="any" min="0" max={MAX_TDS_RATE} className="input" value={form.tds_rate} onChange={(e) => setForm({ ...form, tds_rate: e.target.value })} /></Field>
+                <Field label="TDS Deducted (Rs)"><input type="number" name="tds_deducted" inputMode="decimal" autoComplete="off" step="any" min="0" className="input" value={form.tds_deducted} onChange={(e) => setForm({ ...form, tds_deducted: e.target.value })} /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="Bank Name"><input className="input" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} /></Field>
-                <Field label="UTR / Reference"><input className="input" value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
+                <Field label="Bank Name"><input className="input" name="bank_name" autoComplete="off" value={form.bank_name} onChange={(e) => setForm({ ...form, bank_name: e.target.value })} /></Field>
+                <Field label="UTR / Reference"><input className="input" name="reference" autoComplete="off" spellCheck={false} value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} /></Field>
               </div>
-              <Field label="Remarks"><input className="input" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
+              <Field label="Remarks"><input className="input" name="remarks" autoComplete="off" value={form.remarks} onChange={(e) => setForm({ ...form, remarks: e.target.value })} /></Field>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
               <button type="button" className="btn btn-outline" onClick={() => setPayRow(null)}>Close</button>
@@ -628,7 +652,7 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       )}
 
       {noteRow && (
-        <Modal open onClose={() => setNoteRow(null)} title={`Debit / Credit Note · ${noteRow.invoice_no}`} width={480}>
+        <Modal open onClose={() => setNoteRow(null)} title={`Debit / Credit Note · ${noteRow.invoice_no}`} width="form">
           <form onSubmit={saveNote}>
             <p style={{ marginTop: 0 }}>
               Against {noteRow.client_name}'s invoice of ₹{fmtNumber(noteRow.invoice_amount, 2)}. The note is a draft until someone else approves it in Billing &amp; Settlement.
@@ -636,24 +660,24 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             {formError && <div className="alert alert-error" role="alert">{formError}</div>}
             <div style={{ display: 'grid', gap: 12 }}>
               <Field label="Note Type" required>
-                <select className="input" value={form.note_type} onChange={(e) => setForm({ ...form, note_type: e.target.value })} required>
+                <select className="input" name="note_type" value={form.note_type} onChange={(e) => setForm({ ...form, note_type: e.target.value })} required>
                   <option value="DEBIT">Debit note — the client owes more</option>
                   <option value="CREDIT">Credit note — the client owes less</option>
                 </select>
               </Field>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <Field label="Amount (Rs.)" required><input type="number" step="any" min="0.01" className="input" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></Field>
-                <Field label="Tax on the note (Rs.)"><input type="number" step="any" min="0" className="input" value={form.tax_amount} placeholder="0 if none" onChange={(e) => setForm({ ...form, tax_amount: e.target.value })} /></Field>
+                <Field label="Amount (Rs.)" required><input type="number" name="amount" inputMode="decimal" autoComplete="off" step="any" min="0.01" className="input" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} required /></Field>
+                <Field label="Tax on the note (Rs.)"><input type="number" name="tax_amount" inputMode="decimal" autoComplete="off" step="any" min="0" className="input" value={form.tax_amount} placeholder="0 if none" onChange={(e) => setForm({ ...form, tax_amount: e.target.value })} /></Field>
               </div>
               <Field label="Reason" required>
-                <select className="input" value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value })} required>
+                <select className="input" name="reason_code" value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value })} required>
                   {(reasonCodes.length ? reasonCodes : ['RATE_REVISION', 'OTHER']).map((c) => (
                     <option key={c} value={c}>{c.replace(/_/g, ' ')}</option>
                   ))}
                 </select>
               </Field>
               <Field label="Details" required>
-                <input className="input" value={form.reason} required onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="What the note corrects" />
+                <input className="input" name="reason" autoComplete="off" value={form.reason} required onChange={(e) => setForm({ ...form, reason: e.target.value })} placeholder="What the note corrects" />
               </Field>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>

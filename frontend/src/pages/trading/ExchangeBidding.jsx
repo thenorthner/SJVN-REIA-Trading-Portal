@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { Card, Field } from '../../components/ui.jsx';
 import ExchangeBiddingSamplesModal from './ExchangeBiddingSamplesModal.jsx';
+import { Plus, X } from 'lucide-react';
 
 const TIME_BLOCKS = Array.from({ length: 96 }, (_, i) => {
   const h = String(Math.floor(i / 4)).padStart(2, '0');
@@ -210,37 +211,37 @@ export default function ExchangeBidding() {
           <FormSection title="Power Exchange Bidding">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 12 }}>
               <Field label="Client Name" required>
-                <select className="input" value={form.client_id} onChange={(e) => onClientChange(e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="client_id" className="input" value={form.client_id} onChange={(e) => onClientChange(e.target.value)} required>
+                  <option value="">Select an option</option>
                   {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </Field>
               <Field label="Client Ref No." required>
-                <input className="input" value={form.client_ref_no} onChange={(e) => set('client_ref_no', e.target.value)} required />
+                <input name="client_ref_no" className="input" autoComplete="off" spellCheck={false} value={form.client_ref_no} onChange={(e) => set('client_ref_no', e.target.value)} required />
               </Field>
             </div>
             <div style={{ borderTop: '1px dashed var(--slate-300)', margin: '8px 0 16px' }} />
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16, marginBottom: 12 }}>
               <Field label="Exchange" required>
-                <select className="input" value={form.exchange} onChange={(e) => set('exchange', e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="exchange" className="input" value={form.exchange} onChange={(e) => set('exchange', e.target.value)} required>
+                  <option value="">Select an option</option>
                   {EXCHANGES.map((x) => <option key={x} value={x}>{x}</option>)}
                 </select>
               </Field>
               <Field label="Segment" required>
-                <select className="input" value={form.segment} onChange={(e) => set('segment', e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="segment" className="input" value={form.segment} onChange={(e) => set('segment', e.target.value)} required>
+                  <option value="">Select an option</option>
                   {SEGMENTS.map((x) => <option key={x} value={x}>{x}</option>)}
                 </select>
               </Field>
               <Field label="Portfolio Id" required>
-                <input className="input" placeholder="portfolio id of client" value={form.portfolio_id} onChange={(e) => set('portfolio_id', e.target.value)} required />
+                <input name="portfolio_id" className="input" autoComplete="off" spellCheck={false} placeholder="Client's portfolio id" value={form.portfolio_id} onChange={(e) => set('portfolio_id', e.target.value)} required />
               </Field>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 16 }}>
               <Field label="Contract" required>
-                <select className="input" value={form.contract_id} onChange={(e) => onContractChange(e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="contract_id" className="input" value={form.contract_id} onChange={(e) => onContractChange(e.target.value)} required>
+                  <option value="">Select an option</option>
                   {clientContracts.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.loa_no || c.id}{c.product ? ` · ${c.product}` : ''}{c.client_name ? ` · ${c.client_name}` : ''}
@@ -254,14 +255,14 @@ export default function ExchangeBidding() {
           <FormSection title="Product Details">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
               <Field label="Product Type" required>
-                <select className="input" value={form.product_type} onChange={(e) => set('product_type', e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="product_type" className="input" value={form.product_type} onChange={(e) => set('product_type', e.target.value)} required>
+                  <option value="">Select an option</option>
                   {PRODUCT_TYPES.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </Field>
               <Field label="Bidding Type" required>
-                <select className="input" value={form.bidding_type} onChange={(e) => set('bidding_type', e.target.value)} required>
-                  <option value="">-- select an option --</option>
+                <select name="bidding_type" className="input" value={form.bidding_type} onChange={(e) => set('bidding_type', e.target.value)} required>
+                  <option value="">Select an option</option>
                   {BIDDING_TYPES.map((p) => <option key={p} value={p}>{p}</option>)}
                 </select>
               </Field>
@@ -271,20 +272,20 @@ export default function ExchangeBidding() {
           <FormSection title="Application Details">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
               <Field label="Power supply start date" required>
-                <input type="date" className="input" value={form.supply_start_date} onChange={(e) => set('supply_start_date', e.target.value)} required />
+                <input type="date" name="supply_start_date" className="input" value={form.supply_start_date} onChange={(e) => set('supply_start_date', e.target.value)} required />
               </Field>
               <Field label="Power supply end date" required>
-                <input type="date" className="input" value={form.supply_end_date} onChange={(e) => set('supply_end_date', e.target.value)} required />
+                <input type="date" name="supply_end_date" className="input" value={form.supply_end_date} onChange={(e) => set('supply_end_date', e.target.value)} required />
               </Field>
             </div>
             <div>
-              <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 8 }}>
-                Upload Request details in CSV format<span style={{ color: 'var(--red)' }}> *</span>
+              <div id="exchange-bidding-csv-label" style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>
+                Upload Request details in CSV format<span aria-hidden="true" style={{ color: 'var(--red)' }}> *</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={(e) => setCsvName(e.target.files?.[0]?.name || '')} />
-                <WriteOnly><button type="button" className="btn" style={{ background: '#475569', color: '#fff' }} onClick={handleCsvUpload}>
-                  Upload
+                <input ref={fileRef} type="file" name="csv_file" aria-labelledby="exchange-bidding-csv-label" accept=".csv,text/csv" onChange={(e) => setCsvName(e.target.files?.[0]?.name || '')} />
+                <WriteOnly><button type="button" className="btn btn-outline" onClick={handleCsvUpload}>
+                  Load Rows from CSV
                 </button></WriteOnly>
                 <button type="button" className="btn btn-link" style={{ color: 'var(--on-blue)', padding: 0 }} onClick={downloadSample}>
                   Download Samples
@@ -296,65 +297,65 @@ export default function ExchangeBidding() {
 
           <FormSection title="Requested Schedule Details">
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', minWidth: 980, borderCollapse: 'collapse', textAlign: 'left', fontSize: 14.5 }}>
+              <table style={{ width: '100%', minWidth: 980, borderCollapse: 'collapse', textAlign: 'left', fontSize: 15 }}>
                 <thead style={{ background: 'var(--slate-50)', borderBottom: '1px solid var(--slate-200)' }}>
                   <tr>
-                    <th colSpan="2" style={{ padding: 8, borderRight: '1px solid var(--slate-200)', textAlign: 'center' }}>Date</th>
-                    <th colSpan="2" style={{ padding: 8, borderRight: '1px solid var(--slate-200)', textAlign: 'center' }}>Hours</th>
-                    <th style={{ padding: 8 }}>Price (INR/MWh)</th>
-                    <th style={{ padding: 8 }}>Capacity MW *</th>
-                    <th style={{ padding: 8 }}>Buy/Sell</th>
-                    <th style={{ padding: 8 }}>Add Bids</th>
-                    <th style={{ padding: 8, width: 70, textAlign: 'center' }}>
+                    <th scope="colgroup" colSpan="2" style={{ padding: 8, borderRight: '1px solid var(--slate-200)', textAlign: 'center' }}>Date</th>
+                    <th scope="colgroup" colSpan="2" style={{ padding: 8, borderRight: '1px solid var(--slate-200)', textAlign: 'center' }}>Hours</th>
+                    <th scope="col" style={{ padding: 8 }}>Price (INR/MWh)</th>
+                    <th scope="col" style={{ padding: 8 }}>Capacity MW *</th>
+                    <th scope="col" style={{ padding: 8 }}>Buy/Sell</th>
+                    <th scope="col" style={{ padding: 8 }}>Add Bids</th>
+                    <th scope="col" style={{ padding: 8, width: 70, textAlign: 'center', whiteSpace: 'nowrap' }}>
                       Action{' '}
-                      <button type="button" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '1px 7px' }} onClick={() => addRow()}>+</button>
+                      <button type="button" className="btn btn-sm btn-outline" aria-label="Add an empty schedule row" style={{ padding: '1px 7px', display: 'inline-flex', verticalAlign: 'middle' }} onClick={() => addRow()}><Plus size={14} aria-hidden="true" /></button>
                     </th>
                   </tr>
-                  <tr style={{ color: 'var(--slate-500)', fontWeight: 'normal', fontSize: 14.5 }}>
+                  <tr style={{ color: 'var(--slate-500)', fontWeight: 'normal', fontSize: 14 }}>
                     <th style={{ padding: '4px 8px' }}>From *</th>
                     <th style={{ padding: '4px 8px', borderRight: '1px solid var(--slate-200)' }}>To *</th>
                     <th style={{ padding: '4px 8px' }}>From *</th>
                     <th style={{ padding: '4px 8px', borderRight: '1px solid var(--slate-200)' }}>To *</th>
-                    <th /><th /><th /><th /><th />
+                    <td /><td /><td /><td /><td />
                   </tr>
                 </thead>
                 <tbody>
                   {form.schedule_details.map((row, idx) => (
                     <tr key={row.id} style={{ borderBottom: '1px solid var(--slate-100)' }}>
                       <td style={{ padding: 4 }}>
-                        <input type="date" className="input" style={{ width: 130, padding: 4 }} value={row.date_from} onChange={(e) => updateRow(idx, 'date_from', e.target.value)} required />
+                        <input type="date" className="input" style={{ width: 130, padding: 4 }} name={`date_from_${idx}`} aria-label={`Row ${idx + 1} date from`} value={row.date_from} onChange={(e) => updateRow(idx, 'date_from', e.target.value)} required />
                       </td>
                       <td style={{ padding: 4, borderRight: '1px solid var(--slate-200)' }}>
-                        <input type="date" className="input" style={{ width: 130, padding: 4 }} value={row.date_to} onChange={(e) => updateRow(idx, 'date_to', e.target.value)} required />
+                        <input type="date" className="input" style={{ width: 130, padding: 4 }} name={`date_to_${idx}`} aria-label={`Row ${idx + 1} date to`} value={row.date_to} onChange={(e) => updateRow(idx, 'date_to', e.target.value)} required />
                       </td>
                       <td style={{ padding: 4 }}>
-                        <select className="input" style={{ width: 90, padding: 4 }} value={row.time_from} onChange={(e) => updateRow(idx, 'time_from', e.target.value)}>
+                        <select className="input" style={{ width: 90, padding: 4 }} name={`time_from_${idx}`} aria-label={`Row ${idx + 1} hours from`} value={row.time_from} onChange={(e) => updateRow(idx, 'time_from', e.target.value)}>
                           {TIME_BLOCKS.map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
                       </td>
                       <td style={{ padding: 4, borderRight: '1px solid var(--slate-200)' }}>
-                        <select className="input" style={{ width: 90, padding: 4 }} value={row.time_to} onChange={(e) => updateRow(idx, 'time_to', e.target.value)}>
+                        <select className="input" style={{ width: 90, padding: 4 }} name={`time_to_${idx}`} aria-label={`Row ${idx + 1} hours to`} value={row.time_to} onChange={(e) => updateRow(idx, 'time_to', e.target.value)}>
                           {TIME_BLOCKS.map((t) => <option key={t} value={t}>{t}</option>)}
                         </select>
                       </td>
                       <td style={{ padding: 4 }}>
-                        <input type="number" step="any" className="input" style={{ padding: 4 }} value={row.price} onChange={(e) => updateRow(idx, 'price', e.target.value)} required />
+                        <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" style={{ padding: 4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} name={`price_${idx}`} aria-label={`Row ${idx + 1} price (INR/MWh)`} value={row.price} onChange={(e) => updateRow(idx, 'price', e.target.value)} required />
                       </td>
                       <td style={{ padding: 4 }}>
-                        <input type="number" step="any" className="input" style={{ padding: 4 }} value={row.capacity} onChange={(e) => updateRow(idx, 'capacity', e.target.value)} required />
+                        <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" style={{ padding: 4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} name={`capacity_${idx}`} aria-label={`Row ${idx + 1} capacity (MW)`} value={row.capacity} onChange={(e) => updateRow(idx, 'capacity', e.target.value)} required />
                       </td>
                       <td style={{ padding: 4 }}>
-                        <select className="input" style={{ padding: 4 }} value={row.side} onChange={(e) => updateRow(idx, 'side', e.target.value)}>
+                        <select className="input" style={{ padding: 4 }} name={`side_${idx}`} aria-label={`Row ${idx + 1} buy or sell`} value={row.side} onChange={(e) => updateRow(idx, 'side', e.target.value)}>
                           <option value="Buy">Buy</option>
                           <option value="Sell">Sell</option>
                         </select>
                       </td>
                       <td style={{ padding: 4 }}>
-                        <WriteOnly><button type="button" className="btn btn-sm btn-primary" onClick={() => addRow(row)}>Add Bids</button></WriteOnly>
+                        <WriteOnly><button type="button" className="btn btn-sm btn-primary" aria-label={`Add Bids: copy row ${idx + 1}`} onClick={() => addRow(row)}>Add Bids</button></WriteOnly>
                       </td>
                       <td style={{ padding: 4, textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        <button type="button" style={{ background: 'var(--surface)', border: '1px solid #dc2626', color: 'var(--red-strong)', borderRadius: 4, padding: '1px 7px', marginRight: 4 }} onClick={() => addRow()}>+</button>
-                        <button type="button" style={{ background: '#dc2626', color: '#fff', border: 'none', borderRadius: 4, padding: '1px 7px' }} onClick={() => removeRow(idx)}>×</button>
+                        <button type="button" className="btn btn-sm btn-outline" aria-label="Add an empty schedule row" style={{ padding: '1px 7px', marginRight: 4, display: 'inline-flex', verticalAlign: 'middle' }} onClick={() => addRow()}><Plus size={14} aria-hidden="true" /></button>
+                        <button type="button" aria-label={`Remove row ${idx + 1}`} style={{ background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', color: 'var(--on-red)', borderRadius: 4, padding: '1px 7px', display: 'inline-flex', verticalAlign: 'middle', cursor: 'pointer' }} onClick={() => removeRow(idx)}><X size={14} aria-hidden="true" /></button>
                       </td>
                     </tr>
                   ))}
@@ -364,10 +365,10 @@ export default function ExchangeBidding() {
           </FormSection>
 
           {error && (
-            <div style={{ color: 'var(--on-red)', marginBottom: 12, background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 14.5 }}>{error}</div>
+            <div role="alert" style={{ color: 'var(--on-red)', marginBottom: 12, background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 15 }}>{error}</div>
           )}
           {success && (
-            <div style={{ color: 'var(--on-green)', marginBottom: 12, background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 14.5 }}>
+            <div role="status" style={{ color: 'var(--on-green)', marginBottom: 12, background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 15 }}>
               Bidding <strong>{success.id}</strong> submitted for {success.client_name} ({success.product_type} · {success.bidding_type}).
               {success.bid_ids?.length > 0 && (
                 <>
@@ -386,7 +387,7 @@ export default function ExchangeBidding() {
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 12, padding: '16px 0', borderTop: '1px solid var(--slate-200)' }}>
             <button type="button" className="btn btn-outline" onClick={() => navigate(-1)}>Close</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit Application'}</button>
           </div>
         </form>
       </Card>

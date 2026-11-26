@@ -1,5 +1,5 @@
 import React from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { TRADING_MENU } from '../../config/tradingMenu.js';
 
 /**
@@ -44,7 +44,7 @@ export default function PendingScreen() {
             background: 'var(--t-blue-50)', color: 'var(--on-blue)', border: '1px solid var(--t-blue-line)',
             borderRadius: 999, padding: '4px 12px', fontSize: 15, fontWeight: 600,
           }}>
-            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#3b82f6' }} />
+            <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--on-blue)' }} />
             Planned
           </div>
 
@@ -65,19 +65,19 @@ export default function PendingScreen() {
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                 {built.map((s) => (
-                  <a key={s.to} href={s.to} style={{
+                  <Link key={s.to} to={s.to} style={{
                     fontSize: 15, color: 'var(--on-blue)', textDecoration: 'none',
                     border: '1px solid var(--t-blue-100)', background: 'var(--slate-50)',
                     borderRadius: 6, padding: '5px 10px',
                   }}>
                     {s.label}
-                  </a>
+                  </Link>
                 ))}
               </div>
             </div>
           )}
 
-          <div style={{ marginTop: 18, fontSize: 14.5, color: '#9ca3af' }}>
+          <div style={{ marginTop: 18, fontSize: 14.5, color: 'var(--text-muted)' }}>
             Route <code style={{ background: 'var(--slate-100)', padding: '1px 5px', borderRadius: 3 }}>{pathname}</code>
           </div>
         </div>

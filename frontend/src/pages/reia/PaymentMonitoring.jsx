@@ -6,6 +6,7 @@ import ModuleGuide from '../../components/ModuleGuide.jsx';
 import { getGuide } from '../../content/guides/index.js';
 import { fmtDate } from '../../datetime.js';
 import PaymentConfirmationDesk from '../../components/PaymentIntimations.jsx';
+import { useSimpleView } from '../../lib/simpleView.js';
 
 // Who owes what, how late it is, and what the lateness has earned.
 //
@@ -39,6 +40,9 @@ function delayBadge(days) {
 
 export default function PaymentMonitoring() {
   const navigate = useNavigate();
+  // Simple view: the contract sits under the counterparty and the surcharge
+  // already billed is on the bill itself (and here in Full view).
+  const [simple] = useSimpleView();
   const [view, setView] = useState('main');
   const [side, setSide] = useState('RECEIVABLE');
   const [data, setData] = useState(null);
@@ -150,7 +154,7 @@ export default function PaymentMonitoring() {
             />
           </div>
 
-          <div className="grid-2">
+          <div className="grid-2 pm-split">
             <Card title="How old the outstanding is">
               <div className="table-wrap">
                 <table className="data-table">
@@ -228,12 +232,12 @@ export default function PaymentMonitoring() {
                   <tr>
                     <th scope="col">Invoice</th>
                     <th scope="col">{noun === 'buyer' ? 'Buyer' : 'Developer'}</th>
-                    <th scope="col">Contract</th>
+                    {!simple && <th scope="col">Contract</th>}
                     <th scope="col">Period</th>
                     <th scope="col">Due</th>
                     <th scope="col">Delay</th>
                     <th scope="col" className="num">Outstanding</th>
-                    <th scope="col" className="num">Surcharge billed</th>
+                    {!simple && <th scope="col" className="num">Surcharge billed</th>}
                     <th scope="col" className="num">Surcharge earned</th>
                     <th scope="col">Status</th>
                   </tr>
@@ -241,7 +245,7 @@ export default function PaymentMonitoring() {
                 <tbody>
                   {bills.length === 0 ? (
                     <tr>
-                      <td className="empty-cell" colSpan={10}>
+                      <td className="empty-cell" colSpan={simple ? 8 : 10}>
                         {data.bills.length ? 'No bill matches this selection.' : 'Nothing outstanding on this side.'}
                       </td>
                     </tr>
@@ -253,16 +257,20 @@ export default function PaymentMonitoring() {
                       className="clickable-row"
                     >
                       <td>{b.invoice_no}</td>
-                      <td>{b.counterparty_name || '—'}</td>
-                      <td>{b.contract_no || '—'}</td>
+                      <td>
+                        {b.counterparty_name || '—'}
+                        {simple && b.contract_no && <div className="audit-muted">{b.contract_no}</div>}
+                      </td>
+                      {!simple && <td>{b.contract_no || '—'}</td>}
                       <td>{b.billing_period}</td>
                       <td>{b.due_date ? fmtDate(b.due_date) : '—'}</td>
                       <td>{delayBadge(b.days_past_due)}</td>
                       <td className="num">{fmtCurrency(b.outstanding)}</td>
-                      <td className="num">{b.lps_charged ? fmtCurrency(b.lps_charged) : '—'}</td>
+                      {!simple && <td className="num">{b.lps_charged ? fmtCurrency(b.lps_charged) : '—'}</td>}
                       <td className="num">
                         {b.lps_accrued_unbilled ? fmtCurrency(b.lps_accrued_unbilled) : '—'}
                         {b.surcharge_days > 0 && <div className="audit-muted">{b.surcharge_days} chargeable days</div>}
+                        {simple && b.lps_charged > 0 && <div className="audit-muted">{fmtCurrency(b.lps_charged)} billed</div>}
                       </td>
                       <td><Badge status={b.status} /></td>
                     </tr>

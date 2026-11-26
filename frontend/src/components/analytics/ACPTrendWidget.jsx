@@ -15,12 +15,15 @@ const rs = (v) => `₹${Number(v).toFixed(2)}`;
 
 export default function ACPTrendWidget({ exchange = 'IEX', product = 'DAM' }) {
   const [rows, setRows] = useState(null);
+  // A failed fetch is said as such, not shown as "the platform holds no prices".
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let live = true;
+    setFailed(false);
     api.marketAnalytics.getRates({ exchange, product })
       .then((r) => { if (live) setRows([...r].reverse()); })
-      .catch(() => { if (live) setRows([]); });
+      .catch(() => { if (live) { setRows([]); setFailed(true); } });
     return () => { live = false; };
   }, [exchange, product]);
 
@@ -30,6 +33,8 @@ export default function ACPTrendWidget({ exchange = 'IEX', product = 'DAM' }) {
     <Card title={`${exchange} ${product} clearing price — last 30 days held (₹/kWh)`} style={{ marginBottom: 20 }}>
       {!rows ? (
         <div className="audit-placeholder">Loading…</div>
+      ) : failed ? (
+        <div className="alert alert-error" role="alert">Could not load the {exchange} {product} prices. Reload the page to try again.</div>
       ) : !rows.length ? (
         <div className="audit-placeholder">The platform holds no {exchange} {product} prices.</div>
       ) : (
@@ -45,7 +50,7 @@ export default function ACPTrendWidget({ exchange = 'IEX', product = 'DAM' }) {
                 </defs>
                 <XAxis dataKey="rate_date" tickFormatter={shortDate} minTickGap={24} tick={{ fontSize: 14.5, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 14.5, fill: 'var(--text-muted)' }} width={48} tickFormatter={(v) => `₹${v}`} axisLine={false} tickLine={false} />
-                <Tooltip labelFormatter={shortDate} formatter={(v, name) => [v == null ? '—' : `${rs(v)}/kWh`, name]} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }} />
+                <Tooltip labelFormatter={shortDate} formatter={(v, name) => [v == null ? '—' : `${rs(v)}/kWh`, name]} contentStyle={{ borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }} />
                 <Legend verticalAlign="top" height={28} iconType="plainline" wrapperStyle={{ fontSize: 15 }} />
                 <Area type="monotone" dataKey="mcp_rate" name="Day price" stroke="var(--primary)" strokeWidth={3} fillOpacity={1} fill="url(#colorMcp)" isAnimationActive={false} />
                 {hasRange && <Line type="monotone" dataKey="max_rate" name="Highest block" stroke="var(--text-muted)" strokeWidth={1.5} strokeDasharray="4 3" dot={false} connectNulls={false} isAnimationActive={false} />}

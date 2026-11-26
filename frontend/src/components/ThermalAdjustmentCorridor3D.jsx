@@ -182,7 +182,7 @@ export default function ThermalAdjustmentCorridor3D({
               borderRadius: 12,
               border: `1px solid ${activeStep === 1 ? '#f59e0b' : 'rgba(255, 255, 255, 0.1)'}`,
               padding: '16px 18px',
-              transition: 'all 0.25s ease',
+              transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 1 ? 'translateY(-3px)' : 'none',
               boxShadow: activeStep === 1 ? '0 10px 24px rgba(245, 158, 11, 0.15)' : 'none',
             }}
@@ -217,7 +217,7 @@ export default function ThermalAdjustmentCorridor3D({
               borderRadius: 12,
               border: `1px solid ${activeStep === 2 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
               padding: '16px 18px',
-              transition: 'all 0.25s ease',
+              transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 2 ? 'translateY(-3px)' : 'none',
               boxShadow: activeStep === 2 ? '0 10px 24px rgba(56, 189, 248, 0.15)' : 'none',
             }}
@@ -259,7 +259,7 @@ export default function ThermalAdjustmentCorridor3D({
               borderRadius: 12,
               border: `1px solid ${activeStep === 3 ? 'var(--t-amber-100)' : 'rgba(251, 191, 36, 0.3)'}`,
               padding: '16px 18px',
-              transition: 'all 0.25s ease',
+              transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 3 ? 'translateY(-3px)' : 'none',
               boxShadow: activeStep === 3 ? '0 10px 24px rgba(251, 191, 36, 0.15)' : 'none',
             }}
@@ -294,7 +294,7 @@ export default function ThermalAdjustmentCorridor3D({
               borderRadius: 12,
               border: `1px solid ${activeStep === 4 ? '#34d399' : 'rgba(52, 211, 153, 0.4)'}`,
               padding: '16px 18px',
-              transition: 'all 0.25s ease',
+              transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 4 ? 'translateY(-3px)' : 'none',
               boxShadow: activeStep === 4 ? '0 10px 24px rgba(52, 211, 153, 0.2)' : 'none',
             }}

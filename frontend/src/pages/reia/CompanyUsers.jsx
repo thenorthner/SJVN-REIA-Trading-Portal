@@ -324,7 +324,7 @@ export default function CompanyUsers() {
             borderRadius: 10,
             padding: '10px 14px',
             boxShadow: isOpen ? '0 0 0 3px rgba(37,99,235,0.12)' : '0 1px 3px rgba(0,0,0,0.04)',
-            transition: 'all 0.2s ease',
+            transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
           }}>
             <Search size={18} color="var(--slate-400)" style={{ flexShrink: 0, marginRight: 10 }} />
             <input
@@ -338,7 +338,7 @@ export default function CompanyUsers() {
               }}
               onFocus={() => setIsOpen(true)}
               onKeyDown={handleKeyDown}
-              placeholder="Type to search company by name or code (e.g. Sunrise Solar, HPSEB, Discom)..."
+              placeholder="Type to search company by name or code (e.g. Sunrise Solar, HPSEB, Discom)…"
               style={{
                 border: 'none',
                 outline: 'none',
@@ -598,7 +598,7 @@ export default function CompanyUsers() {
                       padding: '12px 14px',
                       cursor: 'pointer',
                       background: isRecent ? 'linear-gradient(135deg, var(--surface) 0%, var(--surface) 100%)' : 'var(--surface)',
-                      transition: 'all 0.2s ease',
+                      transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',

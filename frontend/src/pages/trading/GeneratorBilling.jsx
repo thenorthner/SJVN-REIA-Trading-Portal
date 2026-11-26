@@ -10,6 +10,9 @@ const monthOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 const thisMonth = () => monthOf(new Date());
 const lastMonth = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return monthOf(d); };
 
+// Figures in the bills table: right-aligned, even-width digits, never wrapped.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+
 export default function GeneratorBilling() {
   const { user } = useAuth();
   // Trading roles reach this page from the Power Trading sidebar, but raising
@@ -73,7 +76,7 @@ export default function GeneratorBilling() {
     } catch (err) {
       // Axios puts the API's own message on err.response.data.error; err.message
       // is only ever the generic "Request failed with status code 400".
-      setError(err.response?.data?.error || 'Failed to generate bill.');
+      setError(err.response?.data?.error || 'Could not generate the bill. Check the figures above and try again.');
     }
   }
 
@@ -88,7 +91,7 @@ export default function GeneratorBilling() {
       await api.generatorBilling.updateStatus(bill.id, next);
       loadBills();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to update bill status.');
+      showAlert(err.response?.data?.error || 'Could not update the bill status. Reload the page and try again.');
     }
   }
 
@@ -98,22 +101,22 @@ export default function GeneratorBilling() {
     { key: 'beneficiary_name', label: 'Beneficiary' },
     { key: 'billing_month', label: 'Month' },
     // Bills raised before the share was asked for carried the whole station.
-    { key: 'allocation_pct', label: 'Share', render: r => (r.allocation_pct != null ? `${fmtNumber(r.allocation_pct)}%` : '—') },
+    { key: 'allocation_pct', label: 'Share', render: r => <span style={NUM}>{r.allocation_pct != null ? `${fmtNumber(r.allocation_pct)}%` : '—'}</span> },
     { key: 'ecr', label: 'ECR (₹/kWh)', render: r => (
-        <div>
+        <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
           {Number(r.ecr).toFixed(4)}
           <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>
             {r.ecr_source === 'DERIVED_FROM_AFC' ? 'from AFC' : 'entered'}
           </div>
         </div>
       ) },
-    { key: 'capacity_charge', label: 'Capacity Charge (₹)', render: r => `₹${fmtNumber(r.capacity_charge)}` },
-    { key: 'energy_charge', label: 'Energy Charge (₹)', render: r => `₹${fmtNumber(r.energy_charge)}` },
-    { key: 'total_amount', label: 'Total Amount (₹)', render: r => <span style={{fontWeight:'bold'}}>₹{fmtNumber(r.total_amount)}</span> },
+    { key: 'capacity_charge', label: 'Capacity Charge (₹)', render: r => <span style={NUM}>₹{fmtNumber(r.capacity_charge)}</span> },
+    { key: 'energy_charge', label: 'Energy Charge (₹)', render: r => <span style={NUM}>₹{fmtNumber(r.energy_charge)}</span> },
+    { key: 'total_amount', label: 'Total Amount (₹)', render: r => <span style={{ ...NUM, fontWeight: 'bold' }}>₹{fmtNumber(r.total_amount)}</span> },
     { key: 'status', label: 'Status', render: r => <Badge type={r.status === 'PAID' ? 'success' : 'warning'}>{r.status}</Badge> },
     { key: 'actions', label: '', render: r => (
         canAdvance && NEXT_STATUS[r.status]
-          ? <button className="btn btn-outline" style={{ padding: '4px 10px', fontSize: 15 }} onClick={() => handleAdvance(r)}>
+          ? <button type="button" className="btn btn-outline" style={{ padding: '4px 10px', fontSize: 15 }} onClick={() => handleAdvance(r)} aria-label={`Mark bill ${r.bill_no} ${NEXT_STATUS[r.status]}`}>
               Mark {NEXT_STATUS[r.status]}
             </button>
           : null
@@ -125,70 +128,77 @@ export default function GeneratorBilling() {
       <PageHeader 
         title="Generator Billing & Settlement (CERC Tariff)" 
         actions={
-          canWrite && <button className="btn btn-primary" onClick={() => setShowGenerate(true)}>+ Generate Bill</button>
+          canWrite && <button type="button" className="btn btn-primary" onClick={() => setShowGenerate(true)}>+ Generate Bill</button>
         }
       />
 
       <Card>
-        <Table columns={columns} data={bills} />
+        <Table
+          columns={columns}
+          data={bills}
+          caption="Generator bills"
+          emptyMessage={canWrite
+            ? 'No generator bills yet. Use Generate Bill to raise the first one for a beneficiary.'
+            : 'No generator bills yet. A REIA maker raises them from this page.'}
+        />
       </Card>
 
       {showGenerate && (
-        <Modal open={true} onClose={() => { setShowGenerate(false); setError(''); }} title="Generate Generator Bill" width={700}>
+        <Modal open={true} onClose={() => { setShowGenerate(false); setError(''); }} title="Generate Generator Bill" width="form">
           <form onSubmit={handleGenerate} style={{ display: 'grid', gap: 15, gridTemplateColumns: '1fr 1fr' }}>
             {error && (
-              <div style={{ gridColumn: '1 / -1', padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 4, color: 'var(--red-deep)', fontSize: 14.5 }}>
+              <div role="alert" style={{ gridColumn: '1 / -1', padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 4, color: 'var(--red-deep)', fontSize: 15 }}>
                 {error}
               </div>
             )}
             <Field label="Station Name" required>
-              <input className="input" value={form.station_name} onChange={e => setForm({...form, station_name: e.target.value})} required />
+              <input className="input" name="station_name" autoComplete="off" value={form.station_name} onChange={e => setForm({...form, station_name: e.target.value})} required />
             </Field>
             
             <Field label="Beneficiary" required>
-              <select className="input" value={form.beneficiary_id} onChange={e => setForm({...form, beneficiary_id: e.target.value})} required>
+              <select className="input" name="beneficiary_id" value={form.beneficiary_id} onChange={e => setForm({...form, beneficiary_id: e.target.value})} required>
                 <option value="">-- Select Beneficiary --</option>
                 {entities.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
 
             <Field label="Billing Month" required>
-              <input type="month" max={thisMonth()} className="input" value={form.billing_month} onChange={e => setForm({...form, billing_month: e.target.value})} required />
+              <input type="month" name="billing_month" max={thisMonth()} className="input" value={form.billing_month} onChange={e => setForm({...form, billing_month: e.target.value})} required />
             </Field>
 
             <Field label="Annual Fixed Charges (AFC) in ₹" required>
-              <input type="number" step="0.01" min="0.01" className="input" value={form.afc} onChange={e => setForm({...form, afc: e.target.value})} required />
+              <input type="number" name="afc" inputMode="decimal" autoComplete="off" step="0.01" min="0.01" className="input" value={form.afc} onChange={e => setForm({...form, afc: e.target.value})} required />
             </Field>
 
             <Field label="Beneficiary's share of the station (%)" required>
-              <input type="number" step="0.0001" min="0.0001" max="100" className="input" value={form.allocation_pct} onChange={e => setForm({...form, allocation_pct: e.target.value})} required placeholder="its allocation" />
+              <input type="number" step="0.0001" min="0.0001" max="100" className="input" name="allocation_pct" inputMode="decimal" autoComplete="off" value={form.allocation_pct} onChange={e => setForm({...form, allocation_pct: e.target.value})} required placeholder="its allocation" />
             </Field>
 
             <Field label="Normative PAF (NAPAF) %" required>
-              <input type="number" step="0.01" min="0.01" max="100" className="input" value={form.napaf} onChange={e => setForm({...form, napaf: e.target.value})} required />
+              <input type="number" step="0.01" min="0.01" max="100" className="input" name="napaf" inputMode="decimal" autoComplete="off" value={form.napaf} onChange={e => setForm({...form, napaf: e.target.value})} required />
             </Field>
 
             <Field label="Actual PAF %" required>
-              <input type="number" step="0.01" min="0" max="100" className="input" value={form.actual_paf} onChange={e => setForm({...form, actual_paf: e.target.value})} required />
+              <input type="number" step="0.01" min="0" max="100" className="input" name="actual_paf" inputMode="decimal" autoComplete="off" value={form.actual_paf} onChange={e => setForm({...form, actual_paf: e.target.value})} required />
             </Field>
 
             {/* CERC: energy charges are paid on the energy scheduled to the
                 beneficiary in the month, ex-bus — its line in the REA, not the station's output. */}
             <Field label="Energy scheduled to this beneficiary, ex-bus (MWh)" required>
-              <input type="number" step="0.001" min="0" className="input" value={form.ex_bus_energy} onChange={e => setForm({...form, ex_bus_energy: e.target.value})} required placeholder="its line in the REA" />
+              <input type="number" step="0.001" min="0" className="input" name="ex_bus_energy" inputMode="decimal" autoComplete="off" value={form.ex_bus_energy} onChange={e => setForm({...form, ex_bus_energy: e.target.value})} required placeholder="its line in the REA" />
             </Field>
 
             <Field label="Design Energy (MU / year)">
-              <input type="number" step="0.01" min="0" className="input" value={form.design_energy_mu} onChange={e => setForm({...form, design_energy_mu: e.target.value})} placeholder="e.g. 6612" />
+              <input type="number" step="0.01" min="0" className="input" name="design_energy_mu" inputMode="decimal" autoComplete="off" value={form.design_energy_mu} onChange={e => setForm({...form, design_energy_mu: e.target.value})} placeholder="e.g. 6612…" />
             </Field>
 
             {Number(form.design_energy_mu) > 0 && (
               <>
                 <Field label="Auxiliary consumption (%)">
-                  <input type="number" step="0.01" min="0" max="99" className="input" value={form.aux_consumption_pct} onChange={e => setForm({...form, aux_consumption_pct: e.target.value})} />
+                  <input type="number" step="0.01" min="0" max="99" className="input" name="aux_consumption_pct" inputMode="decimal" autoComplete="off" value={form.aux_consumption_pct} onChange={e => setForm({...form, aux_consumption_pct: e.target.value})} />
                 </Field>
                 <Field label="Free energy to home state (%)">
-                  <input type="number" step="0.01" min="0" max="99" className="input" value={form.free_energy_pct} onChange={e => setForm({...form, free_energy_pct: e.target.value})} />
+                  <input type="number" step="0.01" min="0" max="99" className="input" name="free_energy_pct" inputMode="decimal" autoComplete="off" value={form.free_energy_pct} onChange={e => setForm({...form, free_energy_pct: e.target.value})} />
                 </Field>
               </>
             )}
@@ -196,13 +206,13 @@ export default function GeneratorBilling() {
             <Field label={derivedEcr != null ? 'Energy Charge Rate (ECR) ₹/kWh — derived' : 'Energy Charge Rate (ECR) ₹/kWh'}>
               {derivedEcr != null ? (
                 <div>
-                  <input type="number" className="input" value={derivedEcr.toFixed(4)} readOnly disabled />
-                  <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 4 }}>
+                  <input type="number" name="ecr_derived" aria-label="Energy Charge Rate, derived" className="input" value={derivedEcr.toFixed(4)} readOnly disabled />
+                  <div style={{ fontSize: 14, color: 'var(--slate-500)', marginTop: 4 }}>
                     {(AFC_ENERGY_SHARE * 100).toFixed(0)}% of AFC ÷ design energy net of auxiliary consumption and free energy. Clear design energy to type a rate instead.
                   </div>
                 </div>
               ) : (
-                <input type="number" step="0.001" className="input" value={form.ecr} onChange={e => setForm({...form, ecr: e.target.value})} required />
+                <input type="number" name="ecr" inputMode="decimal" autoComplete="off" step="0.001" className="input" value={form.ecr} onChange={e => setForm({...form, ecr: e.target.value})} required />
               )}
             </Field>
 

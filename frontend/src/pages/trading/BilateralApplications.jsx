@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
+import { Download } from 'lucide-react';
 import { Card, Modal, Field } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 function fmtDate(s) {
   if (!s) return '—';
@@ -49,9 +51,14 @@ async function downloadApiFile(fn, fallbackName) {
 export default function BilateralApplications() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState('application_date');
-  const [sortDir, setSortDir] = useState('desc');
+  // Search and sort live in the URL so a reload or a shared link keeps the view.
+  const [search, setSearch] = useUrlState('q', '');
+  const [sortKey] = useUrlState('sort', 'application_date');
+  const [sortDir, setSortDir] = useUrlState('dir', 'desc');
+  // react-router's setSearchParams reads the params of the last render, so two
+  // setters in one click would overwrite each other: a new sort column is
+  // written together with its direction in a single update.
+  const [, setSearchParams] = useSearchParams();
   const [message, setMessage] = useState('');
   // Converting an application into a contract: the ISET format-generation form
   // carries no rate, so the desk supplies the commercial terms here.
@@ -91,7 +98,14 @@ export default function BilateralApplications() {
 
   function toggleSort(key) {
     if (sortKey === key) setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
-    else { setSortKey(key); setSortDir('asc'); }
+    else {
+      setSearchParams((prev) => {
+        const out = new URLSearchParams(prev);
+        if (key === 'application_date') out.delete('sort'); else out.set('sort', key);
+        out.set('dir', 'asc');
+        return out;
+      }, { replace: true });
+    }
   }
 
   function exportCsv() {
@@ -187,17 +201,19 @@ export default function BilateralApplications() {
   }
 
   const thStyle = {
-    background: '#101a2e',
+    background: 'var(--navy-900)',
     color: '#fff',
     padding: '10px 12px',
     fontWeight: 600,
     fontSize: 14.5,
-    cursor: 'pointer',
-    userSelect: 'none',
+    textAlign: 'left',
     whiteSpace: 'nowrap',
   };
-
-  const exportBtn = { background: '#3b82f6', color: '#fff', border: 'none' };
+  // The sort control fills its header cell and inherits the header's look.
+  const sortBtn = {
+    background: 'none', border: 'none', padding: 0, margin: 0, font: 'inherit',
+    color: 'inherit', textAlign: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap',
+  };
   const linkBtn = { color: 'var(--on-blue)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: 14.5, fontWeight: 500 };
 
   return (
@@ -210,14 +226,17 @@ export default function BilateralApplications() {
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportPdf}>PDF</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportCsv}>Export CSV</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportExcel}>Export Excel</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportPdf}>Export PDF</button>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
-            Search:
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
+            Search
             <input
               type="search"
+              name="search"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               style={{ width: 240 }}
               value={search}
@@ -228,7 +247,7 @@ export default function BilateralApplications() {
         </div>
 
         {message && (
-          <div style={{ marginBottom: 10, fontSize: 14.5, color: message.includes('fail') ? 'var(--on-red)' : 'var(--on-green)' }}>{message}</div>
+          <div role="status" style={{ marginBottom: 10, fontSize: 15, color: message.includes('fail') ? 'var(--on-red)' : 'var(--on-green)' }}>{message}</div>
         )}
 
         {loading ? (
@@ -236,7 +255,7 @@ export default function BilateralApplications() {
         ) : (
           <>
             <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
                 <thead>
                   <tr>
                     {[
@@ -246,39 +265,55 @@ export default function BilateralApplications() {
                       ['seller_name', 'Seller Name'],
                       ['buyer_name', 'Buyer Name'],
                     ].map(([key, label]) => (
-                      <th key={key} style={thStyle} onClick={() => toggleSort(key)}>
-                        {label}{' '}
-                        <span style={{ opacity: sortKey === key ? 1 : 0.45 }}>
-                          {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
-                        </span>
+                      <th
+                        key={key}
+                        scope="col"
+                        style={thStyle}
+                        aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      >
+                        <button type="button" style={sortBtn} onClick={() => toggleSort(key)}>
+                          {label}{' '}
+                          <span aria-hidden="true" style={{ opacity: sortKey === key ? 1 : 0.45 }}>
+                            {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
+                          </span>
+                        </button>
                       </th>
                     ))}
-                    <th style={{ ...thStyle, cursor: 'default' }}>action</th>
-                    <th style={{ ...thStyle, cursor: 'default' }}>Contract</th>
-                    <th style={{ ...thStyle, cursor: 'default' }}>Download CSV</th>
-                    <th style={{ ...thStyle, cursor: 'default' }}>Format-II (Buyer)</th>
-                    <th style={{ ...thStyle, cursor: 'default' }}>Format-II (Seller)</th>
+                    <th scope="col" style={thStyle}>Action</th>
+                    <th scope="col" style={thStyle}>Contract</th>
+                    <th scope="col" style={{ ...thStyle, textAlign: 'center' }}>Download CSV</th>
+                    <th scope="col" style={{ ...thStyle, textAlign: 'center' }}>Format-II (Buyer)</th>
+                    <th scope="col" style={{ ...thStyle, textAlign: 'center' }}>Format-II (Seller)</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
                       <td colSpan={10} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No bilateral applications yet.{' '}
-                        <Link to="/trading/bilateral/bidding">Submit Format Generation</Link>
+                        {rows.length > 0 ? (
+                          <>
+                            No application matches “{search.trim()}”.{' '}
+                            <button type="button" className="btn-link" onClick={() => setSearch('')}>Clear the search</button>
+                          </>
+                        ) : (
+                          <>
+                            No bilateral applications yet.{' '}
+                            <Link to="/trading/bilateral/bidding">Submit Format Generation</Link>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filtered.map((r, i) => (
                     <tr key={r.id} style={{ background: i % 2 ? 'var(--slate-50)' : 'var(--surface)', borderBottom: '1px solid var(--slate-200)' }}>
                       <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{fmtDate(r.application_date)}</td>
-                      <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: 15 }}>{r.application_id}</td>
+                      <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontSize: 15, whiteSpace: 'nowrap' }}>{r.application_id}</td>
                       <td style={{ padding: '10px 12px' }}>{r.applicant}</td>
                       <td style={{ padding: '10px 12px', maxWidth: 280 }}>{r.seller_name}</td>
                       <td style={{ padding: '10px 12px' }}>{r.buyer_name}</td>
                       <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
-                        <button type="button" style={linkBtn} onClick={() => onDownload(r, 'format-i')}>Format-I</button>
+                        <button type="button" style={linkBtn} aria-label={`Download Format-I for ${r.application_id}`} onClick={() => onDownload(r, 'format-i')}>Format-I</button>
                         {' · '}
-                        <button type="button" style={linkBtn} onClick={() => onDownload(r, 'format-ii-buyer')}>Format-II</button>
+                        <button type="button" style={linkBtn} aria-label={`Download Format-II (Buyer) for ${r.application_id}`} onClick={() => onDownload(r, 'format-ii-buyer')}>Format-II</button>
                       </td>
                       <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>
                         {r.transaction_id ? (
@@ -286,19 +321,19 @@ export default function BilateralApplications() {
                             Open contract
                           </Link>
                         ) : r.bidding_id ? (
-                          <WriteOnly><button type="button" style={linkBtn} onClick={() => openConvert(r)}>+ Create contract</button></WriteOnly>
+                          <WriteOnly><button type="button" style={linkBtn} aria-label={`Create contract from ${r.application_id}`} onClick={() => openConvert(r)}>+ Create contract</button></WriteOnly>
                         ) : (
-                          <span style={{ color: '#94a3b8' }}>—</span>
+                          <span style={{ color: 'var(--text-muted)' }}>—</span>
                         )}
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <button type="button" style={linkBtn} onClick={() => onDownload(r, 'csv')} title="Download CSV">⬇</button>
+                        <button type="button" style={{ ...linkBtn, display: 'inline-flex' }} onClick={() => onDownload(r, 'csv')} title="Download CSV" aria-label={`Download CSV for ${r.application_id}`}><Download size={16} aria-hidden="true" /></button>
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <button type="button" style={linkBtn} onClick={() => onDownload(r, 'format-ii-buyer')} title="Format-II Buyer">⬇</button>
+                        <button type="button" style={{ ...linkBtn, display: 'inline-flex' }} onClick={() => onDownload(r, 'format-ii-buyer')} title="Format-II Buyer" aria-label={`Download Format-II (Buyer) for ${r.application_id}`}><Download size={16} aria-hidden="true" /></button>
                       </td>
                       <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <button type="button" style={linkBtn} onClick={() => onDownload(r, 'format-ii-seller')} title="Format-II Seller">⬇</button>
+                        <button type="button" style={{ ...linkBtn, display: 'inline-flex' }} onClick={() => onDownload(r, 'format-ii-seller')} title="Format-II Seller" aria-label={`Download Format-II (Seller) for ${r.application_id}`}><Download size={16} aria-hidden="true" /></button>
                       </td>
                     </tr>
                   ))}
@@ -314,7 +349,7 @@ export default function BilateralApplications() {
       </Card>
 
       {convertRow && (
-        <Modal open={true} onClose={() => setConvertRow(null)} title={`Create contract from ${convertRow.application_id}`}>
+        <Modal open={true} onClose={() => setConvertRow(null)} title={`Create contract from ${convertRow.application_id}`} width="form">
           <form onSubmit={submitConvert}>
             <p style={{ fontSize: 14.5, color: 'var(--slate-600)', marginBottom: 14 }}>
               The parties, corridor and schedule come across from the application.
@@ -323,16 +358,18 @@ export default function BilateralApplications() {
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <Field label="Sale rate (Rs./kWh)" required>
                 <input type="number" step="0.0001" min="0.0001" className="input" required
+                  name="sale_rate_per_unit" inputMode="decimal" autoComplete="off" placeholder="e.g. 4.2500…"
                   value={convertForm.sale_rate_per_unit}
                   onChange={(e) => setConvertForm({ ...convertForm, sale_rate_per_unit: e.target.value })} />
               </Field>
               <Field label="Trading margin (Rs./kWh)">
                 <input type="number" step="0.0001" min="0" className="input"
+                  name="trading_margin_per_unit" inputMode="decimal" autoComplete="off"
                   value={convertForm.trading_margin_per_unit}
                   onChange={(e) => setConvertForm({ ...convertForm, trading_margin_per_unit: e.target.value })} />
               </Field>
               <Field label="Open access type">
-                <select className="input" value={convertForm.oa_type}
+                <select className="input" name="oa_type" value={convertForm.oa_type}
                   onChange={(e) => setConvertForm({ ...convertForm, oa_type: e.target.value })}>
                   <option value="STOA">STOA</option>
                   <option value="MTOA">MTOA</option>
@@ -343,14 +380,14 @@ export default function BilateralApplications() {
             {convertForm.sale_rate_per_unit && (
               <p style={{ fontSize: 15, color: 'var(--slate-600)', marginTop: 10 }}>
                 Purchase rate works out to{' '}
-                <strong>
+                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>
                   ₹{(Number(convertForm.sale_rate_per_unit) - Number(convertForm.trading_margin_per_unit || 0)).toFixed(4)}
                 </strong>
                 /kWh paid to {convertRow.seller_name}.
               </p>
             )}
             {convertError && (
-              <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, color: 'var(--on-red)', fontSize: 14.5 }}>
+              <div role="alert" style={{ marginTop: 12, padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, color: 'var(--on-red)', fontSize: 14.5 }}>
                 {convertError}
               </div>
             )}

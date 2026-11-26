@@ -19,6 +19,7 @@ import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { SettlementTrailPanel, BfrChip } from '../../components/SettlementTrail.jsx';
 import VerificationChecklist from '../../components/VerificationChecklist.jsx';
 import DevStageStepper from '../../components/DevStageStepper.jsx';
+import FlowReveal from '../../components/FlowReveal.jsx';
 import {
   InvoiceBreakdown,
   InvoiceFinancialStrip,
@@ -360,14 +361,31 @@ export default function Invoices() {
     setShowGenerate(true);
   }
 
+  /** Everything wrong with the generate form, each one named. */
+  function genFormErrors(f = genForm) {
+    const errors = [];
+    const add = (label, message) => errors.push({ label, message });
+    if (!f.contract_id) add('Contract', 'Select the contract to bill.');
+    if (!f.period_month) add('Billing Period', 'Select the month to bill.');
+    else if (!/^\d{4}-\d{2}$/.test(f.period_month)) add('Billing Period', 'The billing period is a month, written YYYY-MM.');
+    else if (f.period_month > lastCompleteMonth()) add('Billing Period', `${f.period_month} has not ended yet — only a month that has ended can be billed (latest: ${lastCompleteMonth()}).`);
+    return errors;
+  }
+
+  // House rule: a field is checked as soon as the officer leaves it.
+  function checkGenOnBlur(e) {
+    const label = e.target.closest('label.field')?.querySelector('.field-label')?.textContent?.replace(/\s*\*.*$/s, '').trim();
+    if (!label || e.target.value === '') return;
+    const hits = genFormErrors().filter((x) => x.label === label);
+    if (hits.length) setGenPopup({ title: `Check ${label}`, items: hits });
+  }
+
   async function handleGenerate(e) {
     e.preventDefault();
-    if (!genForm.contract_id) {
-      setGenPopup({ title: 'Choose a contract', message: 'Select the contract to bill.' });
-      return;
-    }
-    if (!genForm.period_month) {
-      setGenPopup({ title: 'Choose a billing period', message: 'Select the month to bill.' });
+    // Every problem at once, in one popup — not the first one only.
+    const problems = genFormErrors();
+    if (problems.length) {
+      setGenPopup({ title: 'The invoice cannot be generated yet', items: problems });
       return;
     }
     if (busy) return;
@@ -536,29 +554,10 @@ export default function Invoices() {
     if (ok) setPayForm(PAY_FORM);
   }
 
-  const columns = [
-    { key: 'invoice_no', header: 'Invoice No.' },
-    { key: 'billing_family_ref', header: 'BFR', render: (r) => (
-      <BfrChip bfr={r.billing_family_ref} onClick={() => setTrailBfr({ invoiceId: r.id })} />
-    )},
-    { key: 'contract_no', header: 'Contract', render: (r) => (
-      r.contract_id ? (
-        <button
-          type="button"
-          className="btn-link"
-          onClick={(e) => { e.stopPropagation(); openContract(r.contract_id); }}
-          title="View contract details"
-        >
-          {r.contract_no}
-        </button>
-      ) : (r.contract_no || '-')
-    )},
-    { key: 'direction', header: 'Direction', render: (r) => r.direction === 'SJVN_TO_BUYER' ? 'SJVN → Buyer' : 'Seller → SJVN' },
-    { key: 'billing_period', header: 'Period' },
-    { key: 'invoice_type', header: 'Type', render: (r) => (
+  const invoiceTypeCell = (r) => (
       r.invoice_type === 'PROVISIONAL' ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 14.5, padding: '2px 6px', background: 'var(--t-amber-100)', color: 'var(--on-amber)', borderRadius: 4, fontWeight: 600 }}>PROVISIONAL</span>
+          <span style={{ fontSize: 13, padding: '1px 6px', background: 'var(--t-amber-100)', color: 'var(--on-amber)', borderRadius: 4, fontWeight: 600 }}>PROVISIONAL</span>
           {actsAs(user, CAN_MAKE) && !['CANCELLED'].includes(r.status) && (
             <button 
               className="btn btn-xs btn-outline" 
@@ -575,8 +574,33 @@ export default function Invoices() {
           )}
         </span>
       ) : (r.invoice_type || '-')
+  );
+
+  const columns = [
+    // Six columns that fit the screen; the type sits under the number, the
+    // direction under the contract. BFR and energy are on the bill itself.
+    { key: 'invoice_no', header: 'Invoice No.', render: (r) => (
+      <div>
+        <div style={{ fontWeight: 600 }}>{r.invoice_no}</div>
+        <div style={{ marginTop: 2, fontSize: 14, color: 'var(--text-muted)' }}>{invoiceTypeCell(r)}</div>
+      </div>
     )},
-    { key: 'energy_mwh', header: 'Energy (MWh)', render: (r) => fmtNumber(r.energy_mwh) },
+    { key: 'contract_no', header: 'Contract', render: (r) => (
+      <div>
+        {r.contract_id ? (
+          <button
+            type="button"
+            className="btn-link"
+            onClick={(e) => { e.stopPropagation(); openContract(r.contract_id); }}
+            title="View contract details"
+          >
+            {r.contract_no}
+          </button>
+        ) : (r.contract_no || '-')}
+        <div style={{ marginTop: 2, fontSize: 14, color: 'var(--text-muted)' }}>{r.direction === 'SJVN_TO_BUYER' ? 'SJVN → Buyer' : 'Seller → SJVN'}</div>
+      </div>
+    )},
+    { key: 'billing_period', header: 'Period' },
     { key: 'total_amount', header: 'Amount', render: (r) => fmtCurrency(r.total_amount) },
     { key: 'status', header: 'Status', render: (r) => <InvoiceStatusCell row={r} showValidation /> },
     { key: 'due_date', header: 'Due Date', render: (r) => (r.due_date ? fmtDate(r.due_date) : '-') },
@@ -673,8 +697,8 @@ export default function Invoices() {
             padding: '10px 18px',
             border: 'none',
             background: 'transparent',
-            borderBottom: activeTab === 'TRAIL' ? '3px solid #0284c7' : '3px solid transparent',
-            color: activeTab === 'TRAIL' ? 'var(--on-blue)' : 'var(--text-muted)',
+            borderBottom: activeTab === 'TRAIL' ? '3px solid var(--primary)' : '3px solid transparent',
+            color: activeTab === 'TRAIL' ? 'var(--primary)' : 'var(--text-muted)',
             fontWeight: activeTab === 'TRAIL' ? 700 : 500,
             fontSize: 15.5,
             cursor: 'pointer',
@@ -703,15 +727,15 @@ export default function Invoices() {
           </div>
 
           <Card>
-            <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : 'No invoices found.'} />
+            <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : 'No invoices found.'} />
           </Card>
         </>
       ) : (
         <div>
           {/* Settlement Controls Card */}
           <div style={{
-            background: '#090e1a',
-            border: '1px solid #1e293b',
+            background: 'var(--surface)',
+            border: '1px solid var(--border)',
             borderRadius: 12,
             padding: '16px 20px',
             marginBottom: 16,
@@ -723,16 +747,16 @@ export default function Invoices() {
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, color: '#94a3b8', marginBottom: 4, fontWeight: 600 }}>
+                <label style={{ display: 'block', fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600 }}>
                   Select Contract (PPA / PSA)
                 </label>
                 <select
                   value={trailContractId}
                   onChange={(e) => setTrailContractId(e.target.value)}
                   style={{
-                    background: '#0f172a',
-                    border: '1px solid #334155',
-                    color: '#f8fafc',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)',
                     padding: '8px 12px',
                     borderRadius: 6,
                     fontSize: 14.5,
@@ -748,7 +772,7 @@ export default function Invoices() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, color: '#94a3b8', marginBottom: 4, fontWeight: 600 }}>
+                <label style={{ display: 'block', fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600 }}>
                   Billing Period
                 </label>
                 <input
@@ -756,9 +780,9 @@ export default function Invoices() {
                   value={trailPeriod}
                   onChange={(e) => setTrailPeriod(e.target.value)}
                   style={{
-                    background: '#0f172a',
-                    border: '1px solid #334155',
-                    color: '#f8fafc',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)',
                     padding: '8px 12px',
                     borderRadius: 6,
                     fontSize: 14.5,
@@ -767,16 +791,16 @@ export default function Invoices() {
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 14.5, color: '#94a3b8', marginBottom: 4, fontWeight: 600 }}>
+                <label style={{ display: 'block', fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 4, fontWeight: 600 }}>
                   Flow Direction
                 </label>
                 <select
                   value={trailDirection}
                   onChange={(e) => setTrailDirection(e.target.value)}
                   style={{
-                    background: '#0f172a',
-                    border: '1px solid #334155',
-                    color: '#f8fafc',
+                    background: 'var(--bg)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)',
                     padding: '8px 12px',
                     borderRadius: 6,
                     fontSize: 14.5,
@@ -808,16 +832,16 @@ export default function Invoices() {
       )}
 
       <Modal open={showGenerate} onClose={() => setShowGenerate(false)} title="Generate Invoice" width={520}>
-        <form onSubmit={handleGenerate}>
-          <Field label="Contract">
+        <form onSubmit={handleGenerate} onBlur={checkGenOnBlur} noValidate>
+          <Field label="Contract" required>
             <select required value={genForm.contract_id} onChange={(e) => setGenForm({ ...genForm, contract_id: e.target.value, seller_invoice_ids: [] })} style={{ padding: '10px 12px', fontSize: 15.5 }}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{contractOption(c)}</option>)}
             </select>
           </Field>
           
           <div className="form-grid" style={{ marginTop: 16, marginBottom: 16 }}>
-            <Field label="Billing Period">
+            <Field label="Billing Period" required>
               <input required type="month" max={lastCompleteMonth()} value={genForm.period_month} onChange={(e) => setGenForm({ ...genForm, period_month: e.target.value, seller_invoice_ids: [] })} style={{ padding: '10px 12px', fontSize: 15.5 }} />
             </Field>
             <Field label="Invoice Type">
@@ -846,7 +870,7 @@ export default function Invoices() {
                     {validInvoices.map(r => {
                       const isSelected = (genForm.seller_invoice_ids || []).includes(r.id);
                       return (
-                        <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', background: isSelected ? 'rgba(59, 130, 246, 0.08)' : 'var(--surface)', borderRadius: 6, cursor: 'pointer', border: isSelected ? '1px solid var(--primary)' : '1px solid transparent', transition: 'all 0.2s ease', margin: 0 }}>
+                        <label key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 14px', background: isSelected ? 'rgba(59, 130, 246, 0.08)' : 'var(--surface)', borderRadius: 6, cursor: 'pointer', border: isSelected ? '1px solid var(--primary)' : '1px solid transparent', transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease', margin: 0 }}>
                           <input 
                             type="checkbox" 
                             checked={isSelected}
@@ -903,7 +927,7 @@ export default function Invoices() {
         <form onSubmit={handleWaterfall}>
           <Field label="Buyer (DISCOM)">
             <select required value={wfForm.buyer_id} onChange={(e) => onWfBuyer(e.target.value)}>
-              <option value="">Select buyer...</option>
+              <option value="">Select buyer…</option>
               {payingBuyers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           </Field>
@@ -955,7 +979,7 @@ export default function Invoices() {
         <form onSubmit={handleArrear}>
           <Field label="Contract">
             <select required value={arrearForm.contract_id} onChange={(e) => setArrearForm({ ...arrearForm, contract_id: e.target.value })}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{contractOption(c)}</option>)}
             </select>
           </Field>
@@ -1000,7 +1024,7 @@ export default function Invoices() {
         <form onSubmit={handleSupp}>
           <Field label="Contract">
             <select required value={suppForm.contract_id} onChange={(e) => setSuppForm({ ...suppForm, contract_id: e.target.value, parent_invoice_id: '' })}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{contractOption(c)}</option>)}
             </select>
           </Field>
@@ -1063,11 +1087,8 @@ export default function Invoices() {
       <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.invoice_no} width={760}>
         {selected && (
           <div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
-              <button type="button" onClick={handleDownloadPdf} className="btn btn-sm btn-outline">
-                Download PDF Bill
-              </button>
-            </div>
+
+            {/* 1. What the bill is */}
             {selected.direction === 'SELLER_TO_SJVN' && selected.dev_stage && (
               <div style={{ marginBottom: 16 }}>
                 <div className="section-title" style={{ marginBottom: 6 }}>Developer Invoice Pipeline</div>
@@ -1112,6 +1133,8 @@ export default function Invoices() {
                   </span>
                 </div>
               )}
+              <div className="detail-item"><span className="detail-label">Energy (MWh)</span><span className="detail-value">{fmtNumber(selected.energy_mwh)}</span></div>
+              <div className="detail-item"><span className="detail-label">Amount</span><span className="detail-value">{fmtCurrency(selected.total_amount)}</span></div>
               <div className="detail-item"><span className="detail-label">Tariff</span><span className="detail-value">₹{selected.tariff_per_unit}/unit</span></div>
               <div className="detail-item">
                 <span className="detail-label">Billing Family Ref</span>
@@ -1123,238 +1146,17 @@ export default function Invoices() {
                 <div className="detail-item"><span className="detail-label">Parent Invoice</span><span className="detail-value">{selected.parent_invoice_no || selected.parent_invoice_id}</span></div>
               )}
             </div>
-
-            <SettlementTrailPanel invoiceId={selected.id} />
-
-            <InvoiceBreakdown invoice={selected} />
-            <InvoiceFinancialStrip invoice={selected} />
-            <BackToBackCard invoice={selected} />
-            <DisputeImpactPanel invoice={selected} />
-            {selected.advances?.open_balance > 0 && (
-              // B4: the buyer's advances, beside a bill they could settle.
-              <div className="inline-note" style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <span>The buyer holds <strong>{fmtCurrency(selected.advances.open_balance)}</strong> as advance ({selected.advances.items.map((x) => x.receipt_no).join(', ')}).</span>
-                {actsAs(user, ['FINANCE_USER']) && (
-                  <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={async () => {
-                    setBusy('advance');
-                    try {
-                      for (const adv of selected.advances.items) {
-                        const fresh = await api.invoices.get(selected.id);
-                        if (!['SENT', 'PARTIALLY_PAID', 'DISPUTED'].includes(fresh.status)) break;
-                        await api.advances.apply(adv.id, { invoice_id: selected.id });
-                      }
-                      await refreshSelected(selected.id);
-                      setFlash('Advance applied to this bill.');
-                    } catch (err) {
-                      setGenPopup({ title: 'Advance not applied', message: errOf(err, 'Could not apply the advance.') });
-                    } finally { setBusy(''); }
-                  }}>Apply to this bill</button>
-                )}
-              </div>
-            )}
-
             {selected.direction === 'SJVN_TO_BUYER' && PRESENTED.includes(selected.status) && (
               <p className="inline-note" style={{ marginTop: 12, color: selected.buyer_ack_at ? 'var(--on-green-2)' : undefined }}>
                 {selected.buyer_ack_at ? `✓ The buyer acknowledged receipt of this bill — ${selected.buyer_ack_by}, ${fmtDateTime(selected.buyer_ack_at)}.` : 'The buyer has not yet acknowledged receipt of this bill on the portal.'}
               </p>
             )}
-            {/* The seller's e-invoice reference, signed copy and hard copy; receipt of the paper is recorded here. */}
-            {/* A seller's invoice carries what the seller added; SJVN's own bill, the IRN and signed copy its desk records for the buyer. */}
-            {(selected.direction === 'SELLER_TO_SJVN' || PRESENTED.includes(selected.status)) && <InvoiceCompliance key={selected.id} invoice={selected} onChanged={load} />}
 
-            {/* The checklist is for a developer's own bill, not SJVN's computed bill or a DSM pool bill. */}
-            {selected.direction === 'SELLER_TO_SJVN' && selected.raised_by_seller && (
-              <details style={{ marginTop: 18 }} open>
-                <summary className="section-title" style={{ cursor: 'pointer' }}>Verification Checklist (Technical &amp; Commercial)</summary>
-                <div style={{ marginTop: 10 }}>
-                  <VerificationChecklist
-                    key={`${selected.id}-${selected.status}`}
-                    invoiceId={selected.id}
-                    totalAmount={selected.total_amount}
-                    canWrite={actsAs(user, CAN_MAKE)}
-                    onSaved={() => refreshSelected(selected.id)}
-                  />
-                </div>
-              </details>
-            )}
-
-            {selected.approvals?.length > 0 && (
-              <>
-                <div className="section-title" style={{ marginTop: 18 }}>Approval Workflow</div>
-                {selected.security_position && !selected.security_position.adequate && (
-                  <div className="alert alert-warning" role="status" style={{ marginBottom: 10 }}>
-                    The buyer is under-secured: {fmtCurrency(selected.security_position.available)} of security in force against {fmtCurrency(selected.security_position.needed)} owed or about to be
-                    (short by {fmtCurrency(selected.security_position.shortfall)}). The bill can still go — supplied energy is billed so its due date and surcharge run —
-                    but the final approver says why in the comment.
-                  </div>
-                )}
-                
-                {/* A level is decided only once the bill is in the approval stage,
-                    in order, and never by whoever raised it. The buttons used to
-                    sit on every pending level of every bill — a draft included. */}
-                {!isCancelled && ['DRAFT', 'SUBMITTED', 'REJECTED', 'PENDING_L2'].includes(selected.status) && (
-                  <p className="inline-note" style={{ marginTop: 0 }}>
-                    {selected.status === 'REJECTED'
-                      ? 'Sent back. It returns to approval when it is submitted again.'
-                      : 'Not in approval yet — “Submit for SJVN Approval” below starts the chain, sized to the bill’s amount.'}
-                  </p>
-                )}
-                {approvalError && (
-                  <div className="form-error" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 14px' }}>
-                    <div>{approvalError}</div>
-                    {approvalError.includes('waive the validation') && actsAs(user, CAN_CHECK) && (
-                      <div>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-secondary"
-                          style={{ background: 'var(--surface)', color: 'var(--red-deep)', border: '1px solid #b91c1c', fontWeight: 600 }}
-                          onClick={() => { setWaiveReason(''); setWaiveError(''); setShowWaive(true); }}
-                        >
-                          Waive Validation Now →
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="timeline">
-                  {selected.approvals.map((a) => {
-                    const isNext = a.status === 'PENDING' && a.level === nextLevel;
-                    const canDecide = actsAs(user, CAN_APPROVE) && !isCancelled && isNext;
-                    // Each level is signed by its own role (L2 Finance, L3 Management / SJVN Admin).
-                    const myLevel = !a.approver_roles || actsAs(user, a.approver_roles);
-                    const canApprove = canDecide && approvalsOpen && mySignedLevel == null && myLevel;
-                    // A seller's bill can be returned as soon as it arrives. Only by
-                    // whoever decides this level: a file is decided where it is pending.
-                    const canReject = canDecide && myLevel && (approvalsOpen || (selected.status === 'SUBMITTED' && selected.direction === 'SELLER_TO_SJVN'));
-                    
-                    const stageTitle = a.stage_title || (a.level === 1 ? 'Commercial Review & Verification' : a.level === 2 ? 'Finance Concurrence' : 'Final Administrative Sanction');
-                    const postName = a.designation || (a.level === 1 ? 'Manager (Commercial & Billing)' : a.level === 2 ? 'DGM / Senior Manager (Finance)' : 'Head of Commercial / CGM');
-                    // B3: only people who can actually sign this level of this bill.
-                    const designatedNames = Array.isArray(a.eligible_signers)
-                      ? (a.eligible_signers.length ? a.eligible_signers.join(' / ') : 'nobody active in that role who may sign it — ask an administrator')
-                      : (a.designated_names || 'an approver other than the one who raised it');
-
-                    return (
-                      <div className="timeline-item" key={a.id} style={{ paddingBottom: 18, paddingTop: 14 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-                          <div>
-                            <span style={{ fontWeight: 700, fontSize: 16 }}>Level {a.level}: {stageTitle}</span>
-                            <span style={{ marginLeft: 10, fontSize: 15.5, color: 'var(--text-muted)' }}>• Post: <strong style={{ color: 'var(--text)' }}>{postName}</strong></span>
-                          </div>
-                          <div>
-                            <Badge status={a.status} /> {a.approver_name ? <span style={{ fontWeight: 600, fontSize: 15.5 }}> · Approved by <strong>{a.approver_name}</strong></span> : ''}
-                            {a.acted_at && <span style={{ color: 'var(--text-light)', fontSize: 14.5 }}> · {fmtDateTime(a.acted_at)}</span>}
-                          </div>
-                        </div>
-
-                        {a.comments && <div className="t-meta" style={{ marginTop: 4, marginBottom: 6, fontSize: 15.5 }}><strong>Note:</strong> {a.comments}</div>}
-                        
-                        {approvalsOpen && a.status === 'PENDING' && !isNext && (
-                          <div className="t-meta" style={{ marginTop: 6, fontSize: 15.5, color: 'var(--text-muted)' }}>
-                            Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''} · Waits for Level {a.level - 1} approval.
-                          </div>
-                        )}
-
-                        {approvalsOpen && isNext && !myLevel && !isCancelled && (
-                          <div className="t-meta" style={{ marginTop: 6, fontSize: 15.5, color: 'var(--text-muted)' }}>
-                            Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''} · With them now. If something is wrong, ask them to send it back.
-                          </div>
-                        )}
-
-                        {(canApprove || canReject) && (raisedByMe ? (
-                          <div className="t-meta" style={{ marginTop: 8, fontSize: 15.5, color: 'var(--amber-strong)', background: 'rgba(245, 158, 11, 0.08)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(245, 158, 11, 0.25)' }}>
-                            You raised this bill as Maker ({selected.created_by || 'You'}). Designated Approver for Level {a.level}: <strong>{designatedNames}</strong> [Post: <strong>{postName}</strong>].
-                          </div>
-                        ) : (
-                          <div style={{ marginTop: 10 }}>
-                            <div style={{ fontSize: 15.5, color: 'var(--text-muted)', marginBottom: 8 }}>
-                              Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''}
-                            </div>
-                            <input
-                              placeholder={canApprove ? 'Comments (optional for approve, needed to reject)' : 'Why it is being sent back'}
-                              aria-label={`Comments for level ${a.level}`}
-                              value={approveComments[a.level] || ''}
-                              onChange={(e) => setApproveComments({ ...approveComments, [a.level]: e.target.value })}
-                              style={{ marginBottom: 10, width: '100%', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px', fontSize: 16 }}
-                            />
-                            {canReject && approvalsOpen && mySignedLevel != null && (
-                              <div className="t-meta" style={{ marginBottom: 8, fontSize: 15.5, color: 'var(--amber-strong)' }}>
-                                You approved Level {mySignedLevel}. Level {a.level} must be approved by <strong>{designatedNames}</strong> [Post: <strong>{postName}</strong>]. You can still send the bill back.
-                              </div>
-                            )}
-                            <div className="cell-actions" style={{ gap: 10 }}>
-                              {canReject && <button className="btn btn-danger" style={{ padding: '8px 18px', fontSize: 15.5 }} disabled={!!busy} onClick={() => handleAct(a.level, 'REJECTED')}>{approvalsOpen ? 'Reject' : 'Return to seller'}</button>}
-                              {canApprove && <button className="btn btn-success" style={{ padding: '8px 18px', fontSize: 15.5 }} disabled={!!busy} onClick={() => handleAct(a.level, 'APPROVED')}>{busy === `act-${a.level}` ? 'Recording…' : `Approve Level ${a.level}`}</button>}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })}
-                </div>
-                {(() => {
-                  // What was decided in earlier rounds; the level rows above are the current one.
-                  const earlier = (selected.approval_history || []).slice(0, selected.status === 'REJECTED' ? -1 : undefined);
-                  return earlier.length > 0 && (
-                    <div className="t-meta" style={{ marginTop: 6 }}>
-                      Earlier: {earlier.map((h) => `sent back by ${h.by || '—'} on ${fmtDateTime(h.at)}${h.comments ? ` — ${h.comments}` : ''}`).join('; ')}
-                    </div>
-                  );
-                })()}
-              </>
-            )}
-
-            {selected.disputes?.length > 0 && (
-              <>
-                <div className="section-title" style={{ marginTop: 18 }}>Disputes</div>
-                <div className="timeline">
-                  {selected.disputes.map((d) => (
-                    <div className="timeline-item" key={d.id}>
-                      <Badge status={d.status} /> {d.dispute_no || ''} {d.issue_description || d.reason_code || ''} — {fmtCurrency(d.disputed_amount)}
-                      {d.resolution_notes && <div className="t-meta">Resolution: {d.resolution_notes}</div>}
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {selected.payments?.length > 0 && (
-              <>
-                <div className="section-title" style={{ marginTop: 18 }}>Payment History</div>
-                <div className="timeline">
-                  {selected.payments.map((p) => (
-                    <div className="timeline-item" key={p.id}>
-                      {fmtCurrency(p.amount)} via {p.mode || '-'} on {p.payment_date}
-                      <div className="t-meta">Ref: {p.reference || '-'}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            {selected.access_log?.length > 0 && (
-              <>
-                <div className="section-title" style={{ marginTop: 18 }}>Access History</div>
-                <div className="timeline">
-                  {selected.access_log.map((a, i) => (
-                    <div className="timeline-item" key={`${a.created_at}-${i}`}>
-                      {a.action === 'DOWNLOAD_INVOICE_PDF' ? 'Downloaded' : 'Opened'} by {a.user_name || '—'} ({a.user_role})
-                      <div className="t-meta">{fmtDateTime(a.created_at)}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-
-            <div style={{ marginTop: 24, marginBottom: 24 }}>
-              <DocumentManager
-                moduleName="REIA_BILLING"
-                contractId={selected.contract_id} 
-                title="Documents on this contract (shared by all its bills)" 
-              />
-            </div>
-
+            {/* 2. What can be done with it */}
             <div className="form-actions" style={{ flexWrap: 'wrap' }}>
+              <button type="button" onClick={handleDownloadPdf} className="btn btn-secondary">
+                Download PDF Bill
+              </button>
               {!isCancelled && actsAs(user, CAN_MAKE) && ['DRAFT', 'SUBMITTED', 'REJECTED'].includes(selected.status) && (
                 <button className="btn btn-secondary" disabled={!!busy} onClick={handleSubmitForApproval}>{busy === 'submit' ? 'Submitting…' : 'Submit for SJVN Approval'}</button>
               )}
@@ -1507,6 +1309,34 @@ export default function Invoices() {
               </>
             )}
 
+            {/* 3. Its figures */}
+            <InvoiceBreakdown invoice={selected} />
+            <InvoiceFinancialStrip invoice={selected} />
+            <BackToBackCard invoice={selected} />
+            <DisputeImpactPanel invoice={selected} />
+            {selected.advances?.open_balance > 0 && (
+              // B4: the buyer's advances, beside a bill they could settle.
+              <div className="inline-note" style={{ marginTop: 12, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                <span>The buyer holds <strong>{fmtCurrency(selected.advances.open_balance)}</strong> as advance ({selected.advances.items.map((x) => x.receipt_no).join(', ')}).</span>
+                {actsAs(user, ['FINANCE_USER']) && (
+                  <button type="button" className="btn btn-primary btn-sm" disabled={!!busy} onClick={async () => {
+                    setBusy('advance');
+                    try {
+                      for (const adv of selected.advances.items) {
+                        const fresh = await api.invoices.get(selected.id);
+                        if (!['SENT', 'PARTIALLY_PAID', 'DISPUTED'].includes(fresh.status)) break;
+                        await api.advances.apply(adv.id, { invoice_id: selected.id });
+                      }
+                      await refreshSelected(selected.id);
+                      setFlash('Advance applied to this bill.');
+                    } catch (err) {
+                      setGenPopup({ title: 'Advance not applied', message: errOf(err, 'Could not apply the advance.') });
+                    } finally { setBusy(''); }
+                  }}>Apply to this bill</button>
+                )}
+              </div>
+            )}
+
             {/* Pass-through "Other Charges" — transmission / RLDC-SLDC / CTU-STU / open access (rebate-excluded) */}
             {!isCancelled && (
               <>
@@ -1568,6 +1398,209 @@ export default function Invoices() {
                 onChanged={() => refreshSelected(selected.id)}
               />
             )}
+
+            {/* The seller's e-invoice reference, signed copy and hard copy; receipt of the paper is recorded here. */}
+            {/* A seller's invoice carries what the seller added; SJVN's own bill, the IRN and signed copy its desk records for the buyer. */}
+            {(selected.direction === 'SELLER_TO_SJVN' || PRESENTED.includes(selected.status)) && <InvoiceCompliance key={selected.id} invoice={selected} onChanged={load} />}
+
+            {/* The checklist is for a developer's own bill, not SJVN's computed bill or a DSM pool bill. */}
+            {selected.direction === 'SELLER_TO_SJVN' && selected.raised_by_seller && (
+              <details style={{ marginTop: 18 }} open>
+                <summary className="section-title" style={{ cursor: 'pointer' }}>Verification Checklist (Technical &amp; Commercial)</summary>
+                <div style={{ marginTop: 10 }}>
+                  <VerificationChecklist
+                    key={`${selected.id}-${selected.status}`}
+                    invoiceId={selected.id}
+                    totalAmount={selected.total_amount}
+                    canWrite={actsAs(user, CAN_MAKE)}
+                    onSaved={() => refreshSelected(selected.id)}
+                  />
+                </div>
+              </details>
+            )}
+
+            {/* 4. Who decided it */}
+            {selected.approvals?.length > 0 && (
+              <>
+                <div className="section-title" style={{ marginTop: 18 }}>Approval Workflow</div>
+                {selected.security_position && !selected.security_position.adequate && (
+                  <div className="alert alert-warning" role="status" style={{ marginBottom: 10 }}>
+                    The buyer is under-secured: {fmtCurrency(selected.security_position.available)} of security in force against {fmtCurrency(selected.security_position.needed)} owed or about to be
+                    (short by {fmtCurrency(selected.security_position.shortfall)}). The bill can still go — supplied energy is billed so its due date and surcharge run —
+                    but the final approver says why in the comment.
+                  </div>
+                )}
+                
+                {/* A level is decided only once the bill is in the approval stage,
+                    in order, and never by whoever raised it. The buttons used to
+                    sit on every pending level of every bill — a draft included. */}
+                {!isCancelled && ['DRAFT', 'SUBMITTED', 'REJECTED', 'PENDING_L2'].includes(selected.status) && (
+                  <p className="inline-note" style={{ marginTop: 0 }}>
+                    {selected.status === 'REJECTED'
+                      ? 'Sent back. It returns to approval when it is submitted again.'
+                      : 'Not in approval yet — “Submit for SJVN Approval” above starts the chain, sized to the bill’s amount.'}
+                  </p>
+                )}
+                {approvalError && (
+                  <div className="form-error" role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '10px 14px' }}>
+                    <div>{approvalError}</div>
+                    {approvalError.includes('waive the validation') && actsAs(user, CAN_CHECK) && (
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          style={{ background: 'var(--surface)', color: 'var(--red-deep)', border: '1px solid var(--red-deep)', fontWeight: 600 }}
+                          onClick={() => { setWaiveReason(''); setWaiveError(''); setShowWaive(true); }}
+                        >
+                          Waive Validation Now →
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+                <div className="timeline">
+                  {selected.approvals.map((a) => {
+                    const isNext = a.status === 'PENDING' && a.level === nextLevel;
+                    const canDecide = actsAs(user, CAN_APPROVE) && !isCancelled && isNext;
+                    // Each level is signed by its own role (L2 Finance, L3 Management / SJVN Admin).
+                    const myLevel = !a.approver_roles || actsAs(user, a.approver_roles);
+                    const canApprove = canDecide && approvalsOpen && mySignedLevel == null && myLevel;
+                    // A seller's bill can be returned as soon as it arrives. Only by
+                    // whoever decides this level: a file is decided where it is pending.
+                    const canReject = canDecide && myLevel && (approvalsOpen || (selected.status === 'SUBMITTED' && selected.direction === 'SELLER_TO_SJVN'));
+                    
+                    const stageTitle = a.stage_title || (a.level === 1 ? 'Commercial Review & Verification' : a.level === 2 ? 'Finance Concurrence' : 'Final Administrative Sanction');
+                    const postName = a.designation || (a.level === 1 ? 'Manager (Commercial & Billing)' : a.level === 2 ? 'DGM / Senior Manager (Finance)' : 'Head of Commercial / CGM');
+                    // B3: only people who can actually sign this level of this bill.
+                    const designatedNames = Array.isArray(a.eligible_signers)
+                      ? (a.eligible_signers.length ? a.eligible_signers.join(' / ') : 'nobody active in that role who may sign it — ask an administrator')
+                      : (a.designated_names || 'an approver other than the one who raised it');
+
+                    return (
+                      <div className="timeline-item" key={a.id} style={{ paddingBottom: 18, paddingTop: 14 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+                          <div>
+                            <span style={{ fontWeight: 700, fontSize: 16 }}>Level {a.level}: {stageTitle}</span>
+                            <span style={{ marginLeft: 10, fontSize: 15.5, color: 'var(--text-muted)' }}>• Post: <strong style={{ color: 'var(--text)' }}>{postName}</strong></span>
+                          </div>
+                          <div>
+                            <Badge status={a.status} /> {a.approver_name ? <span style={{ fontWeight: 600, fontSize: 15.5 }}> · Approved by <strong>{a.approver_name}</strong></span> : ''}
+                            {a.acted_at && <span style={{ color: 'var(--text-light)', fontSize: 14.5 }}> · {fmtDateTime(a.acted_at)}</span>}
+                          </div>
+                        </div>
+
+                        {a.comments && <div className="t-meta" style={{ marginTop: 4, marginBottom: 6, fontSize: 15.5 }}><strong>Note:</strong> {a.comments}</div>}
+                        
+                        {approvalsOpen && a.status === 'PENDING' && !isNext && (
+                          <div className="t-meta" style={{ marginTop: 6, fontSize: 15.5, color: 'var(--text-muted)' }}>
+                            Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''} · Waits for Level {a.level - 1} approval.
+                          </div>
+                        )}
+
+                        {approvalsOpen && isNext && !myLevel && !isCancelled && (
+                          <div className="t-meta" style={{ marginTop: 6, fontSize: 15.5, color: 'var(--text-muted)' }}>
+                            Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''} · With them now. If something is wrong, ask them to send it back.
+                          </div>
+                        )}
+
+                        {(canApprove || canReject) && (raisedByMe ? (
+                          <div className="t-meta" style={{ marginTop: 8, fontSize: 15.5, color: 'var(--amber-strong)', background: 'rgba(245, 158, 11, 0.08)', padding: '10px 14px', borderRadius: 8, border: '1px solid rgba(245, 158, 11, 0.25)' }}>
+                            You raised this bill as Maker ({selected.created_by || 'You'}). Designated Approver for Level {a.level}: <strong>{designatedNames}</strong> [Post: <strong>{postName}</strong>].
+                          </div>
+                        ) : (
+                          <div style={{ marginTop: 10 }}>
+                            <div style={{ fontSize: 15.5, color: 'var(--text-muted)', marginBottom: 8 }}>
+                              Signed by: <strong style={{ color: 'var(--text)' }}>{a.approver_roles_label || postName}</strong>{designatedNames ? ` — ${designatedNames}` : ''}
+                            </div>
+                            <input
+                              placeholder={canApprove ? 'Comments (optional for approve, needed to reject)' : 'Why it is being sent back'}
+                              aria-label={`Comments for level ${a.level}`}
+                              value={approveComments[a.level] || ''}
+                              onChange={(e) => setApproveComments({ ...approveComments, [a.level]: e.target.value })}
+                              style={{ marginBottom: 10, width: '100%', border: '1px solid var(--border)', borderRadius: 8, padding: '10px 14px', fontSize: 16 }}
+                            />
+                            {canReject && approvalsOpen && mySignedLevel != null && (
+                              <div className="t-meta" style={{ marginBottom: 8, fontSize: 15.5, color: 'var(--amber-strong)' }}>
+                                You approved Level {mySignedLevel}. Level {a.level} must be approved by <strong>{designatedNames}</strong> [Post: <strong>{postName}</strong>]. You can still send the bill back.
+                              </div>
+                            )}
+                            <div className="cell-actions" style={{ gap: 10 }}>
+                              {canReject && <button className="btn btn-danger" style={{ padding: '8px 18px', fontSize: 15.5 }} disabled={!!busy} onClick={() => handleAct(a.level, 'REJECTED')}>{approvalsOpen ? 'Reject' : 'Return to seller'}</button>}
+                              {canApprove && <button className="btn btn-success" style={{ padding: '8px 18px', fontSize: 15.5 }} disabled={!!busy} onClick={() => handleAct(a.level, 'APPROVED')}>{busy === `act-${a.level}` ? 'Recording…' : `Approve Level ${a.level}`}</button>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+                {(() => {
+                  // What was decided in earlier rounds; the level rows above are the current one.
+                  const earlier = (selected.approval_history || []).slice(0, selected.status === 'REJECTED' ? -1 : undefined);
+                  return earlier.length > 0 && (
+                    <div className="t-meta" style={{ marginTop: 6 }}>
+                      Earlier: {earlier.map((h) => `sent back by ${h.by || '—'} on ${fmtDateTime(h.at)}${h.comments ? ` — ${h.comments}` : ''}`).join('; ')}
+                    </div>
+                  );
+                })()}
+              </>
+            )}
+
+            {selected.disputes?.length > 0 && (
+              <>
+                <div className="section-title" style={{ marginTop: 18 }}>Disputes</div>
+                <div className="timeline">
+                  {selected.disputes.map((d) => (
+                    <div className="timeline-item" key={d.id}>
+                      <Badge status={d.status} /> {d.dispute_no || ''} {d.issue_description || d.reason_code || ''} — {fmtCurrency(d.disputed_amount)}
+                      {d.resolution_notes && <div className="t-meta">Resolution: {d.resolution_notes}</div>}
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {selected.payments?.length > 0 && (
+              <>
+                <div className="section-title" style={{ marginTop: 18 }}>Payment History</div>
+                <div className="timeline">
+                  {selected.payments.map((p) => (
+                    <div className="timeline-item" key={p.id}>
+                      {fmtCurrency(p.amount)} via {p.mode || '-'} on {p.payment_date}
+                      <div className="t-meta">Ref: {p.reference || '-'}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* 5. Papers and who opened it */}
+            <div style={{ marginTop: 24, marginBottom: 24 }}>
+              <DocumentManager
+                moduleName="REIA_BILLING"
+                contractId={selected.contract_id} 
+                title="Documents on this contract (shared by all its bills)" 
+              />
+            </div>
+
+            {selected.access_log?.length > 0 && (
+              <>
+                <div className="section-title" style={{ marginTop: 18 }}>Access History</div>
+                <div className="timeline">
+                  {selected.access_log.map((a, i) => (
+                    <div className="timeline-item" key={`${a.created_at}-${i}`}>
+                      {a.action === 'DOWNLOAD_INVOICE_PDF' ? 'Downloaded' : 'Opened'} by {a.user_name || '—'} ({a.user_role})
+                      <div className="t-meta">{fmtDateTime(a.created_at)}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* 6. The settlement flow, on request */}
+            <FlowReveal label="Show the settlement flow">
+              <SettlementTrailPanel invoiceId={selected.id} />
+            </FlowReveal>
           </div>
         )}
       </Modal>
@@ -1578,7 +1611,7 @@ export default function Invoices() {
 
       <Modal open={!!contractDetail} onClose={() => setContractDetail(null)} title={contractDetail?.contract_no ? `Contract: ${contractDetail.contract_no}` : 'Contract Details'} width={720}>
         {contractLoading && !contractDetail?.contract_no ? (
-          <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-light)' }}>Loading contract details...</div>
+          <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-light)' }}>Loading contract details…</div>
         ) : contractDetail && contractDetail.contract_no ? (
           <div>
             <div className="section-title">Contract Overview</div>
@@ -1705,8 +1738,8 @@ export default function Invoices() {
         open={!!genPopup}
         title={genPopup?.title}
         message={genPopup?.message}
-        items={genPopup?.suggested ? [`Suggested: a ${genPopup.suggested.note_type.toLowerCase()} note of ${fmtCurrency(genPopup.suggested.amount)} on ${genPopup.suggested.invoice_no} — raised as a draft for Finance to approve.`] : undefined}
-        okLabel={genPopup?.suggested ? 'Not now' : 'OK'}
+        items={genPopup?.items || (genPopup?.suggested ? [`Suggested: a ${genPopup.suggested.note_type.toLowerCase()} note of ${fmtCurrency(genPopup.suggested.amount)} on ${genPopup.suggested.invoice_no} — raised as a draft for Finance to approve.`] : undefined)}
+        okLabel={genPopup?.suggested ? 'Not now' : (genPopup?.items ? 'Review & Fix' : 'OK')}
         actions={genPopup?.suggested && actsAs(user, CAN_MAKE) ? (
           <button type="button" className="btn btn-primary" disabled={!!busy} onClick={async () => {
             setBusy('note');

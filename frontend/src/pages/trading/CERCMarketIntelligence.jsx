@@ -29,7 +29,11 @@ export default function CERCMarketIntelligence() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  // null = loaded, string = why the month list could not be loaded.
+  const [periodsError, setPeriodsError] = useState(null);
+
   const fetchPeriods = async () => {
+    setPeriodsError(null);
     try {
       const p = await api.cercMarket.getPeriods();
       const normalized = Array.isArray(p) ? p.map(item => typeof item === 'string' ? { period: item } : item) : [];
@@ -38,9 +42,10 @@ export default function CERCMarketIntelligence() {
         setSelectedPeriod(prev => prev || normalized[0].period);
       }
     } catch (e) {
-      console.error(e);
-      setPeriods([{ period: '2026-01' }]);
-      setSelectedPeriod(prev => prev || '2026-01');
+      // Never invent a month: say the list could not be loaded, and offer a retry.
+      // A list loaded earlier stays, so a failed refresh after "Fetch" does not
+      // empty the picker under the month still on screen.
+      setPeriodsError(e?.message || 'The server did not answer.');
     }
   };
 
@@ -74,7 +79,7 @@ export default function CERCMarketIntelligence() {
       
     } catch (err) {
       console.error(err);
-      setError('Failed to fetch market data.');
+      setError('Could not load the market data for this month. Retry, or fetch the CERC report again.');
     } finally {
       setLoading(false);
     }
@@ -98,7 +103,7 @@ export default function CERCMarketIntelligence() {
       await fetchData();
     } catch (err) {
       console.error(err);
-      setError(err?.response?.data?.error || err.message || 'Failed to trigger fetch.');
+      setError(err?.response?.data?.error || err.message || 'Could not fetch the CERC report. Try again in a few minutes.');
       setLoading(false);
     }
   };
@@ -112,9 +117,11 @@ export default function CERCMarketIntelligence() {
       <Card style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 15, alignItems: 'center', flexWrap: 'wrap' }}>
           <div>
-            <label style={{ display: 'block', fontSize: 15, marginBottom: 5, fontWeight: 600, color: 'var(--slate-600)' }}>Select Month</label>
-            <select 
-              className="input" 
+            <label htmlFor="cerc-mmc-period" style={{ display: 'block', fontSize: 15, marginBottom: 5, fontWeight: 600, color: 'var(--slate-600)' }}>Select Month</label>
+            <select
+              id="cerc-mmc-period"
+              name="period"
+              className="input"
               value={selectedPeriod} 
               onChange={e => setSelectedPeriod(e.target.value)}
               style={{ width: 200, padding: '8px 12px' }}
@@ -136,22 +143,22 @@ export default function CERCMarketIntelligence() {
           </div>
           
           <div style={{ marginTop: 22 }}>
-            <button className="btn btn-outline" onClick={fetchData} disabled={loading}>
-              {loading ? 'Refreshing...' : 'Refresh'}
+            <button type="button" className="btn btn-outline" onClick={fetchData} disabled={loading}>
+              {loading ? 'Refreshing…' : 'Refresh'}
             </button>
           </div>
           
           <div style={{ marginTop: 22 }}>
-            <button className="btn btn-primary" onClick={handleTriggerFetch} disabled={loading}>
-              {loading ? 'Fetching CERC Report...' : 'Fetch Latest CERC MMC Report'}
+            <button type="button" className="btn btn-primary" onClick={handleTriggerFetch} disabled={loading}>
+              {loading ? 'Fetching CERC Report…' : 'Fetch Latest CERC MMC Report'}
             </button>
           </div>
           
           <div style={{ marginLeft: 'auto', textAlign: 'right', marginTop: 22 }}>
-            <div style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--slate-800)' }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--slate-800)' }}>
               Period: {periodLabel || selectedPeriod}
             </div>
-            <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>
+            <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>
               Source: CERC Monthly Market Monitoring
             </div>
           </div>
@@ -159,20 +166,26 @@ export default function CERCMarketIntelligence() {
       </Card>
 
       {/* 2. ERROR & EMPTY STATES */}
+      {periodsError && (
+        <div role="alert" data-testid="cerc-periods-error" style={{ padding: '14px 20px', marginBottom: 20, background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 8, color: 'var(--on-red)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <span>The list of report months could not be loaded: {periodsError}</span>
+          <button type="button" className="btn btn-outline" onClick={fetchPeriods}>Retry</button>
+        </div>
+      )}
       {error && (
-        <div style={{ padding: '14px 20px', marginBottom: 20, background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 8, color: 'var(--on-red)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div><strong>Notice: </strong> {error}</div>
+        <div role="alert" style={{ padding: '14px 20px', marginBottom: 20, background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 8, color: 'var(--on-red)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div>{error}</div>
           <div style={{ display: 'flex', gap: 10 }}>
-            <button className="btn btn-outline" onClick={fetchData} style={{ fontSize: 15, padding: '4px 10px' }}>Retry</button>
-            <button className="btn btn-primary" onClick={handleTriggerFetch} style={{ fontSize: 15, padding: '4px 10px' }}>Fetch CERC Report</button>
+            <button type="button" className="btn btn-outline" onClick={fetchData} style={{ fontSize: 15, padding: '4px 10px' }}>Retry</button>
+            <button type="button" className="btn btn-primary" onClick={handleTriggerFetch} style={{ fontSize: 15, padding: '4px 10px' }}>Fetch CERC Report</button>
           </div>
         </div>
       )}
 
       {loading && !summary && (
         <Card style={{ padding: 60, textAlign: 'center', color: 'var(--slate-600)' }}>
-          <div style={{ fontSize: 16, fontWeight: 600 }}>Loading CERC Market Intelligence Data...</div>
-          <div style={{ fontSize: 14.5, color: 'var(--slate-400)', marginTop: 8 }}>Fetching records for {selectedPeriod}...</div>
+          <div role="status" style={{ fontSize: 16, fontWeight: 600 }}>Loading the CERC market report…</div>
+          <div style={{ fontSize: 14, color: 'var(--slate-500)', marginTop: 8 }}>Reading the figures for {selectedPeriod}…</div>
         </Card>
       )}
 
@@ -181,10 +194,10 @@ export default function CERCMarketIntelligence() {
           <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--slate-800)', marginBottom: 8 }}>
             No CERC Market Data Found for {selectedPeriod || 'Selected Period'}
           </div>
-          <p style={{ color: 'var(--slate-500)', maxWidth: 500, margin: '0 auto 20px auto', fontSize: 15.5 }}>
-            The CERC Monthly Market Monitoring report has not been imported for this period yet. Click the button below to download and parse the official report.
+          <p style={{ color: 'var(--slate-500)', maxWidth: 500, margin: '0 auto 20px auto', fontSize: 15 }}>
+            The CERC Monthly Market Monitoring report has not been imported for this month yet. Fetch it below to download the report from CERC and read its figures.
           </p>
-          <button className="btn btn-primary" onClick={handleTriggerFetch} disabled={loading} style={{ padding: '10px 24px', fontSize: 15.5 }}>
+          <button type="button" className="btn btn-primary" onClick={handleTriggerFetch} disabled={loading} style={{ padding: '10px 24px', fontSize: 15 }}>
             Fetch & Parse CERC MMC Report ({selectedPeriod})
           </button>
         </Card>
@@ -192,51 +205,45 @@ export default function CERCMarketIntelligence() {
 
       {/* 3. KPI CARDS ROW */}
       {summary && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 15, marginBottom: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 15, marginBottom: 20 }}>
           <StatCard 
             label="IEX DAM Avg" 
             value={`${fmtNumber(summary.iexDamAvg, 2)} Rs/kWh`} 
             hint={summary.iexDamMom ? `${summary.iexDamMom > 0 ? '+' : ''}${fmtNumber(summary.iexDamMom, 1)}% MoM` : ''} 
-            tone={summary.iexDamMom > 0 ? 'amber' : 'green'} 
           />
           <StatCard 
             label="GDAM Avg" 
             value={`${fmtNumber(summary.gdamAvg, 2)} Rs/kWh`} 
             hint={summary.gdamMom ? `${summary.gdamMom > 0 ? '+' : ''}${fmtNumber(summary.gdamMom, 1)}% MoM` : ''} 
-            tone={summary.gdamMom > 0 ? 'amber' : 'green'} 
           />
           <StatCard 
             label="RTM Avg" 
             value={`${fmtNumber(summary.rtmAvg, 2)} Rs/kWh`} 
             hint={summary.rtmMom ? `${summary.rtmMom > 0 ? '+' : ''}${fmtNumber(summary.rtmMom, 1)}% MoM` : ''} 
-            tone={summary.rtmMom > 0 ? 'amber' : 'green'} 
           />
           <StatCard 
             label="Total Volume" 
             value={`${fmtNumber(summary.totalVolume, 2)} MU`} 
             hint={summary.volumeMom ? `${summary.volumeMom > 0 ? '+' : ''}${fmtNumber(summary.volumeMom, 1)}% MoM` : ''} 
-            tone="blue" 
           />
           <StatCard 
             label="DSM Avg Charge" 
             value={`${fmtNumber(summary.dsmAvg, 2)} Rs/kWh`} 
             hint={summary.dsmMom ? `${summary.dsmMom > 0 ? '+' : ''}${fmtNumber(summary.dsmMom, 1)}% MoM` : ''} 
-            tone="red" 
           />
           <StatCard 
             label="REC Avg Price" 
             value={`${fmtNumber(summary.recAvg, 0)} Rs/MWh`} 
             hint={summary.recMom ? `${summary.recMom > 0 ? '+' : ''}${fmtNumber(summary.recMom, 1)}% MoM` : ''} 
-            tone="cyan" 
           />
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20, marginBottom: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 20, marginBottom: 20 }}>
         {/* 3. EXCHANGE PRICE COMPARISON TABLE */}
         <Card title="Exchange Price Comparison (Rs/kWh) & Volumes (MU)">
           <div style={{ overflowX: 'auto' }}>
-            <table className="data-table" style={{ margin: 0, fontSize: 14.5 }}>
+            <table className="data-table" style={{ margin: 0, fontSize: 15 }}>
               <thead style={{ background: 'var(--slate-100)' }}>
                 <tr>
                   <th scope="col">Product</th>
@@ -252,17 +259,17 @@ export default function CERCMarketIntelligence() {
                 {prices.map((p, i) => (
                   <tr key={i}>
                     <td style={{ fontWeight: 600 }}>{p.product}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.iexAvg, 2)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.pxilAvg, 2)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.hpxAvg, 2)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.iexVol, 2)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.pxilVol, 2)}</td>
-                    <td style={{ textAlign: 'right' }}>{fmtNumber(p.hpxVol, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.iexAvg, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.pxilAvg, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.hpxAvg, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.iexVol, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.pxilVol, 2)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(p.hpxVol, 2)}</td>
                   </tr>
                 ))}
                 {prices.length === 0 && (
                   <tr>
-                    <td colSpan="7" className="empty-cell">No exchange data available</td>
+                    <td colSpan="7" className="empty-cell">No exchange prices are held for this month. Fetch the CERC report to load them.</td>
                   </tr>
                 )}
               </tbody>
@@ -286,7 +293,7 @@ export default function CERCMarketIntelligence() {
                   {volumes.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={COLORS[entry.product.toLowerCase().replace('-', '')] || COLORS.dam} />
                   ))}
-                  <LabelList dataKey="volume" position="right" formatter={(v) => fmtNumber(v, 2)} style={{ fontSize: 14.5, fill: 'var(--slate-600)' }} />
+                  <LabelList dataKey="volume" position="right" formatter={(v) => fmtNumber(v, 2)} style={{ fontSize: 14, fill: 'var(--slate-600)' }} />
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
@@ -316,7 +323,7 @@ export default function CERCMarketIntelligence() {
         </div>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', gap: 20 }}>
         {/* 6. DSM PANEL */}
         <Card title="Deviation Settlement Mechanism (DSM)">
           {dsm ? (
@@ -349,13 +356,14 @@ export default function CERCMarketIntelligence() {
               </div>
             </div>
           ) : (
-            <div className="empty-cell">No DSM data available</div>
+            <div className="empty-cell">No DSM charges are held for this month. Fetch the CERC report to load them.</div>
           )}
         </Card>
 
         {/* 7. REC TRADING PANEL */}
         <Card title="REC Trading Summary">
-          <table className="data-table" style={{ margin: 0 }}>
+          <div style={{ overflowX: 'auto' }}>
+          <table className="data-table" style={{ margin: 0, fontSize: 15 }}>
             <thead style={{ background: 'var(--slate-100)' }}>
               <tr>
                 <th scope="col">Exchange</th>
@@ -368,18 +376,19 @@ export default function CERCMarketIntelligence() {
               {rec.map((r, i) => (
                 <tr key={i}>
                   <td style={{ fontWeight: 600 }}>{r.exchange}</td>
-                  <td style={{ textAlign: 'right' }}>{fmtNumber(r.volume, 0)}</td>
-                  <td style={{ textAlign: 'right' }}>{fmtNumber(r.price, 2)}</td>
-                  <td style={{ textAlign: 'right' }}>{fmtNumber(r.value, 2)}</td>
+                  <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(r.volume, 0)}</td>
+                  <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(r.price, 2)}</td>
+                  <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtNumber(r.value, 2)}</td>
                 </tr>
               ))}
               {rec.length === 0 && (
                 <tr>
-                  <td colSpan="4" className="empty-cell">No REC trading data available</td>
+                  <td colSpan="4" className="empty-cell">No REC trades are held for this month. Fetch the CERC report to load them.</td>
                 </tr>
               )}
             </tbody>
           </table>
+          </div>
         </Card>
       </div>
     </div>

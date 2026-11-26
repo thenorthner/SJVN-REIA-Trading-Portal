@@ -88,8 +88,8 @@ export default function ViewBillInvoiceDetail() {
         if (!live) return;
         setInvoice(null);
         setError(err?.response?.status === 404
-          ? `No invoice on record with reference ${id}.`
-          : err?.response?.data?.error || 'Could not load this invoice.');
+          ? `No invoice on record with reference ${id}. Check the link, or open the invoice from its ledger.`
+          : err?.response?.data?.error || 'Could not load this invoice. Reload the page, or open it again from its ledger.');
       })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -108,7 +108,7 @@ export default function ViewBillInvoiceDetail() {
       a.remove();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err?.response?.data?.error || 'PDF download failed.');
+      setError(err?.response?.data?.error || 'Could not download the invoice PDF. Try again in a minute; if it keeps failing, reload the page.');
     } finally {
       setBusy(false);
     }
@@ -126,7 +126,7 @@ export default function ViewBillInvoiceDetail() {
         title={<span style={{ overflowWrap: 'anywhere' }}>{invoice?.invoice_no || 'Invoice'}</span>}
         subtitle="As the View Bills register holds it"
         actions={(
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Link className="btn btn-outline" to={LEDGER_PATH[invoice?.bill_type] || '/billing/view-bills'}>
               Back to the ledger
             </Link>
@@ -188,7 +188,7 @@ export default function ViewBillInvoiceDetail() {
                       <th scope="col">Basis</th>
                       <th scope="col" className="num">Quantity</th>
                       <th scope="col" className="num">Rate</th>
-                      <th scope="col" className="num">Amount (Rs.)</th>
+                      <th scope="col" className="num">Amount (₹)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -242,8 +242,8 @@ export default function ViewBillInvoiceDetail() {
                   <thead>
                     <tr>
                       <th scope="col">Date</th>
-                      <th scope="col" className="num">Received (Rs.)</th>
-                      <th scope="col" className="num">TDS (Rs.)</th>
+                      <th scope="col" className="num">Received (₹)</th>
+                      <th scope="col" className="num">TDS (₹)</th>
                       <th scope="col">Bank</th>
                       <th scope="col">Reference</th>
                       <th scope="col">Recorded by</th>
@@ -285,7 +285,7 @@ export default function ViewBillInvoiceDetail() {
                     <tr>
                       <th scope="col">Note No.</th>
                       <th scope="col">Type</th>
-                      <th scope="col" className="num">Amount (Rs.)</th>
+                      <th scope="col" className="num">Amount (₹)</th>
                       <th scope="col">Reason</th>
                       <th scope="col">Status</th>
                     </tr>

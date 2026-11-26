@@ -29,7 +29,7 @@ export default function BidVsClearedAnalytics({ product = 'DAM' }) {
     setError('');
     api.marketAnalytics.bidVsCleared({ product, ...(date ? { date } : {}) })
       .then((d) => { if (live) setData(d); })
-      .catch((err) => { if (live) setError(err?.response?.data?.error || 'Could not load the bid book.'); });
+      .catch((err) => { if (live) setError(err?.response?.data?.error || 'Could not load the bid book. Reload the page to try again.'); });
     return () => { live = false; };
   }, [product, date]);
 
@@ -52,7 +52,7 @@ export default function BidVsClearedAnalytics({ product = 'DAM' }) {
         <div className="report-criteria">
           <label className="report-search">
             Delivery date
-            <select className="input" value={data.date} onChange={(e) => setDate(e.target.value)}>
+            <select className="input" name="delivery_date" value={data.date} onChange={(e) => setDate(e.target.value)}>
               {data.available_dates.map((d) => <option key={d} value={d}>{fmtDate(d)}</option>)}
             </select>
           </label>
@@ -67,7 +67,7 @@ export default function BidVsClearedAnalytics({ product = 'DAM' }) {
 
       <div className="kpi-grid">
         <StatCard label="Bid" value={`${totals.bid_mwh.toLocaleString('en-IN')} MWh`} hint={`${totals.bids} bid(s)`} />
-        <StatCard label="Cleared" value={`${totals.cleared_mwh.toLocaleString('en-IN')} MWh`} tone="blue" />
+        <StatCard label="Cleared" value={`${totals.cleared_mwh.toLocaleString('en-IN')} MWh`} />
         <StatCard label="Cleared of bid" value={totals.cleared_pct == null ? '—' : `${totals.cleared_pct}%`} />
         <StatCard
           label="Market price"

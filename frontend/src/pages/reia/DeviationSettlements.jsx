@@ -503,7 +503,7 @@ export default function DeviationSettlements({ vertical = 'REIA' }) {
       </div>
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} emptyMessage={loading ? 'Loading...' : (filters.contract_id || filters.period_month || filters.status) ? 'No deviation weeks match these filters.' : 'No deviation entries yet.'} />
+        <Table columns={columns} rows={loading ? [] : rows} emptyMessage={loading ? 'Loading…' : (filters.contract_id || filters.period_month || filters.status) ? 'No deviation weeks match these filters.' : 'No deviation entries yet.'} />
       </Card>
 
       </>
@@ -607,13 +607,13 @@ export default function DeviationSettlements({ vertical = 'REIA' }) {
           </p>
           <Field label="Contract (the station's PPA)" required>
             <select required value={raise.contract_id} onChange={(e) => pickRaiseContract(e.target.value)}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.filter((c) => c.contract_type === 'PPA').map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.project_type})</option>)}
             </select>
           </Field>
           <Field label="NRPC statement (week)" required>
             <select required value={raise.dsa_account_id} onChange={(e) => pickStatement(e.target.value)}>
-              <option value="">{accounts.length ? 'Select the week...' : 'No statement is held yet — upload one first'}</option>
+              <option value="">{accounts.length ? 'Select the week…' : 'No statement is held yet — upload one first'}</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   FY {a.financial_year} · WK-{a.week_no}{a.revision ? ` (${a.revision})` : ''} · {a.week_start} to {a.week_end}
@@ -623,7 +623,7 @@ export default function DeviationSettlements({ vertical = 'REIA' }) {
           </Field>
           <Field label="Station, as the statement names it" required>
             <select required disabled={!statement} value={raise.entity_name} onChange={(e) => setRaise({ ...raise, entity_name: e.target.value })}>
-              <option value="">{statement ? 'Select the entity...' : 'Choose the statement first'}</option>
+              <option value="">{statement ? 'Select the entity…' : 'Choose the statement first'}</option>
               {statement && [...statement.totals].sort((a, b) => Number(b.sjvn_station) - Number(a.sjvn_station) || a.entity_name.localeCompare(b.entity_name)).map((t) => (
                 <option key={t.entity_name} value={t.entity_name}>{t.entity_name}{t.sjvn_station ? ' — SJVN station' : ''}</option>
               ))}
@@ -684,7 +684,7 @@ export default function DeviationSettlements({ vertical = 'REIA' }) {
               }
               setForm({ ...form, contract_id: cid, plant_code: pCode, plant_name: pName });
             }}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.filter((c) => c.contract_type === 'PPA').map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.project_type})</option>)}
             </select>
           </Field>

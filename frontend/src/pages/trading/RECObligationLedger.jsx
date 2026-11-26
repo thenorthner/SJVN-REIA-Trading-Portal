@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Table, Badge, Modal, StatCard, Field, fmtNumber, fmtCurrency } from '../../components/ui.jsx';
+import { PageHeader, Card, Table, Badge, Modal, StatCard, Field, AlertPopup, fmtNumber, fmtCurrency } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // CP-83-85 §5 step 6 — the REC purchase and sale ledger, built from the
 // exchange's own obligation report instead of retyped off it.
@@ -27,6 +28,9 @@ const DIFF_TONE = {
 
 const INSTRUMENT_LABEL = { SOLAR: 'Solar', NON_SOLAR: 'Non-solar' };
 
+// Figures in a table column line up on the right so digits compare by place.
+const num = (v) => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{v}</span>;
+
 export default function RECObligationLedger() {
   const [ledger, setLedger] = useState(null);
   const [uploads, setUploads] = useState([]);
@@ -36,8 +40,14 @@ export default function RECObligationLedger() {
   const [preview, setPreview] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [platform, setPlatform] = useState('IEX');
-  const [filters, setFilters] = useState({ from: '', to: '', side: '' });
+  // The session filter lives in the address, so a reload or a shared link opens the same view.
+  const [fromDate, setFromDate] = useUrlState('from', '');
+  const [toDate, setToDate] = useUrlState('to', '');
+  const [side, setSide] = useUrlState('side', '');
+  const filters = useMemo(() => ({ from: fromDate, to: toDate, side }), [fromDate, toDate, side]);
   const [viewingUpload, setViewingUpload] = useState(null);
+  // Withdrawing a report deletes the trades it is the source of, so it asks first.
+  const [confirmWithdraw, setConfirmWithdraw] = useState(null);
   const fileRef = useRef(null);
 
   const load = useCallback((f = filters) => {
@@ -97,6 +107,7 @@ export default function RECObligationLedger() {
   };
 
   const withdraw = async (row) => {
+    setConfirmWithdraw(null);
     setBusy(true);
     try {
       await api.recObligations.withdraw(row.id);
@@ -110,33 +121,40 @@ export default function RECObligationLedger() {
   };
 
   const s = ledger?.summary;
+  // Direction in words, not colour: positive is what SJVN receives on balance.
+  const net = Number(s?.net_amount || 0);
+  const netHint = net > 0
+    ? 'SJVN receives — sales received less purchases paid, after exchange fees'
+    : net < 0
+      ? 'SJVN pays — purchases paid exceed sales received, after exchange fees'
+      : 'Sales received less purchases paid, after exchange fees';
   const differences = ledger?.reconciliation || [];
 
   const lineColumns = [
     { key: 'trade_date', header: 'Session', render: (r) => fmtDate(r.trade_date) },
     { key: 'side', header: 'Side', render: (r) => <Badge type={r.side === 'BUY' ? 'info' : 'success'}>{r.side === 'BUY' ? 'Purchase' : 'Sale'}</Badge> },
     { key: 'instrument', header: 'Instrument', render: (r) => INSTRUMENT_LABEL[r.instrument] || r.instrument || '—' },
-    { key: 'quantity', header: 'RECs', render: (r) => fmtNumber(r.quantity, 0) },
-    { key: 'price_per_rec', header: 'Rate (₹/REC)', render: (r) => (r.price_per_rec == null ? '—' : fmtNumber(r.price_per_rec)) },
+    { key: 'quantity', header: 'RECs', render: (r) => num(fmtNumber(r.quantity, 0)) },
+    { key: 'price_per_rec', header: 'Rate (₹/REC)', render: (r) => num(r.price_per_rec == null ? '—' : fmtNumber(r.price_per_rec)) },
     {
       key: 'trade_value',
       header: 'Value (₹)',
-      render: (r) => (
+      render: (r) => num(
         <span title={r.derived_fields?.includes('trade_value') ? 'Computed here — the report did not carry it' : ''}>
           {fmtCurrency(r.trade_value)}
           {r.derived_fields?.includes('trade_value') ? ' *' : ''}
-        </span>
+        </span>,
       ),
     },
-    { key: 'exchange_fee', header: 'Fee (₹)', render: (r) => (r.exchange_fee == null ? '—' : fmtCurrency(r.exchange_fee)) },
+    { key: 'exchange_fee', header: 'Fee (₹)', render: (r) => num(r.exchange_fee == null ? '—' : fmtCurrency(r.exchange_fee)) },
     {
       key: 'net_amount',
       header: 'Net (₹)',
-      render: (r) => (
+      render: (r) => num(
         <span title={r.derived_fields?.includes('net_amount') ? 'Computed here — the report did not carry it' : ''}>
           {fmtCurrency(r.net_amount)}
           {r.derived_fields?.includes('net_amount') ? ' *' : ''}
-        </span>
+        </span>,
       ),
     },
     { key: 'settlement_date', header: 'Settles', render: (r) => (r.settlement_date ? fmtDate(r.settlement_date) : '—') },
@@ -156,9 +174,13 @@ export default function RECObligationLedger() {
       {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="kpi-grid">
-        <StatCard label="RECs sold" value={fmtNumber(s?.sold_qty || 0, 0)} tone="green" hint={s?.sale_value ? `${fmtCurrency(s.sale_value)} traded` : 'Nothing uploaded yet'} />
-        <StatCard label="RECs bought" value={fmtNumber(s?.bought_qty || 0, 0)} tone="blue" hint={s?.purchase_value ? `${fmtCurrency(s.purchase_value)} traded` : ''} />
-        <StatCard label="Net settlement" value={fmtCurrency(s?.net_amount || 0)} tone={(s?.net_amount || 0) >= 0 ? 'green' : 'amber'} hint="Sales received less purchases paid, after exchange fees" />
+        <StatCard label="RECs sold" value={fmtNumber(s?.sold_qty || 0, 0)} hint={s?.sale_value ? `${fmtCurrency(s.sale_value)} traded` : 'Nothing uploaded yet'} />
+        <StatCard label="RECs bought" value={fmtNumber(s?.bought_qty || 0, 0)} hint={s?.purchase_value ? `${fmtCurrency(s.purchase_value)} traded` : ''} />
+        <StatCard
+          label={net > 0 ? 'Net settlement · SJVN receives' : net < 0 ? 'Net settlement · SJVN pays' : 'Net settlement'}
+          value={fmtCurrency(Math.abs(net))}
+          hint={netHint}
+        />
         <StatCard
           label="Disagreeing with the REC ledger"
           value={fmtNumber(differences.length, 0)}
@@ -170,7 +192,7 @@ export default function RECObligationLedger() {
       <Card title="Upload the obligation report" style={{ marginBottom: 20 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', gap: 16, alignItems: 'end' }}>
           <Field label="Exchange">
-            <select className="input" value={platform} onChange={(e) => setPlatform(e.target.value)}>
+            <select className="input" name="platform" value={platform} onChange={(e) => setPlatform(e.target.value)}>
               <option value="IEX">IEX</option>
               <option value="PXIL">PXIL</option>
               <option value="HPX">HPX</option>
@@ -180,6 +202,7 @@ export default function RECObligationLedger() {
             <input
               ref={fileRef}
               type="file"
+              name="obligation_report"
               className="input"
               accept=".xlsx,.xls,.csv"
               disabled={busy}
@@ -205,13 +228,13 @@ export default function RECObligationLedger() {
       <Card title="Sessions on record" style={{ marginBottom: 20 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 16, alignItems: 'end' }}>
           <Field label="From (session)">
-            <input type="date" className="input" value={filters.from} onChange={(e) => setFilters({ ...filters, from: e.target.value })} />
+            <input type="date" name="from" autoComplete="off" className="input" value={filters.from} onChange={(e) => setFromDate(e.target.value)} />
           </Field>
           <Field label="To (session)">
-            <input type="date" className="input" value={filters.to} onChange={(e) => setFilters({ ...filters, to: e.target.value })} />
+            <input type="date" name="to" autoComplete="off" className="input" value={filters.to} onChange={(e) => setToDate(e.target.value)} />
           </Field>
           <Field label="Side">
-            <select className="input" value={filters.side} onChange={(e) => setFilters({ ...filters, side: e.target.value })}>
+            <select className="input" name="side" value={filters.side} onChange={(e) => setSide(e.target.value)}>
               <option value="">Purchases and sales</option>
               <option value="SELL">Sales only</option>
               <option value="BUY">Purchases only</option>
@@ -226,7 +249,9 @@ export default function RECObligationLedger() {
           columns={lineColumns}
           data={ledger?.lines || []}
           loading={loading}
-          emptyMessage="No obligation report has been uploaded yet."
+          emptyMessage={(filters.from || filters.to || filters.side) && uploads.length
+            ? 'No trades fall inside these sessions. Widen the dates or choose Purchases and sales.'
+            : 'No obligation report has been uploaded yet. Choose the exchange and pick its report file above.'}
         />
       </Card>
       {(ledger?.lines || []).some((l) => l.derived_fields?.length) && (
@@ -246,14 +271,14 @@ export default function RECObligationLedger() {
                 header: 'Sessions',
                 render: (r) => (r.session_from === r.session_to ? fmtDate(r.session_from) : `${fmtDate(r.session_from)} – ${fmtDate(r.session_to)}`),
               },
-              { key: 'line_count', header: 'Trades', render: (r) => fmtNumber(r.line_count, 0) },
-              { key: 'sold_qty', header: 'Sold', render: (r) => fmtNumber(r.sold_qty, 0) },
-              { key: 'bought_qty', header: 'Bought', render: (r) => fmtNumber(r.bought_qty, 0) },
+              { key: 'line_count', header: 'Trades', render: (r) => num(fmtNumber(r.line_count, 0)) },
+              { key: 'sold_qty', header: 'Sold', render: (r) => num(fmtNumber(r.sold_qty, 0)) },
+              { key: 'bought_qty', header: 'Bought', render: (r) => num(fmtNumber(r.bought_qty, 0)) },
               { key: 'created_at', header: 'Uploaded', render: (r) => `${fmtDate(r.created_at)}${r.uploaded_by ? ` · ${r.uploaded_by}` : ''}` },
               {
                 key: 'actions',
                 header: 'Actions',
-                render: (r) => <button type="button" className="btn btn-xs btn-outline" onClick={() => setViewingUpload(r)}>View</button>,
+                render: (r) => <button type="button" className="btn btn-xs btn-outline" aria-label={`View ${r.file_name}`} onClick={() => setViewingUpload(r)}>View</button>,
               },
             ]}
             data={uploads}
@@ -316,7 +341,7 @@ export default function RECObligationLedger() {
                 <h4 style={{ margin: '0 0 8px' }}>Rows left out</h4>
                 <Table
                   columns={[
-                    { key: 'row_no', header: 'Row' },
+                    { key: 'row_no', header: 'Row', render: (r) => num(r.row_no) },
                     { key: 'reason', header: 'Why' },
                     { key: 'cells', header: 'As it reads', render: (r) => r.cells.filter(Boolean).join(' | ') },
                   ]}
@@ -371,13 +396,29 @@ export default function RECObligationLedger() {
                 Withdrawing removes only the trades this report is still the source of — anything a
                 later report has since restated stays.
               </p>
-              <button type="button" className="btn btn-danger" onClick={() => withdraw(viewingUpload)} disabled={busy}>
+              <button type="button" className="btn btn-danger" onClick={() => setConfirmWithdraw(viewingUpload)} disabled={busy}>
                 Withdraw this report
               </button>
             </div>
           </div>
         </Modal>
       )}
+
+      <AlertPopup
+        open={!!confirmWithdraw}
+        tone="warning"
+        title="Withdraw this report?"
+        message={confirmWithdraw
+          ? `${confirmWithdraw.file_name} carried ${fmtNumber(confirmWithdraw.line_count || 0, 0)} trade(s). Withdrawing deletes those it is still the source of; trades a later report has restated stay. This cannot be undone.`
+          : ''}
+        okLabel="Cancel"
+        onClose={() => setConfirmWithdraw(null)}
+        actions={(
+          <button type="button" className="btn btn-danger" data-testid="confirm-withdraw" onClick={() => withdraw(confirmWithdraw)} disabled={busy}>
+            Withdraw
+          </button>
+        )}
+      />
     </div>
   );
 }

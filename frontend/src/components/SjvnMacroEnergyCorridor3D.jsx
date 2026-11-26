@@ -167,7 +167,7 @@ export default function SjvnMacroEnergyCorridor3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 1 ? '0 0 20px rgba(56, 189, 248, 0.25)' : 'none',
           }}
         >
@@ -203,7 +203,7 @@ export default function SjvnMacroEnergyCorridor3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 2 ? '0 0 20px rgba(168, 85, 247, 0.25)' : 'none',
           }}
         >
@@ -239,7 +239,7 @@ export default function SjvnMacroEnergyCorridor3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 3 ? '0 0 20px rgba(251, 191, 36, 0.25)' : 'none',
           }}
         >
@@ -275,7 +275,7 @@ export default function SjvnMacroEnergyCorridor3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 4 ? '0 0 20px rgba(74, 222, 128, 0.25)' : 'none',
           }}
         >
@@ -336,7 +336,7 @@ export default function SjvnMacroEnergyCorridor3D({
                 borderRadius: 8,
                 padding: '10px 12px',
                 cursor: 'pointer',
-                transition: 'all 0.2s',
+                transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

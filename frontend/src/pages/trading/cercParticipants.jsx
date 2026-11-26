@@ -107,7 +107,7 @@ export function ParticipantsCard({ period, segment, side, title, limit = 10 }) {
             <Tooltip
               formatter={(v) => [licensee ? pct(v, 2) : `${mu(v)} MU`, licensee ? 'Share' : 'Volume']}
               labelFormatter={(_, payload) => payload?.[0]?.payload?.entity_name || ''}
-              contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}
+              contentStyle={{ borderRadius: '12px', border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', boxShadow: '0 10px 25px rgba(0,0,0,0.1)' }}
               cursor={{ fill: 'rgba(0,0,0,0.02)' }}
             />
             <Bar dataKey="value" name={licensee ? 'Share' : 'Volume'} fill="url(#colorPart)" maxBarSize={18} radius={[0, 4, 4, 0]} isAnimationActive={false} />

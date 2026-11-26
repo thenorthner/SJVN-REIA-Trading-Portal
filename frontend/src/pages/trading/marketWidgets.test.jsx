@@ -94,6 +94,7 @@ vi.mock('recharts', () => {
   return {
     ResponsiveContainer: Stub, LineChart: Stub, BarChart: Stub, ComposedChart: Stub,
     Line: Null, Bar: Stub, Cell: Null, XAxis: Null, YAxis: Null, CartesianGrid: Null, Tooltip: Null, Legend: Null,
+    AreaChart: Stub, Area: Null, ReferenceLine: Null, PieChart: Stub, Pie: Stub,
   };
 });
 

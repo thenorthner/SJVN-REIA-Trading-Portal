@@ -1,7 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Table, Badge, StatCard, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useSearchParams } from 'react-router-dom';
+import { useUrlState } from '../../lib/useUrlState.js';
+
+// Figures sit right-aligned in tabular digits so rupee columns read down cleanly.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
+const num = (v) => <span style={NUM}>{v}</span>;
 
 const REGION_LABEL = { WR: 'Western', NR: 'Northern', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -14,7 +21,7 @@ const monthLabel = (ym) => {
 // Actual open-access cost per month, split by charge type, so the cost line reads
 // at a glance rather than needing the table to be totalled up.
 function MonthlyCost({ months }) {
-  if (!months.length) return <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>No applications in this period.</p>;
+  if (!months.length) return <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>No open-access applications in this period. Widen or clear the period above to see their cost.</p>;
   const max = Math.max(...months.map(m => m.total), 1);
   const parts = [
     ['ists', 'var(--blue)', 'ISTS'],
@@ -27,20 +34,24 @@ function MonthlyCost({ months }) {
         {months.map(m => (
           <div key={m.month} style={{ display: 'grid', gridTemplateColumns: '80px 1fr 130px', gap: 12, alignItems: 'center' }}>
             <span style={{ fontSize: 14.5 }}>{monthLabel(m.month)}</span>
-            <div style={{ display: 'flex', height: 18, borderRadius: 3, overflow: 'hidden', background: 'var(--slate-100)' }}>
+            <div
+              role="img"
+              aria-label={`${monthLabel(m.month)}: ${parts.map(([key, , label]) => `${label} ${fmtCurrency(m[key] || 0)}`).join(', ')}`}
+              style={{ display: 'flex', height: 18, borderRadius: 3, overflow: 'hidden', background: 'var(--slate-100)' }}
+            >
               {parts.map(([key, colour, label]) => (
                 m[key] > 0 && (
                   <div key={key} style={{ width: `${(m[key] / max) * 100}%`, background: colour }} title={`${label}: ${fmtCurrency(m[key])}`} />
                 )
               ))}
             </div>
-            <span style={{ fontSize: 14.5, textAlign: 'right' }}>{fmtCurrency(m.total)}</span>
+            <span style={{ fontSize: 14.5, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtCurrency(m.total)}</span>
           </div>
         ))}
       </div>
       <div style={{ display: 'flex', gap: 18, fontSize: 15, color: 'var(--slate-500)', marginTop: 10 }}>
         {parts.map(([key, colour, label]) => (
-          <span key={key}><span style={{ display: 'inline-block', width: 10, height: 10, background: colour, marginRight: 5 }} />{label}</span>
+          <span key={key}><span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, background: colour, marginRight: 5 }} />{label}</span>
         ))}
       </div>
     </div>
@@ -50,8 +61,23 @@ function MonthlyCost({ months }) {
 export default function OAReconciliation() {
   const [recon, setRecon] = useState(null);
   const [months, setMonths] = useState([]);
-  const [range, setRange] = useState({ from: '', to: '' });
-  const [showAll, setShowAll] = useState(false);
+  // The period and the list being shown live in the address, so a reload or a
+  // shared link opens the same reconciliation.
+  const [from] = useUrlState('from', '');
+  const [to] = useUrlState('to', '');
+  const [view, setView] = useUrlState('view', 'drifting');
+  const range = useMemo(() => ({ from, to }), [from, to]);
+  // Both ends of the period go into the address in one update: two separate
+  // setters in one handler would each start from the same stale query string,
+  // so the second would undo the first.
+  const [, setParams] = useSearchParams();
+  const setRange = (r) => setParams((prev) => {
+    const out = new URLSearchParams(prev);
+    for (const k of ['from', 'to']) { if (r[k]) out.set(k, r[k]); else out.delete(k); }
+    return out;
+  }, { replace: true });
+  const showAll = view === 'all';
+  const setShowAll = (all) => setView(all ? 'all' : 'drifting');
   const [loading, setLoading] = useState(true);
   const [popup, setPopup] = useState(null);
 
@@ -94,14 +120,14 @@ export default function OAReconciliation() {
 
   const regionColumns = [
     { key: 'region', label: 'Corridor', render: r => `${r.region}${REGION_LABEL[r.region] ? ` — ${REGION_LABEL[r.region]}` : ''}` },
-    { key: 'total', label: 'Applications' },
-    { key: 'matched', label: 'Matched' },
+    { key: 'total', label: 'Applications', header: numHead('Applications'), render: r => num(r.total) },
+    { key: 'matched', label: 'Matched', header: numHead('Matched'), render: r => num(r.matched) },
     {
       key: 'match_pct',
       label: 'Match rate',
       render: r => <Badge type={r.match_pct === 100 ? 'success' : r.match_pct >= 90 ? 'warning' : 'danger'}>{r.match_pct}%</Badge>,
     },
-    { key: 'actual', label: 'Actual charges', render: r => fmtCurrency(r.actual) },
+    { key: 'actual', label: 'Actual charges', header: numHead('Actual charges'), render: r => num(fmtCurrency(r.actual)) },
   ];
 
   const appColumns = [
@@ -109,28 +135,29 @@ export default function OAReconciliation() {
     { key: 'region', label: 'Corridor', render: r => r.region || '—' },
     { key: 'application_date', label: 'Date', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.application_date)}</span> },
     { key: 'days', label: 'Days', render: r => (r.days > 1 ? <Badge type="primary">{r.days}</Badge> : r.days) },
-    { key: 'approved_mwh', label: 'MWh', render: r => fmtNumber(r.approved_mwh, 3) },
-    { key: 'ists_actual', label: 'ISTS actual', render: r => fmtCurrency(r.ists_actual) },
-    { key: 'ists_estimated', label: 'ISTS estimated', render: r => fmtCurrency(r.ists_estimated) },
-    { key: 'total_actual', label: 'Total actual', render: r => fmtCurrency(r.total_actual) },
-    { key: 'total_estimated', label: 'Total estimated', render: r => fmtCurrency(r.total_estimated) },
+    { key: 'approved_mwh', label: 'MWh', header: numHead('MWh'), render: r => num(fmtNumber(r.approved_mwh, 3)) },
+    { key: 'ists_actual', label: 'ISTS actual', header: numHead('ISTS actual'), render: r => num(fmtCurrency(r.ists_actual)) },
+    { key: 'ists_estimated', label: 'ISTS estimated', header: numHead('ISTS estimated'), render: r => num(fmtCurrency(r.ists_estimated)) },
+    { key: 'total_actual', label: 'Total actual', header: numHead('Total actual'), render: r => num(fmtCurrency(r.total_actual)) },
+    { key: 'total_estimated', label: 'Total estimated', header: numHead('Total estimated'), render: r => num(fmtCurrency(r.total_estimated)) },
     {
       key: 'drift',
       label: 'Drift',
+      header: numHead('Drift'),
       render: r => (r.matched
-        ? <span style={{ color: 'var(--slate-400)' }}>—</span>
-        : <strong style={{ color: 'var(--on-red)' }}>{fmtCurrency(r.drift)}</strong>),
+        ? <span style={{ ...NUM, color: 'var(--slate-500)' }}>—</span>
+        : <strong style={{ ...NUM, color: 'var(--on-red)' }}>{fmtCurrency(r.drift)}</strong>),
     },
   ];
 
   const monthColumns = [
     { key: 'month', label: 'Month', render: r => monthLabel(r.month) },
-    { key: 'applications', label: 'Applications' },
-    { key: 'approved_mwh', label: 'Approved (MWh)', render: r => fmtNumber(r.approved_mwh, 3) },
-    { key: 'ists', label: 'ISTS', render: r => fmtCurrency(r.ists) },
-    { key: 'application_fees', label: 'NOAR fees', render: r => fmtCurrency(r.application_fees) },
-    { key: 'rldc_fees', label: 'RLDC fees', render: r => fmtCurrency(r.rldc_fees) },
-    { key: 'total', label: 'Total', render: r => <strong>{fmtCurrency(r.total)}</strong> },
+    { key: 'applications', label: 'Applications', header: numHead('Applications'), render: r => num(r.applications) },
+    { key: 'approved_mwh', label: 'Approved (MWh)', header: numHead('Approved (MWh)'), render: r => num(fmtNumber(r.approved_mwh, 3)) },
+    { key: 'ists', label: 'ISTS', header: numHead('ISTS'), render: r => num(fmtCurrency(r.ists)) },
+    { key: 'application_fees', label: 'NOAR fees', header: numHead('NOAR fees'), render: r => num(fmtCurrency(r.application_fees)) },
+    { key: 'rldc_fees', label: 'RLDC fees', header: numHead('RLDC fees'), render: r => num(fmtCurrency(r.rldc_fees)) },
+    { key: 'total', label: 'Total', header: numHead('Total'), render: r => <strong style={NUM}>{fmtCurrency(r.total)}</strong> },
   ];
 
   const shown = showAll ? (recon?.rows || []) : (recon?.mismatches || []);
@@ -148,13 +175,13 @@ export default function OAReconciliation() {
         <div style={{ display: 'flex', gap: 15, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
             <label htmlFor="oa-rec-from" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
-            <input id="oa-rec-from" type="date" className="input" value={range.from} max={range.to || undefined} onChange={e => setRange({ ...range, from: e.target.value })} />
+            <input id="oa-rec-from" name="from" type="date" className="input" value={range.from} max={range.to || undefined} onChange={e => setRange({ ...range, from: e.target.value })} />
           </div>
           <div>
             <label htmlFor="oa-rec-to" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
-            <input id="oa-rec-to" type="date" className="input" value={range.to} min={range.from || undefined} onChange={e => setRange({ ...range, to: e.target.value })} />
+            <input id="oa-rec-to" name="to" type="date" className="input" value={range.to} min={range.from || undefined} onChange={e => setRange({ ...range, to: e.target.value })} />
           </div>
-          <button className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear period</button>
         </div>
       </Card>
 
@@ -184,7 +211,7 @@ export default function OAReconciliation() {
       )}
 
       <Card title="Match rate by transmission corridor">
-        <Table columns={regionColumns} rows={regionRows} loading={loading} emptyMessage="No applications." />
+        <Table columns={regionColumns} rows={regionRows} loading={loading} caption="Match rate by corridor" emptyMessage="No open-access applications in this period. Widen or clear the period to compare corridors." />
         <p style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 10 }}>
           ISTS is billed per corridor, not nationally — the same day is charged at a different rate in each. A whole
           corridor drifting means its rate is missing or stale, rather than one application being unusual.
@@ -196,13 +223,13 @@ export default function OAReconciliation() {
       </Card>
 
       <Card title="Monthly detail">
-        <Table columns={monthColumns} rows={months} loading={loading} emptyMessage="No applications." />
+        <Table columns={monthColumns} rows={months} loading={loading} caption="Monthly open-access cost" emptyMessage="No open-access applications in this period. Widen or clear the period to see monthly cost." />
       </Card>
 
       <Card
         title={showAll ? `All applications (${recon?.applications || 0})` : `Applications drifting (${recon?.mismatched || 0})`}
         actions={(
-          <button className="btn btn-outline" onClick={() => setShowAll(!showAll)}>
+          <button type="button" className="btn btn-outline" onClick={() => setShowAll(!showAll)}>
             {showAll ? 'Show only drifting' : 'Show all applications'}
           </button>
         )}
@@ -211,7 +238,8 @@ export default function OAReconciliation() {
           columns={appColumns}
           rows={shown}
           loading={loading}
-          emptyMessage={showAll ? 'No applications.' : 'Every application matches what the rate master prices.'}
+          caption="Open-access applications"
+          emptyMessage={showAll ? 'No open-access applications in this period. Widen or clear the period above.' : 'Every application matches what the rate master prices.'}
         />
       </Card>
     </div>

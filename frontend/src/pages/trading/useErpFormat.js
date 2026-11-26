@@ -31,7 +31,7 @@ export default function useErpFormat(kind) {
         });
       })
       .catch(() => {
-        if (live) setState((s) => ({ ...s, loading: false, error: 'Could not load this format.' }));
+        if (live) setState((s) => ({ ...s, loading: false, error: 'Could not load this format. Reload the page to try again.' }));
       });
     return () => { live = false; };
   }, [kind]);

@@ -1,12 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Table, Badge, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { showAlert } from '../../lib/dialogs.js';
+import { useSearchParams } from 'react-router-dom';
+import { useUrlState } from '../../lib/useUrlState.js';
+
+// Figures sit right-aligned in tabular digits so rupee columns read down cleanly.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
+const num = (v) => <span style={NUM}>{v}</span>;
 
 // Cash curve: inflow above the axis, outflow below, with the running balance
 // drawn over them. Inline SVG so there is no chart dependency to pull in.
 function CashTimeline({ points }) {
-  if (!points.length) return <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>No movement in this period.</p>;
+  if (!points.length) return <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>No money moved in this period. Widen or clear the period above to see the cash curve.</p>;
 
   const W = 900, H = 240, PAD = { l: 70, r: 16, t: 16, b: 46 };
   const plotW = W - PAD.l - PAD.r, plotH = H - PAD.t - PAD.b;
@@ -37,12 +44,12 @@ function CashTimeline({ points }) {
             <g key={p.date}>
               {p.inflow > 0 && (
                 <rect x={x - barW / 2} y={zeroY - barH(p.inflow)} width={barW} height={barH(p.inflow)} fill="url(#eliteGreen)" opacity="0.75">
-                  <title>{`${p.date}\nIn: ${fmtCurrency(p.inflow)}`}</title>
+                  <title>{`${p.date}\nCollected from buyer: ${fmtCurrency(p.inflow)}`}</title>
                 </rect>
               )}
               {p.outflow > 0 && (
                 <rect x={x - barW / 2} y={zeroY} width={barW} height={barH(p.outflow)} fill="url(#eliteRed)" opacity="0.75">
-                  <title>{`${p.date}\nOut: ${fmtCurrency(p.outflow)}`}</title>
+                  <title>{`${p.date}\nPaid to seller: ${fmtCurrency(p.outflow)}`}</title>
                 </rect>
               )}
             </g>
@@ -73,9 +80,9 @@ function CashTimeline({ points }) {
         ))}
       </svg>
       <div style={{ display: 'flex', gap: 18, fontSize: 15, color: 'var(--slate-500)', marginTop: 4 }}>
-        <span><span style={{ display: 'inline-block', width: 10, height: 10, background: '#16a34a', marginRight: 5 }} />Collected from buyer</span>
-        <span><span style={{ display: 'inline-block', width: 10, height: 10, background: '#dc2626', marginRight: 5 }} />Paid to seller</span>
-        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: '#2563eb', marginRight: 5, verticalAlign: 'middle' }} />Running balance</span>
+        <span><span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--green)', marginRight: 5 }} />Collected from buyer</span>
+        <span><span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--red)', marginRight: 5 }} />Paid to seller</span>
+        <span><span aria-hidden="true" style={{ display: 'inline-block', width: 14, height: 2, background: 'var(--blue)', marginRight: 5, verticalAlign: 'middle' }} />Running balance</span>
       </div>
     </div>
   );
@@ -89,8 +96,20 @@ export default function PaymentCycle() {
   const [ageing, setAgeing] = useState(null);
   const [speed, setSpeed] = useState([]);
   const [entries, setEntries] = useState([]);
-  const [direction, setDirection] = useState('');
-  const [range, setRange] = useState({ from: '', to: '' });
+  // Leg and period live in the address, so a reload or a shared link opens the same view.
+  const [direction, setDirection] = useUrlState('leg', '');
+  const [from] = useUrlState('from', '');
+  const [to] = useUrlState('to', '');
+  const range = useMemo(() => ({ from, to }), [from, to]);
+  // Both ends of the period go into the address in one update: two separate
+  // setters in one handler would each start from the same stale query string,
+  // so the second would undo the first.
+  const [, setParams] = useSearchParams();
+  const setRange = (r) => setParams((prev) => {
+    const out = new URLSearchParams(prev);
+    for (const k of ['from', 'to']) { if (r[k]) out.set(k, r[k]); else out.delete(k); }
+    return out;
+  }, { replace: true });
   const [loading, setLoading] = useState(true);
 
   async function load() {
@@ -108,7 +127,7 @@ export default function PaymentCycle() {
       ]);
       setPosition(p); setTimeline(t); setAgeing(a); setSpeed(s); setEntries(e);
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to load payment cycle');
+      showAlert(err.response?.data?.error || err.message || 'Could not load the payment cycle. Reload the page; if it fails again, tell the IT desk.');
     } finally {
       setLoading(false);
     }
@@ -120,17 +139,18 @@ export default function PaymentCycle() {
     {
       key: 'direction',
       label: 'Leg',
-      render: r => <Badge type={r.direction === 'INFLOW' ? 'success' : 'warning'}>{r.direction === 'INFLOW' ? 'Receivable' : 'Payable'}</Badge>,
+      // Which leg an invoice sits on is a fact, not a warning: both read in one neutral badge.
+      render: r => <Badge type="neutral">{r.direction === 'INFLOW' ? 'Receivable' : 'Payable'}</Badge>,
     },
     { key: 'invoice_no', label: 'Invoice' },
     { key: 'invoice_type', label: 'Type', render: r => r.invoice_type || '—' },
     { key: 'party', label: 'Party', render: r => r.party || '—' },
     { key: 'invoice_date', label: 'Invoiced', render: r => r.invoice_date || '—' },
     { key: 'due_date', label: 'Due', render: r => r.due_date || '—' },
-    { key: 'gross_amount', label: 'Gross', render: r => fmtCurrency(r.gross_amount) },
-    { key: 'tds_amount', label: 'TDS', render: r => (r.tds_amount ? fmtCurrency(r.tds_amount) : '—') },
-    { key: 'net_amount', label: 'Net', render: r => fmtCurrency(r.net_amount) },
-    { key: 'paid_amount', label: 'Settled', render: r => fmtCurrency(r.paid_amount) },
+    { key: 'gross_amount', label: 'Gross', header: numHead('Gross'), render: r => num(fmtCurrency(r.gross_amount)) },
+    { key: 'tds_amount', label: 'TDS', header: numHead('TDS'), render: r => num(r.tds_amount ? fmtCurrency(r.tds_amount) : '—') },
+    { key: 'net_amount', label: 'Net', header: numHead('Net'), render: r => num(fmtCurrency(r.net_amount)) },
+    { key: 'paid_amount', label: 'Settled', header: numHead('Settled'), render: r => num(fmtCurrency(r.paid_amount)) },
     {
       key: 'payment_date',
       label: 'Paid on',
@@ -146,11 +166,11 @@ export default function PaymentCycle() {
 
   const speedColumns = [
     { key: 'direction', label: 'Leg', render: r => (r.direction === 'INFLOW' ? 'Buyer pays SJVN' : 'SJVN pays seller') },
-    { key: 'settled_invoices', label: 'Settled invoices' },
-    { key: 'avg_days_to_pay', label: 'Avg days to pay', render: r => `${fmtNumber(r.avg_days_to_pay, 2)} d` },
-    { key: 'fastest_days', label: 'Fastest', render: r => `${r.fastest_days} d` },
-    { key: 'slowest_days', label: 'Slowest', render: r => `${r.slowest_days} d` },
-    { key: 'paid_late', label: 'Paid after due date' },
+    { key: 'settled_invoices', label: 'Settled invoices', header: numHead('Settled invoices'), render: r => num(r.settled_invoices) },
+    { key: 'avg_days_to_pay', label: 'Avg days to pay', header: numHead('Avg days to pay'), render: r => num(`${fmtNumber(r.avg_days_to_pay, 2)} d`) },
+    { key: 'fastest_days', label: 'Fastest', header: numHead('Fastest'), render: r => num(`${r.fastest_days} d`) },
+    { key: 'slowest_days', label: 'Slowest', header: numHead('Slowest'), render: r => num(`${r.slowest_days} d`) },
+    { key: 'paid_late', label: 'Paid after due date', header: numHead('Paid after due date'), render: r => num(r.paid_late) },
   ];
 
   return (
@@ -163,14 +183,14 @@ export default function PaymentCycle() {
       <Card title="Period">
         <div style={{ display: 'flex', gap: 15, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
-            <input type="date" className="input" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} />
+            <label htmlFor="pay-cycle-from" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
+            <input id="pay-cycle-from" name="from" type="date" className="input" max={range.to || undefined} value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
-            <input type="date" className="input" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />
+            <label htmlFor="pay-cycle-to" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
+            <input id="pay-cycle-to" name="to" type="date" className="input" min={range.from || undefined} value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />
           </div>
-          <button className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear period</button>
         </div>
       </Card>
 
@@ -180,13 +200,11 @@ export default function PaymentCycle() {
             label="Receivable (billed)"
             value={fmtCurrency(position.receivable.gross)}
             hint={`${position.receivable.invoices} invoice(s) · ${fmtCurrency(position.receivable.outstanding)} outstanding`}
-            tone="success"
           />
           <StatCard
             label="Payable (billed)"
             value={fmtCurrency(position.payable.gross)}
             hint={`${position.payable.invoices} invoice(s) · ${fmtCurrency(position.payable.outstanding)} outstanding`}
-            tone="warning"
           />
           <StatCard label="Gross spread" value={fmtCurrency(position.gross_spread)} hint="Trading margin plus recovered open-access charges" />
           <StatCard label="Net settled" value={fmtCurrency(position.net_settled)} hint="Collected less paid out" />
@@ -209,12 +227,12 @@ export default function PaymentCycle() {
             <p style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>Nothing outstanding — every invoice on both legs is settled.</p>
           ) : (
             <table className="data-table">
-              <thead><tr><th scope="col">Bucket</th><th scope="col">Outstanding</th></tr></thead>
+              <thead><tr><th scope="col">Bucket</th><th scope="col" style={{ textAlign: 'right' }}>Outstanding</th></tr></thead>
               <tbody>
                 {ageing && Object.entries(ageing.buckets).map(([k, v]) => (
                   <tr key={k}>
                     <td>{AGE_LABEL[k] || k}</td>
-                    <td style={{ color: v > 0 && k !== 'current' ? 'var(--danger, #b91c1c)' : 'inherit' }}>{fmtCurrency(v)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: v > 0 && k !== 'current' ? 'var(--on-red)' : 'inherit' }}>{fmtCurrency(v)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -223,21 +241,21 @@ export default function PaymentCycle() {
         </Card>
 
         <Card title="Settlement speed">
-          <Table columns={speedColumns} rows={speed} loading={loading} emptyMessage="Nothing settled yet." />
+          <Table columns={speedColumns} rows={speed} loading={loading} caption="Settlement speed" emptyMessage="No invoice has been settled in this period yet, so there is no payment speed to show." />
         </Card>
       </div>
 
       <Card
         title="Invoice register"
         actions={(
-          <select className="input" value={direction} onChange={e => setDirection(e.target.value)} style={{ width: 190 }}>
+          <select className="input" name="leg" aria-label="Show invoices on" value={direction} onChange={e => setDirection(e.target.value)} style={{ width: 230, maxWidth: '100%' }}>
             <option value="">Both legs</option>
             <option value="INFLOW">Receivable (from buyer)</option>
             <option value="OUTFLOW">Payable (to seller)</option>
           </select>
         )}
       >
-        <Table columns={entryColumns} rows={entries} loading={loading} emptyMessage="No invoices recorded." />
+        <Table columns={entryColumns} rows={entries} loading={loading} caption="Invoice register" emptyMessage="No invoices recorded for this leg and period. Change the leg or clear the period to see more." />
       </Card>
     </div>
   );

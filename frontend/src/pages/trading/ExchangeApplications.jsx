@@ -3,6 +3,8 @@ import WriteOnly from '../../components/WriteOnly.jsx';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { Card, Modal, Field, Badge } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
+import { Check } from 'lucide-react';
 
 function fmtAppDate(s) {
   if (!s) return '—';
@@ -14,6 +16,8 @@ function fmtAppDate(s) {
   const mm = String(d.getMinutes()).padStart(2, '0');
   return `${dd}-${months[d.getMonth()]}-${d.getFullYear()} ${hh}:${mm}`;
 }
+
+const STEP_LABEL = { px1: 'PX1', px2: 'PX2', exchange_request: 'Exchange Request', exchange_approval: 'Exchange Approval' };
 
 const COLUMNS = [
   { key: 'application_date', label: 'Application Date' },
@@ -27,9 +31,9 @@ const COLUMNS = [
 export default function ExchangeApplications() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState('application_date');
-  const [sortDir, setSortDir] = useState('desc');
+  const [search, setSearch] = useUrlState('q', '');
+  const [sortKey, setSortKey] = useUrlState('sort', 'application_date');
+  const [sortDir, setSortDir] = useUrlState('dir', 'desc');
   const [actionRow, setActionRow] = useState(null);
   const [decision, setDecision] = useState('APPROVED');
   const [notes, setNotes] = useState('');
@@ -101,14 +105,18 @@ export default function ExchangeApplications() {
   }
 
   const thStyle = {
-    background: '#1e4b7a',
-    color: '#fff',
+    background: 'var(--slate-100)',
+    color: 'var(--text)',
     padding: '10px 12px',
     fontSize: 15,
     fontWeight: 600,
     whiteSpace: 'nowrap',
-    cursor: 'pointer',
-    userSelect: 'none',
+    textAlign: 'left',
+  };
+
+  const sortBtn = {
+    background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit',
+    textAlign: 'inherit', cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap',
   };
 
   const linkAction = {
@@ -124,15 +132,19 @@ export default function ExchangeApplications() {
 
   return (
     <div style={{ padding: 20 }}>
-      <div className="form-section-header" style={{ marginTop: 0, background: '#1e4b7a' }}>
+      <h1 className="form-section-header" style={{ marginTop: 0 }}>
         Power Exchange Applications
-      </div>
+      </h1>
 
       <Card>
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 14 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
             Search:
             <input
+              type="search"
+              name="q"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               style={{ width: 220 }}
               value={search}
@@ -143,7 +155,7 @@ export default function ExchangeApplications() {
         </div>
 
         {message && (
-          <div style={{ marginBottom: 12, fontSize: 14.5, color: 'var(--on-blue)', background: 'var(--t-blue-50)', padding: '8px 12px', borderRadius: 4 }}>
+          <div role="status" style={{ marginBottom: 12, fontSize: 15, color: 'var(--on-blue)', background: 'var(--t-blue-50)', padding: '8px 12px', borderRadius: 4 }}>
             {message}
           </div>
         )}
@@ -152,30 +164,39 @@ export default function ExchangeApplications() {
           <div className="page-loading">Loading applications…</div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr>
                   {COLUMNS.map((c) => (
-                    <th key={c.key} style={thStyle} onClick={() => toggleSort(c.key)}>
-                      {c.label}{' '}
-                      <span style={{ opacity: sortKey === c.key ? 1 : 0.4 }}>
-                        {sortKey === c.key && sortDir === 'asc' ? '▲' : '▼'}
-                      </span>
+                    <th
+                      key={c.key}
+                      scope="col"
+                      style={thStyle}
+                      aria-sort={sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                    >
+                      <button type="button" style={sortBtn} onClick={() => toggleSort(c.key)}>
+                        {c.label}{' '}
+                        <span aria-hidden="true" style={{ opacity: sortKey === c.key ? 1 : 0.4 }}>
+                          {sortKey === c.key && sortDir === 'asc' ? '▲' : '▼'}
+                        </span>
+                      </button>
                     </th>
                   ))}
-                  <th style={thStyle}>Approve/Reject</th>
-                  <th style={thStyle}>Linked bid</th>
-                  <th style={thStyle}>PX1</th>
-                  <th style={thStyle}>PX2</th>
-                  <th style={thStyle}>Exchange Request</th>
-                  <th style={thStyle}>Exchange Approval</th>
+                  <th scope="col" style={thStyle}>Approve/Reject</th>
+                  <th scope="col" style={thStyle}>Linked bid</th>
+                  <th scope="col" style={thStyle}>PX1</th>
+                  <th scope="col" style={thStyle}>PX2</th>
+                  <th scope="col" style={thStyle}>Exchange Request</th>
+                  <th scope="col" style={thStyle}>Exchange Approval</th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
                     <td colSpan={12} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                      No applications found.
+                      {search.trim()
+                        ? `No applications match “${search.trim()}”. Clear the search to see every application.`
+                        : 'No exchange applications are on record yet.'}
                     </td>
                   </tr>
                 ) : filtered.map((r) => (
@@ -193,21 +214,21 @@ export default function ExchangeApplications() {
                     <td style={{ padding: '10px 12px' }}>
                       <WriteOnly><button
                         type="button"
-                        className="btn btn-sm"
-                        style={{ background: '#1e4b7a', color: '#fff', border: 'none', borderRadius: 4, padding: '4px 12px' }}
+                        className="btn btn-sm btn-primary"
+                        aria-label={`Action: approve or reject ${r.application_id}`}
                         onClick={() => { setActionRow(r); setDecision(r.approval_status === 'REJECTED' ? 'REJECTED' : 'APPROVED'); setNotes(r.notes || ''); }}
                       >
                         Action
                       </button></WriteOnly>
                       {r.approval_status !== 'PENDING' && (
-                        <div style={{ fontSize: 14.5, marginTop: 4, color: r.approval_status === 'APPROVED' ? 'var(--on-green)' : 'var(--on-red)' }}>
+                        <div style={{ fontSize: 14, marginTop: 4, color: r.approval_status === 'APPROVED' ? 'var(--on-green)' : 'var(--on-red)' }}>
                           {r.approval_status}
                         </div>
                       )}
                     </td>
                     <td style={{ padding: '10px 12px' }}>
                       {(r.bids || []).length === 0 ? (
-                        <span style={{ color: '#94a3b8', fontSize: 15 }}>—</span>
+                        <span style={{ color: 'var(--slate-400)', fontSize: 15 }}>—</span>
                       ) : r.bids.map((b) => (
                         <div key={b.id} style={{ fontSize: 15, marginBottom: 2 }}>
                           <span style={{ fontFamily: 'ui-monospace, monospace' }}>{b.id}</span>
@@ -218,27 +239,27 @@ export default function ExchangeApplications() {
                         </div>
                       ))}
                       {r.contract_label && (
-                        <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 2 }}>{r.contract_label}</div>
+                        <div style={{ fontSize: 14, color: 'var(--slate-500)', marginTop: 2 }}>{r.contract_label}</div>
                       )}
                     </td>
                     <td style={{ padding: '10px 12px' }}>
-                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'px1')}>
-                        Action{r.px1_status === 'DONE' ? ' ✓' : ''}
+                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'px1')} aria-label={`Action: mark ${STEP_LABEL.px1} done for ${r.application_id}${r.px1_status === 'DONE' ? ' (already done)' : ''}`}>
+                        Action{r.px1_status === 'DONE' && <> <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /></>}
                       </button></WriteOnly>
                     </td>
                     <td style={{ padding: '10px 12px' }}>
-                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'px2')}>
-                        Action{r.px2_status === 'DONE' ? ' ✓' : ''}
+                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'px2')} aria-label={`Action: mark ${STEP_LABEL.px2} done for ${r.application_id}${r.px2_status === 'DONE' ? ' (already done)' : ''}`}>
+                        Action{r.px2_status === 'DONE' && <> <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /></>}
                       </button></WriteOnly>
                     </td>
                     <td style={{ padding: '10px 12px' }}>
-                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'exchange_request')}>
-                        Action{r.exchange_request_status === 'DONE' ? ' ✓' : ''}
+                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'exchange_request')} aria-label={`Action: mark ${STEP_LABEL.exchange_request} done for ${r.application_id}${r.exchange_request_status === 'DONE' ? ' (already done)' : ''}`}>
+                        Action{r.exchange_request_status === 'DONE' && <> <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /></>}
                       </button></WriteOnly>
                     </td>
                     <td style={{ padding: '10px 12px' }}>
-                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'exchange_approval')}>
-                        Action{r.exchange_approval_status === 'DONE' ? ' ✓' : ''}
+                      <WriteOnly><button type="button" style={linkAction} onClick={() => runStep(r, 'exchange_approval')} aria-label={`Action: mark ${STEP_LABEL.exchange_approval} done for ${r.application_id}${r.exchange_approval_status === 'DONE' ? ' (already done)' : ''}`}>
+                        Action{r.exchange_approval_status === 'DONE' && <> <Check size={14} aria-hidden="true" style={{ verticalAlign: '-2px' }} /></>}
                       </button></WriteOnly>
                     </td>
                   </tr>
@@ -250,23 +271,23 @@ export default function ExchangeApplications() {
       </Card>
 
       {actionRow && (
-        <Modal open onClose={() => setActionRow(null)} title={`Approve / Reject — ${actionRow.application_id}`} width={480}>
+        <Modal open onClose={() => setActionRow(null)} title={`Approve / Reject — ${actionRow.application_id}`} width="form">
           <form onSubmit={submitDecision}>
-            <p style={{ fontSize: 14.5, color: 'var(--slate-600)', marginTop: 0 }}>
+            <p style={{ fontSize: 15, color: 'var(--slate-600)', marginTop: 0 }}>
               {actionRow.exchange} · {actionRow.product} · {actionRow.bid_type} · {actionRow.portfolio_id}
             </p>
             <Field label="Decision" required>
-              <select className="input" value={decision} onChange={(e) => setDecision(e.target.value)}>
+              <select name="decision" className="input" value={decision} onChange={(e) => setDecision(e.target.value)}>
                 <option value="APPROVED">Approve</option>
                 <option value="REJECTED">Reject</option>
               </select>
             </Field>
             <Field label="Notes">
-              <textarea className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note" />
+              <textarea name="notes" className="input" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional note" />
             </Field>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
               <button type="button" className="btn btn-outline" onClick={() => setActionRow(null)}>Cancel</button>
-              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Decision'}</button>
             </div>
           </form>
         </Modal>

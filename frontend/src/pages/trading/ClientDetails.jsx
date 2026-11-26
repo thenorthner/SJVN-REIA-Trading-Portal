@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Badge, StatCard, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // The clients the desk trades for. This screen used to show one row reading
 // "Demo Value" in every column — client id, contact person, bank account, IFSC —
@@ -15,8 +16,9 @@ export default function ClientDetails() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [q, setQ] = useState('');
-  const [type, setType] = useState('');
+  // Search and type sit in the URL, so a reload or a shared link keeps the view.
+  const [q, setQ] = useUrlState('q', '');
+  const [type, setType] = useUrlState('type', '');
 
   useEffect(() => {
     api.tradingClients.list()
@@ -48,8 +50,8 @@ export default function ClientDetails() {
       {error && <div className="alert alert-error" role="alert">{error}</div>}
 
       <div className="kpi-grid">
-        <StatCard label="Clients on record" value={fmtNumber(rows.length, 0)} tone="blue" />
-        <StatCard label="Active" value={fmtNumber(active, 0)} tone="green" />
+        <StatCard label="Clients on record" value={fmtNumber(rows.length, 0)} />
+        <StatCard label="Active" value={fmtNumber(active, 0)} />
         <StatCard label="Suspended or inactive" value={fmtNumber(rows.length - active, 0)} tone={rows.length - active ? 'amber' : 'default'} />
       </div>
 
@@ -57,7 +59,7 @@ export default function ClientDetails() {
         <div className="report-toolbar">
           <label className="report-search">
             Type:
-            <select className="input" value={type} onChange={(e) => setType(e.target.value)}>
+            <select className="input" name="client_type" value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">All types</option>
               {TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>
@@ -66,10 +68,13 @@ export default function ClientDetails() {
             Search:
             <input
               type="search"
+              name="q"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Name, id, SLDC, NOAR id"
+              placeholder="Name, id, SLDC, NOAR id…"
             />
           </label>
         </div>
@@ -94,7 +99,7 @@ export default function ClientDetails() {
               {loading ? (
                 <tr><td className="empty-cell" colSpan={10}>Loading the client register…</td></tr>
               ) : shown.length === 0 ? (
-                <tr><td className="empty-cell" colSpan={10}>{rows.length ? 'No client matches this selection' : 'No clients on record'}</td></tr>
+                <tr><td className="empty-cell" colSpan={10}>{rows.length ? 'No client matches this type and search. Clear the search or pick All types to see every client.' : 'No clients on record'}</td></tr>
               ) : shown.map((r, i) => (
                 <tr key={r.id}>
                   <td>{i + 1}</td>

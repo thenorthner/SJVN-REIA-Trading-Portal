@@ -8,6 +8,16 @@ import { showAlert, askConfirm } from '../../lib/dialogs.js';
 
 const EMPTY_FORM = { seller_id: '', start_date: '', end_date: '', quantum_mw: '', expected_tariff: '' };
 
+// Figures sit right-aligned in tabular digits so MW and tariff columns read down cleanly.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
+
+// Green only for capacity still open to consent, amber only for a consent that
+// waits on the desk or the seller; booked, cancelled and rejected are settled facts.
+const AVAILABILITY_TONE = { OPEN: 'success', PARTIALLY_BOOKED: 'primary', FULLY_BOOKED: 'neutral', CANCELLED: 'neutral' };
+const CONSENT_TONE = { CONFIRMED: 'success', PENDING: 'warning', REJECTED: 'neutral' };
+const statusLabel = (s) => String(s || '').replaceAll('_', ' ');
+
 /** MW still uncommitted — only CONFIRMED consents hold capacity, same rule as the API. */
 const remainingMw = (av) => av.quantum_mw - (av.consents || [])
   .filter((c) => c.status === 'CONFIRMED')
@@ -74,7 +84,7 @@ export default function PreTradeBoard() {
       setForm(EMPTY_FORM);
       load();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to declare availability.');
+      setError(err.response?.data?.error || 'Availability not declared. Check the seller, dates and quantum, then try again.');
     }
   }
 
@@ -100,7 +110,7 @@ export default function PreTradeBoard() {
       setConsentForm({ quantum_mw: '', offered_tariff: '', buyer_id: '' });
       load();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to submit consent.');
+      setError(err.response?.data?.error || 'Consent not submitted. Check the buyer and quantum, then try again.');
     }
   }
 
@@ -114,28 +124,18 @@ export default function PreTradeBoard() {
       }
       load();
     } catch (err) {
-      showAlert(err.response?.data?.error || 'Failed to process consent action.');
+      showAlert(err.response?.data?.error || `The consent could not be ${action === 'confirm' ? 'confirmed' : 'rejected'}. Reload the board and try again.`);
     }
   }
-
-  const getStatusColor = (status) => {
-    switch(status) {
-      case 'OPEN': return '#10b981'; // Green
-      case 'PARTIALLY_BOOKED': return '#f59e0b'; // Amber
-      case 'FULLY_BOOKED': return '#3b82f6'; // Blue
-      case 'CANCELLED': return 'var(--slate-500)'; // Slate
-      default: return '#6b7280';
-    }
-  };
 
   return (
     <div>
       <PageHeader
         title="Pre-Trade Board"
-        description="Seller Availability & Buyer Consents"
+        subtitle="Seller availability and buyer consents"
         actions={
           (isTRADING || isSeller) && (
-            <WriteOnly><button onClick={() => setShowCreate(true)} className="btn-primary">
+            <WriteOnly><button type="button" onClick={() => setShowCreate(true)} className="btn btn-primary">
               Declare Availability
             </button></WriteOnly>
           )
@@ -148,10 +148,10 @@ export default function PreTradeBoard() {
           columns={[
             { key: 'seller', header: 'Seller', render: (r) => r.seller_name || r.seller_id },
             { key: 'period', header: 'Period', render: (r) => `${r.start_date} to ${r.end_date}` },
-            { key: 'available_mw', header: 'Available MW', render: (r) => {
+            { key: 'available_mw', header: numHead('Available MW'), render: (r) => {
                 const left = remainingMw(r);
                 return (
-                  <div>
+                  <div style={NUM}>
                     <strong>{fmtNumber(left)} MW</strong>
                     {left !== r.quantum_mw && (
                       <div style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>of {fmtNumber(r.quantum_mw)} declared</div>
@@ -159,9 +159,9 @@ export default function PreTradeBoard() {
                   </div>
                 );
             } },
-            { key: 'tariff', header: 'Expected Tariff (₹)', render: (r) => r.expected_tariff || '—' },
+            { key: 'tariff', header: numHead('Expected Tariff (₹)'), render: (r) => <span style={NUM}>{r.expected_tariff || '—'}</span> },
             { key: 'status', header: 'Status', render: (r) => (
-                <Badge color={getStatusColor(r.status)}>{r.status}</Badge>
+                <Badge type={AVAILABILITY_TONE[r.status] || 'neutral'}>{statusLabel(r.status)}</Badge>
             ) },
             { key: 'consents', header: 'Consents', render: (r) => {
                 if (!r.consents || r.consents.length === 0) return <span style={{ color: 'var(--text-subtle)' }}>None</span>;
@@ -171,11 +171,11 @@ export default function PreTradeBoard() {
                       <div key={c.id} style={{ fontSize: 15, border: '1px solid var(--slate-200)', padding: '4px 8px', borderRadius: 4, background: 'var(--slate-50)' }}>
                         <div><strong>{c.buyer_name}</strong>: {c.quantum_mw} MW @ ₹{c.offered_tariff || r.expected_tariff}</div>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
-                           <Badge color={c.status === 'CONFIRMED' ? '#10b981' : c.status === 'REJECTED' ? '#ef4444' : '#f59e0b'}>{c.status}</Badge>
+                           <Badge type={CONSENT_TONE[c.status] || 'neutral'}>{statusLabel(c.status)}</Badge>
                            {c.status === 'PENDING' && (isTRADING || isSeller) && (
-                             <div style={{ display: 'flex', gap: 4 }}>
-                                <button style={{ fontSize: 14, padding: '2px 4px', cursor: 'pointer', background: '#10b981', color: '#fff', border: 'none', borderRadius: 2 }} onClick={() => handleActionConsent(c.id, 'confirm')}>Confirm</button>
-                                <button style={{ fontSize: 14, padding: '2px 4px', cursor: 'pointer', background: '#ef4444', color: '#fff', border: 'none', borderRadius: 2 }} onClick={() => handleActionConsent(c.id, 'reject')}>Reject</button>
+                             <div style={{ display: 'flex', gap: 6 }}>
+                                <button type="button" className="btn btn-sm btn-primary" aria-label={`Confirm ${c.buyer_name}'s consent for ${c.quantum_mw} MW`} onClick={() => handleActionConsent(c.id, 'confirm')}>Confirm</button>
+                                <button type="button" className="btn btn-sm btn-danger" aria-label={`Reject ${c.buyer_name}'s consent for ${c.quantum_mw} MW`} onClick={() => handleActionConsent(c.id, 'reject')}>Reject</button>
                              </div>
                            )}
                            {c.status === 'CONFIRMED' && c.linked_transaction_id && (
@@ -189,25 +189,29 @@ export default function PreTradeBoard() {
             } },
             { key: 'actions', header: 'Actions', render: (r) => (
                (isBuyer || isTRADING) && (r.status === 'OPEN' || r.status === 'PARTIALLY_BOOKED') ? (
-                  <button className="btn-secondary" style={{ padding: '4px 8px', fontSize: 15 }} onClick={() => setConsentTarget(r)}>
+                  <button type="button" className="btn btn-sm btn-secondary" aria-label={`Submit consent to ${r.seller_name || r.seller_id}`} onClick={() => setConsentTarget(r)}>
                     Submit Consent
                   </button>
                ) : null
             ) }
           ]}
           data={availabilities}
+          caption="Seller availabilities"
+          emptyMessage={(isTRADING || isSeller) ? 'No seller has declared availability yet. Use Declare Availability to post the first one.' : 'No seller has declared availability yet. Offers appear here once a seller posts one.'}
         />
       </Card>
 
       {/* Declare Availability Modal */}
       {showCreate && (
-        <Modal open onClose={() => { setShowCreate(false); setError(''); }} title="Declare Power Availability">
+        <Modal open width="form" onClose={() => { setShowCreate(false); setError(''); }} title="Declare Power Availability">
           <form onSubmit={handleCreate}>
-            {error && <div style={{ color: 'var(--red-strong)', marginBottom: 16 }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--on-red)', marginBottom: 16 }}>{error}</div>}
             
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
-              <Field label="Seller Client">
+              <Field label="Seller Client" required>
                 <select
+                  className="input"
+                  name="seller_id"
                   value={form.seller_id}
                   onChange={(e) => setForm({ ...form, seller_id: e.target.value })}
                   required
@@ -220,24 +224,24 @@ export default function PreTradeBoard() {
               </Field>
               <div />
               
-              <Field label="Start Date">
-                <input type="date" value={form.start_date} onChange={e => setForm({...form, start_date: e.target.value})} required />
+              <Field label="Start Date" required>
+                <input type="date" className="input" name="start_date" value={form.start_date} onChange={e => setForm({...form, start_date: e.target.value})} required />
               </Field>
-              <Field label="End Date">
-                <input type="date" value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} required />
+              <Field label="End Date" required>
+                <input type="date" className="input" name="end_date" min={form.start_date || undefined} value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} required />
               </Field>
               
-              <Field label="Quantum (MW)">
-                <input type="number" step="0.01" min="0" value={form.quantum_mw} onChange={e => setForm({...form, quantum_mw: e.target.value})} required />
+              <Field label="Quantum (MW)" required>
+                <input type="number" inputMode="decimal" className="input" name="quantum_mw" autoComplete="off" step="0.01" min="0" value={form.quantum_mw} onChange={e => setForm({...form, quantum_mw: e.target.value})} required />
               </Field>
-              <Field label="Expected Tariff (₹/unit) [Optional]">
-                <input type="number" step="0.01" value={form.expected_tariff} onChange={e => setForm({...form, expected_tariff: e.target.value})} />
+              <Field label="Expected Tariff (₹/unit), optional">
+                <input type="number" inputMode="decimal" className="input" name="expected_tariff" autoComplete="off" step="0.01" value={form.expected_tariff} onChange={e => setForm({...form, expected_tariff: e.target.value})} />
               </Field>
             </div>
             
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <button type="button" className="btn-secondary" onClick={() => setShowCreate(false)}>Cancel</button>
-              <button type="submit" className="btn-primary">Declare Availability</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(false)}>Cancel</button>
+              <button type="submit" className="btn btn-primary">Declare Availability</button>
             </div>
           </form>
         </Modal>
@@ -245,7 +249,7 @@ export default function PreTradeBoard() {
 
       {/* Submit Consent Modal */}
       {consentTarget && (
-        <Modal open onClose={() => { setConsentTarget(null); setError(''); }} title={`Submit Consent to ${consentTarget.seller_name}`}>
+        <Modal open width="form" onClose={() => { setConsentTarget(null); setError(''); }} title={`Submit Consent to ${consentTarget.seller_name}`}>
           <div style={{ marginBottom: 16, padding: 12, background: 'var(--slate-50)', borderRadius: 6, fontSize: 15.5 }}>
              <div><strong>Available Period:</strong> {consentTarget.start_date} to {consentTarget.end_date}</div>
              <div>
@@ -256,11 +260,13 @@ export default function PreTradeBoard() {
           </div>
           
           <form onSubmit={handleConsentSubmit}>
-            {error && <div style={{ color: 'var(--red-strong)', marginBottom: 16 }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--on-red)', marginBottom: 16 }}>{error}</div>}
             
             <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: 16, marginBottom: 16 }}>
-              <Field label="Buyer Client (Your entity)">
+              <Field label="Buyer Client (your entity)" required>
                 <select
+                  className="input"
+                  name="buyer_id"
                   value={consentForm.buyer_id}
                   onChange={(e) => setConsentForm({ ...consentForm, buyer_id: e.target.value })}
                   required
@@ -271,17 +277,17 @@ export default function PreTradeBoard() {
                   ))}
                 </select>
               </Field>
-              <Field label={`Required Quantum (MW) — max ${fmtNumber(remainingMw(consentTarget))}`}>
-                <input type="number" step="0.01" min="0" max={remainingMw(consentTarget)} value={consentForm.quantum_mw} onChange={e => setConsentForm({...consentForm, quantum_mw: e.target.value})} required />
+              <Field label={`Required Quantum (MW) — max ${fmtNumber(remainingMw(consentTarget))}`} required>
+                <input type="number" inputMode="decimal" className="input" name="quantum_mw" autoComplete="off" step="0.01" min="0" max={remainingMw(consentTarget)} value={consentForm.quantum_mw} onChange={e => setConsentForm({...consentForm, quantum_mw: e.target.value})} required />
               </Field>
               <Field label="Offered Tariff (₹/unit)">
-                <input type="number" step="0.01" value={consentForm.offered_tariff} onChange={e => setConsentForm({...consentForm, offered_tariff: e.target.value})} placeholder={consentTarget.expected_tariff || 'Enter tariff'} />
+                <input type="number" inputMode="decimal" className="input" name="offered_tariff" autoComplete="off" step="0.01" value={consentForm.offered_tariff} onChange={e => setConsentForm({...consentForm, offered_tariff: e.target.value})} placeholder={consentTarget.expected_tariff ? `e.g. ${consentTarget.expected_tariff}…` : 'e.g. 4.50…'} />
               </Field>
             </div>
             
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <button type="button" className="btn-secondary" onClick={() => setConsentTarget(null)}>Cancel</button>
-              <button type="submit" className="btn-primary">Submit Consent</button>
+              <button type="button" className="btn btn-secondary" onClick={() => setConsentTarget(null)}>Cancel</button>
+              <button type="submit" className="btn btn-primary">Submit Consent</button>
             </div>
           </form>
         </Modal>

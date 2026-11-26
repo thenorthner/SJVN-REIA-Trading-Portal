@@ -25,28 +25,32 @@ import { REIA_BETA_TITLE, REIA_PLAYBOOK_URL as PLAYBOOK_URL } from '../../reiaBe
  * Built to GIGW 3.0, DBIM v3 and the DPDP Act 2023.
  */
 
+// Every figure here has to be one SJVN can stand behind. "2,400+ MW tendered",
+// "100% digital" and "3 synchronized exchanges" had no source (HPX is on hold
+// and PXIL returns no SJVN data), so they were replaced by statements of what
+// the portal does. 1,912 MW is NJHPS 1,500 MW + Rampur 412 MW.
 const HERO_STATS = [
-  { 
-    value: '2,400+ MW', 
-    label: 'RE Capacity Tendered & Managed', 
+  {
+    value: 'PPA ⇄ PSA',
+    label: 'Back-to-back contracts, billed both ways',
     icon: Sun,
     colorClass: 'metric-icon-blue'
   },
-  { 
-    value: '1,912 MW', 
-    label: 'Hydro Generating Assets (NJHPS & Rampur)', 
+  {
+    value: '1,912 MW',
+    label: 'Hydro Generating Assets (NJHPS & Rampur)',
     icon: Droplets,
     colorClass: 'metric-icon-green'
   },
-  { 
-    value: '3', 
-    label: 'Synchronized Exchanges (IEX, PXIL, HPX)', 
+  {
+    value: '3-Level',
+    label: 'Maker · Checker · Approver Sign-off',
     icon: BarChart3,
     colorClass: 'metric-icon-purple'
   },
-  { 
-    value: '100% Digital', 
-    label: 'Back-to-Back PPA & PSA Execution', 
+  {
+    value: 'Locked REA',
+    label: 'Bills worked out from the locked energy account',
     icon: FileCheck,
     colorClass: 'metric-icon-orange'
   },
@@ -55,8 +59,8 @@ const HERO_STATS = [
 // The REIA beta shows the REIA desk alone: no hydro station, exchange or other
 // desk is named, so these replace the portal-wide figures.
 const BETA_HERO_STATS = [
-  { value: '2,400+ MW', label: 'RE Capacity Tendered & Managed', icon: Sun, colorClass: 'metric-icon-blue' },
-  { value: '100% Digital', label: 'Back-to-Back PPA & PSA Execution', icon: FileCheck, colorClass: 'metric-icon-green' },
+  { value: 'PPA ⇄ PSA', label: 'Back-to-back contracts, billed both ways', icon: Sun, colorClass: 'metric-icon-blue' },
+  { value: 'Locked REA', label: 'Bills worked out from the locked energy account', icon: FileCheck, colorClass: 'metric-icon-green' },
   { value: '3-Level', label: 'Maker · Checker · Approver Sign-off', icon: ShieldCheck, colorClass: 'metric-icon-purple' },
   { value: 'Beta', label: 'Pre-launch Testing by Invitation', icon: Sparkles, colorClass: 'metric-icon-orange' },
 ];
@@ -208,8 +212,8 @@ const FLAGSHIP_ASSETS = [
   {
     key: 'REIA_PORTFOLIO',
     name: 'REIA National Portfolio',
-    capacity: '2,400+ MW',
-    sub: 'Solar · Wind · Hybrid ISTS',
+    capacity: 'Solar · Wind · Hybrid',
+    sub: 'ISTS-connected, contracted back-to-back',
     basin: 'Pan-India (Rajasthan, Gujarat)',
     badgeColor: '#d97706',
     icon: Sun,
@@ -746,11 +750,11 @@ export default function PublicHome({ beta = false }) {
                 </div>
               </div>
               <a 
-                href="https://www.pmindia.gov.in" 
+                href="https://www.pmindia.gov.in/en/news_updates/national-statement-by-pm-at-cop26-summit-in-glasgow/" 
                 target="_blank" 
                 rel="noopener noreferrer" 
                 className="gigw-pm-quote-source-tag"
-                aria-label="Prime Minister's Office Portal pmindia.gov.in (opens in a new tab)"
+                aria-label="Source: the full statement on pmindia.gov.in (opens in a new tab)"
               >
                 <span>pmindia.gov.in</span>
                 <ExternalLink size={12} aria-hidden="true" />
@@ -780,7 +784,7 @@ export default function PublicHome({ beta = false }) {
             <Scale size={22} color="#8b5cf6" />
             <div>
               <strong>CERC &amp; CVC Norms</strong>
-              <span>Four-eyes validation &amp; tamper-proof trails</span>
+              <span>Four-eyes validation &amp; tamper-evident audit trail</span>
             </div>
           </div>
           <div className="pillar-item">

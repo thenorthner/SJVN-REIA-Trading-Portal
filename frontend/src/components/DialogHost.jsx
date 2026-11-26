@@ -14,7 +14,7 @@ export default function DialogHost() {
   if (!d) return null;
 
   if (d.kind === 'alert') {
-    return <AlertPopup open tone={d.tone} title={d.title} message={lines(d.message)} okLabel="OK" onClose={() => settle(undefined)} />;
+    return <AlertPopup open tone={d.tone} title={d.title} message={lines(d.message)} items={d.items} okLabel={d.items?.length ? undefined : 'OK'} onClose={() => settle(undefined)} />;
   }
   if (d.kind === 'confirm') {
     return (

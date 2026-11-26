@@ -44,7 +44,6 @@ export default function PreRegistrationRequests() {
           label="Registrations on record"
           value={registered == null ? '—' : fmtNumber(registered, 0)}
           hint="Clients already registered"
-          tone="blue"
         />
         <StatCard
           label="Clients on the trading master"

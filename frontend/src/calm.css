@@ -1,0 +1,301 @@
+/* ─────────────────────────── Calm layer ───────────────────────────
+   A quieter, more deliberate surface for the signed-in screens: one serif for
+   page titles, fewer lines, more air, numbers that line up, and the help a
+   newcomer needs (guide bar, cycle strip, simple view). Loaded after
+   styles.css and gigw.css, so it refines them rather than replacing them.
+
+   Body text stays Noto Sans (DBIM v3 s.4.1). Colours come from the theme
+   tokens only, so the dark theme flips with it. Sizes keep the readable scale:
+   body 15px+, secondary 14px, nothing under 12px. */
+
+:root {
+  --font-display: 'Instrument Serif', Georgia, 'Times New Roman', serif;
+  --calm-radius: 14px;
+  --calm-line: color-mix(in srgb, var(--border) 85%, transparent);
+  --calm-ink-soft: var(--text-muted);
+  --calm-accent: var(--dbim-key);
+  --calm-accent-soft: var(--primary-light);
+  --calm-surface-2: var(--slate-50);
+}
+[data-theme="dark"] {
+  --calm-accent: var(--primary);
+}
+
+/* ── Type ── */
+/* Instrument Serif has one weight (400); a heavier weight would make the
+   browser fake a bold, so headings stay at 400 and get their presence from
+   size. It is narrow, so it is used for large headings only. Card and table
+   headings under ~20px stay in Noto Sans, where they read better. */
+.content .page-header h1,
+.calm-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 36px;
+  line-height: 1.1;
+  letter-spacing: 0;
+  color: var(--text);
+  font-optical-sizing: auto;
+}
+/* Every other large heading across the platform: page titles outside the
+   calm layer, section titles, modal titles, sign-in and public pages. */
+h1, h2, .page-title, .modal-header h3, .section-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  letter-spacing: 0;
+  font-synthesis: none;
+}
+/* Hindi, Marathi and Gujarati titles stay in their own Noto Sans face. */
+:lang(hi) :is(h1, h2, .page-title, .modal-header h3, .section-title),
+:lang(mr) :is(h1, h2, .page-title, .modal-header h3, .section-title),
+:lang(gu) :is(h1, h2, .page-title, .modal-header h3, .section-title) {
+  font-family: inherit; font-weight: 700;
+}
+:lang(hi) .content .page-header h1, :lang(mr) .content .page-header h1, :lang(gu) .content .page-header h1 {
+  font-family: inherit; font-weight: 700; font-size: 27px;
+}
+.content .page-subtitle { font-size: 15.5px; color: var(--calm-ink-soft); margin-top: 6px; max-width: 70ch; line-height: 1.5; }
+.content .page-header { margin-bottom: 22px; align-items: flex-end; }
+.content .page-header .page-actions { gap: 8px; }
+
+/* Numbers line up in every table and figure. */
+.content table, .content .stat-value, .content .num { font-variant-numeric: tabular-nums; }
+
+/* ── Content column ── */
+.content { padding-top: 22px; }
+@media (min-width: 1280px) { .content { padding-left: 28px; padding-right: 28px; } }
+
+/* ── Cards: a hairline, no resting shadow, more air ── */
+.content .card {
+  border-radius: var(--calm-radius);
+  border-color: var(--calm-line);
+  box-shadow: none;
+  margin-bottom: 20px;
+}
+.content .card-header { padding: 16px 20px 12px; border-bottom: 0; }
+.content .card-header h3 { font-size: 16.5px; font-weight: 650; letter-spacing: -0.005em; }
+.content .card-body { padding: 8px 20px 20px; }
+.content .card-header + .card-body { padding-top: 4px; }
+
+/* ── Figures ── */
+.content .kpi-grid { gap: 12px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.content .stat-card {
+  border-radius: 12px;
+  border-color: var(--calm-line);
+  box-shadow: none;
+  padding: 16px 18px 15px;
+}
+.content .stat-label { font-size: 14.5px !important; font-weight: 550 !important; color: var(--calm-ink-soft) !important; margin-bottom: 6px; }
+.content .stat-value { font-size: 25px; font-weight: 650; letter-spacing: -0.02em; color: var(--text); }
+.content .stat-card.tone-green .stat-value { color: var(--green); }
+.content .stat-card.tone-red .stat-value { color: var(--red); }
+.content .stat-card.tone-amber .stat-value { color: var(--amber); }
+.content .stat-card.tone-blue .stat-value { color: var(--text); }
+.content .stat-card.clickable:hover, .content .stat-card[role="button"]:hover { border-color: var(--primary); box-shadow: none; transform: none; }
+
+/* ── Tables: quiet header, ruled rows ── */
+.content .data-table th {
+  background: var(--surface);
+  color: var(--calm-ink-soft);
+  font-size: 14px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em;
+  padding: 12px 12px 10px;
+  box-shadow: inset 0 -1px 0 var(--border);
+}
+.content .data-table td { padding: 13px 12px; border-bottom-color: var(--calm-line); }
+.content .data-table tbody tr:hover td { background: var(--calm-surface-2); }
+
+/* ── Buttons ── */
+.content .btn { border-radius: 9px; font-weight: 600; }
+.content .btn-primary { background: var(--calm-accent); border-color: var(--calm-accent); }
+[data-theme="dark"] .content .btn-primary { color: #fff; }
+
+/* ── Tabs: an underline, not boxes ── */
+.content .tabs { border-bottom: 1px solid var(--border); gap: 4px; }
+
+/* ── Sidebar: the cycle's step numbers ── */
+.nav-step {
+  display: inline-grid; place-items: center;
+  width: 20px; height: 20px; flex: 0 0 20px;
+  margin-right: 10px;
+  border-radius: 50%;
+  font-size: 12px; font-weight: 700;
+  color: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  font-variant-numeric: tabular-nums;
+}
+.nav-link.active .nav-step { background: #fff; color: var(--dbim-key); border-color: #fff; }
+
+/* ── Top bar: Simple / Full view ── */
+.view-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer;
+}
+.view-toggle.is-simple { color: var(--calm-accent); border-color: color-mix(in srgb, var(--calm-accent) 35%, var(--border)); background: var(--calm-accent-soft); }
+.view-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+@media (max-width: 1100px) { .view-toggle span { display: none; } .view-toggle { padding: 0 9px; } }
+
+/* ── Guide bar (cycle strip + how this screen works) ── */
+.sg { margin: 0 0 18px; }
+.sg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+.cycle ol { display: flex; align-items: center; list-style: none; margin: 0; padding: 0; gap: 0; flex-wrap: wrap; }
+.cycle-step { display: flex; align-items: center; }
+.cycle-step + .cycle-step::before {
+  content: ''; width: 22px; height: 1px; background: var(--border); margin: 0 4px;
+}
+.cycle-step.done + .cycle-step::before, .cycle-step.done + .cycle-step.here::before { background: color-mix(in srgb, var(--calm-accent) 55%, var(--border)); }
+.cycle-step a {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 5px 9px 5px 5px; border-radius: 999px;
+  color: var(--calm-ink-soft); text-decoration: none; font-size: 14px; font-weight: 550;
+}
+.cycle-step a:hover { color: var(--text); background: var(--calm-surface-2); }
+.cycle-step a:focus-visible { outline: none; box-shadow: var(--ring); }
+.cycle-dot {
+  display: inline-grid; place-items: center;
+  width: 22px; height: 22px; border-radius: 50%;
+  border: 1px solid var(--border); background: var(--surface);
+  font-size: 12px; font-weight: 700; color: var(--calm-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.cycle-step.done .cycle-dot { background: color-mix(in srgb, var(--calm-accent) 14%, var(--surface)); border-color: transparent; color: var(--calm-accent); }
+.cycle-step.here a { color: var(--text); background: var(--calm-accent-soft); }
+.cycle-step.here .cycle-dot { background: var(--calm-accent); border-color: var(--calm-accent); color: #fff; }
+@media (max-width: 900px) { .cycle-label { display: none; } .cycle-step.here .cycle-label { display: inline; } .cycle-step + .cycle-step::before { width: 10px; } }
+
+.sg-toggle {
+  display: inline-flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface);
+  color: var(--text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.sg-toggle:hover { border-color: var(--primary); }
+.sg-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
+.sg-caret { transition: transform 0.18s ease; }
+.sg-toggle.open .sg-caret { transform: rotate(180deg); }
+
+.sg-panel {
+  margin-top: 12px;
+  padding: 18px 20px 16px;
+  border: 1px solid var(--calm-line);
+  border-left: 3px solid var(--calm-accent);
+  border-radius: 12px;
+  background: var(--surface);
+  animation: sgIn 0.18s ease-out;
+}
+@keyframes sgIn { from { transform: translateY(-4px); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sg-panel { animation: none; } .sg-caret { transition: none; } }
+.sg-purpose { margin: 0 0 10px; font-size: 16px; font-weight: 550; color: var(--text); line-height: 1.5; }
+.sg-todo { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 5px; font-size: 15px; line-height: 1.5; color: var(--text); }
+.sg-todo li::marker { color: var(--calm-accent); font-weight: 700; }
+.sg-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--calm-ink-soft); }
+.sg-who { display: inline-flex; align-items: center; gap: 6px; }
+.sg-next, .sg-learn { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; color: var(--calm-accent); text-decoration: none; }
+.sg-next:hover, .sg-learn:hover { text-decoration: underline; }
+.sg-hide {
+  margin-left: auto; border: 0; background: none; padding: 4px 2px;
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--calm-ink-soft); cursor: pointer;
+}
+.sg-hide:hover { color: var(--text); }
+
+/* ── Flow diagrams behind a button ── */
+.flow-reveal { margin-bottom: 18px; }
+.flow-reveal-btn {
+  width: 100%;
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px; border-radius: 12px;
+  border: 1px dashed var(--border); background: transparent;
+  color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.flow-reveal-btn small { font-size: 14px; font-weight: 400; color: var(--calm-ink-soft); }
+.flow-reveal-btn:hover { border-color: var(--primary); border-style: solid; }
+.flow-reveal-btn:focus-visible { outline: none; box-shadow: var(--ring); }
+.flow-reveal-caret { margin-left: auto; transition: transform 0.18s ease; }
+.flow-reveal-btn[aria-expanded="true"] .flow-reveal-caret { transform: rotate(180deg); }
+.flow-reveal.shown .flow-reveal-btn { margin-bottom: 12px; }
+
+/* ── Disclosure for advanced form fields and extra figures ── */
+.calm-more { margin: 6px 0 14px; border: 1px solid var(--calm-line); border-radius: 12px; background: var(--surface); }
+.calm-more > summary {
+  list-style: none; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  padding: 12px 16px; font-size: 15px; font-weight: 600; color: var(--text);
+}
+.calm-more > summary::-webkit-details-marker { display: none; }
+.calm-more > summary::after { content: '+'; margin-left: auto; font-size: 18px; color: var(--calm-ink-soft); }
+.calm-more[open] > summary::after { content: '−'; }
+.calm-more > summary small { font-weight: 400; color: var(--calm-ink-soft); font-size: 14px; }
+.calm-more > summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 12px; }
+.calm-more-body { padding: 4px 16px 16px; }
+
+/* ── Last sign-in: a quiet line, not a banner ── */
+.gigw-lastlogin:not(.is-warning) { background: transparent; border-color: var(--calm-line); color: var(--calm-ink-soft); font-size: 14px; padding-top: 6px; padding-bottom: 6px; }
+.nav-step.is-home { border-style: dashed; opacity: 0.6; }
+
+/* The title keeps its line; a long row of actions wraps under it instead. */
+.content .page-header > div:first-child { flex: 1 1 520px; }
+.content .page-header h1 { text-wrap: balance; }
+.content .page-header .page-actions { align-self: flex-end; }
+
+/* Selected filter chip on the dark theme: navy text on a navy tint was 2:1. */
+[data-theme="dark"] .nb-chip.active { color: var(--text); }
+
+/* A cell of plain text (an invoice or contract number, a date, an amount)
+   stays on one line. A cell built of parts (a name over its contract, a link
+   and a note) may wrap at spaces, so a long name does not push the table past
+   its card. Status pills and buttons never break. */
+.content .report-table td { padding-left: 9px; padding-right: 9px; }
+.content .data-table td:has(> *), .content .report-table td:has(> *) { white-space: normal; overflow-wrap: normal; }
+.content .data-table td .badge, .content .report-table td .badge,
+.content .data-table td .btn, .content .report-table td .btn,
+.content .data-table td.num, .content .report-table td.num { white-space: nowrap; }
+/* Headers may take two lines, so a column is as wide as its figures, not its title. */
+.content .data-table th, .content .report-table th { white-space: normal; vertical-align: bottom; }
+.content .report-table thead th { padding-left: 9px; padding-right: 9px; }
+/* A figure's note under it ("128 chargeable days") may wrap; the figure does not. */
+.content .report-table td > .audit-muted, .content .data-table td > .audit-muted { white-space: normal; }
+
+/* ── Phone widths (25-Nov-2026) ──────────────────────────────────────────────
+   At 375px, Payment Monitoring, Compliance and Verification ran wider than the
+   screen, and .main-col clips sideways (overflow-x: hidden), so the right half
+   of their cards and filter buttons could not be reached at all.
+   - A grid track of 1fr is minmax(auto, 1fr): a card holding a wide table
+     claimed the table's full width. min-width: 0 lets the card shrink to the
+     column and the table scroll inside its own .table-wrap instead.
+   - The filter button group in a report toolbar never wrapped; now it does.
+   - Wrappers around tables scroll sideways inside their card.
+   - Payment Monitoring's two tables (.pm-split) split 2:3 when side by side, so
+     at 1440 the by-buyer table still shows in full as it did before, and
+     between 981 and ~1320px it scrolls in its card instead of running the page
+     wide (it ran 1036px in a 744px column at 1024).
+   - The wrapper rule is screen-only so print keeps styles.css's overflow: visible. */
+.content .grid-2 > *, .content .grid-3 > *,
+.content .kpi-grid > *, .content .report-toolbar > * { min-width: 0; }
+@media (min-width: 981px) {
+  .content .grid-2.pm-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+}
+@media screen {
+  .content .table-wrap, .content .report-table-wrap { max-width: 100%; overflow-x: auto; }
+}
+/* .btn clips its overflow, which lets a flex row squeeze it below its own
+   words ("Verify selected (0)" beside a long note, cut to 123/140px even at
+   1440); hold it at its words. On a phone, where it may wrap, its longest word. */
+.content .btn { min-width: min-content; }
+@media (max-width: 640px) {
+  .content .report-toolbar .export-group,
+  .content .page-actions { flex-wrap: wrap; }
+  /* A button too long for the phone (a dispute category with its count and
+     amount, "Verify selected (0)") wraps onto two lines instead of being cut
+     off. Buttons inside table cells keep their one line (rule above). */
+  .content .btn { white-space: normal; max-width: 100%; text-align: center; }
+  .content .report-search, .content .report-search .input { max-width: 100%; min-width: 0; }
+  .content .report-search { flex-wrap: wrap; }
+  .content .card, .content .card-body { min-width: 0; }
+}

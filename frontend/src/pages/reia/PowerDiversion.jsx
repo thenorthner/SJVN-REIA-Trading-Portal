@@ -169,7 +169,7 @@ export default function PowerDiversion() {
       <DefaultDashboard refresh={rows} />
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} emptyMessage={loading ? 'Loading...' : 'No diversions recorded.'} />
+        <Table columns={columns} rows={loading ? [] : rows} emptyMessage={loading ? 'Loading…' : 'No diversions recorded.'} />
       </Card>
 
       <DiversionPnl refresh={rows} />
@@ -188,7 +188,7 @@ export default function PowerDiversion() {
         <form onSubmit={save} noValidate>
           <Field label="PSA Contract (defaulting buyer)">
             <select required value={form.contract_id} onChange={(e) => setForm({ ...form, contract_id: e.target.value })}>
-              <option value="">Select PSA...</option>
+              <option value="">Select PSA…</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no}</option>)}
             </select>
           </Field>

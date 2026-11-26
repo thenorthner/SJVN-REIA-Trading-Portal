@@ -115,32 +115,33 @@ export default function MmrExcelUploader() {
             <>
               <div style={{ display: 'grid', gap: 14, maxWidth: 480, margin: '0 auto' }}>
                 <div style={row}>
-                  <label htmlFor="mmr-month" style={{ fontSize: 14.5, fontWeight: 600 }}>
+                  <label htmlFor="mmr-month" style={{ fontSize: 15, fontWeight: 600 }}>
                     Month<span style={{ color: 'var(--on-red)' }}> *</span>
                   </label>
-                  <select id="mmr-month" className="input" value={month} onChange={(e) => setMonth(e.target.value)}>
+                  <select id="mmr-month" name="month" className="input" value={month} onChange={(e) => setMonth(e.target.value)}>
                     <option value="">---- Select ----</option>
                     {MONTHS.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                   </select>
                 </div>
 
                 <div style={row}>
-                  <label htmlFor="mmr-year" style={{ fontSize: 14.5, fontWeight: 600 }}>
+                  <label htmlFor="mmr-year" style={{ fontSize: 15, fontWeight: 600 }}>
                     Year<span style={{ color: 'var(--on-red)' }}> *</span>
                   </label>
-                  <select id="mmr-year" className="input" value={year} onChange={(e) => setYear(e.target.value)}>
+                  <select id="mmr-year" name="year" className="input" value={year} onChange={(e) => setYear(e.target.value)}>
                     <option value="">---- Select ----</option>
                     {yearOptions().map((y) => <option key={y} value={y}>{y}</option>)}
                   </select>
                 </div>
 
                 <div style={row}>
-                  <label htmlFor="mmr-file" style={{ fontSize: 14.5, fontWeight: 600 }}>
+                  <label htmlFor="mmr-file" style={{ fontSize: 15, fontWeight: 600 }}>
                     Upload Excel<span style={{ color: 'var(--on-red)' }}> *</span>
                   </label>
                   <div style={{ minWidth: 0 }}>
                     <input
                       id="mmr-file"
+                      name="mmr_file"
                       ref={fileRef}
                       type="file"
                       accept=".xlsx,.xls,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
@@ -152,7 +153,7 @@ export default function MmrExcelUploader() {
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'center', marginTop: 20 }}>
-                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Reading the report…' : 'Submit'}</button>
+                <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Reading the report…' : 'Upload Report'}</button>
               </div>
             </>
           )}
@@ -161,13 +162,13 @@ export default function MmrExcelUploader() {
 
       {recent.length > 0 && (
         <Card style={{ marginTop: 16 }}>
-          <strong style={{ fontSize: 14.5 }}>Recent MMR uploads</strong>
+          <strong style={{ fontSize: 15 }}>Recent MMR uploads</strong>
           <div style={{ overflowX: 'auto', marginTop: 8 }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr style={{ background: 'var(--slate-100)' }}>
                   {['Id', 'Period', 'File', 'Figures read', 'Status', 'Uploaded'].map((h) => (
-                    <th key={h} scope="col" style={{ padding: '6px 8px', textAlign: 'left' }}>{h}</th>
+                    <th key={h} scope="col" style={{ padding: '6px 8px', textAlign: h === 'Figures read' ? 'right' : 'left' }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -177,7 +178,7 @@ export default function MmrExcelUploader() {
                     <td style={{ padding: '6px 8px', fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{r.id}</td>
                     <td style={{ padding: '6px 8px' }}>{r.revision_no || '—'}</td>
                     <td style={{ padding: '6px 8px', minWidth: 160, overflowWrap: 'break-word' }}>{r.filename}</td>
-                    <td style={{ padding: '6px 8px' }}>{r.status === 'PROCESSED' ? r.row_count : '—'}</td>
+                    <td style={{ padding: '6px 8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{r.status === 'PROCESSED' ? r.row_count : '—'}</td>
                     <td style={{ padding: '6px 8px' }}>
                       {r.status === 'SUBMITTED' ? <Badge type="neutral">Name only</Badge>
                         : r.status === 'PROCESSED' ? <Badge type="success">Loaded</Badge>

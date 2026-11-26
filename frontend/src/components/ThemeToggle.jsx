@@ -25,7 +25,7 @@ export default function ThemeToggle({ variant = 'header', showLabel = false, cla
           fontSize: 14,
           fontWeight: 600,
           cursor: 'pointer',
-          transition: 'all 0.2s ease',
+          transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
           backdropFilter: 'blur(8px)',
         }}
       >
@@ -57,7 +57,7 @@ export default function ThemeToggle({ variant = 'header', showLabel = false, cla
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        transition: 'all 0.2s ease',
+        transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
       }}
     >
       {isDark ? (

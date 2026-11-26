@@ -217,7 +217,7 @@ export default function MacroEnergyGrid3D({
                 fontSize: 14.5,
                 fontWeight: 600,
                 cursor: 'pointer',
-                transition: 'all 0.2s',
+                transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
               }}
             >
               Capacity Flow (MW)
@@ -234,7 +234,7 @@ export default function MacroEnergyGrid3D({
                 fontSize: 14.5,
                 fontWeight: 600,
                 cursor: 'pointer',
-                transition: 'all 0.2s',
+                transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
               }}
             >
               Revenue & Margin (₹)
@@ -306,7 +306,7 @@ export default function MacroEnergyGrid3D({
                     padding: '10px 12px',
                     cursor: 'pointer',
                     transform: isHovered || isSelected ? 'translateX(4px) scale(1.02)' : 'none',
-                    transition: 'all 0.25s ease',
+                    transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
@@ -516,7 +516,7 @@ export default function MacroEnergyGrid3D({
                     padding: '10px 12px',
                     cursor: 'pointer',
                     transform: isHovered || isSelected ? 'translateX(-4px) scale(1.02)' : 'none',
-                    transition: 'all 0.25s ease',
+                    transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>

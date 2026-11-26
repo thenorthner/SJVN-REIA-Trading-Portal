@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { TrendingUp, TrendingDown, Minus, Play, Pause, RefreshCw, BarChart2, ShieldCheck, Activity } from 'lucide-react';
+import { TrendingUp, TrendingDown, Minus, Play, Pause, Activity } from 'lucide-react';
 import { useGigw } from '../gigw/GigwContext.jsx';
 
 /**
- * Live Power Market Ticker (IEX / PXIL / HPX MCP Ticker)
- * Fetches verified trading records from /api/public/market-ticker.
- * Displays real-time Market Clearing Prices (MCP ₹/kWh), cleared volume (MW),
- * and day-over-day price movements (▲ / ▼).
+ * Exchange price ticker (IEX / PXIL / HPX market clearing prices).
+ * Reads /api/public/market-ticker once a minute and shows the latest cleared
+ * day's Market Clearing Price (MCP ₹/kWh), cleared volume (MW) and the change
+ * from the previous cleared day. The prices are a day's clearing results, not
+ * a live feed, so the copy says "exchange prices", not "live" or "telemetry".
  *
  * Compliant with WCAG 2.2.2 (Pause / Stop / Hide for scrolling content)
  * and GIGW 3.0 / UX4G accessibility standards.
@@ -16,7 +17,12 @@ export default function LiveMarketTicker() {
   const [data, setData] = useState({ rates: [], latest_date: null, prev_date: null, total_volume_mw: 0 });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [isPaused, setIsPaused] = useState(false);
+  // Two reasons to stop the scroll. A press of Pause holds until Resume is
+  // pressed; pointer or focus inside the strip holds only while it is there.
+  // Leaving the strip never undoes a manual Pause (WCAG 2.2.2).
+  const [manualPaused, setManualPaused] = useState(false);
+  const [hoverPaused, setHoverPaused] = useState(false);
+  const isPaused = manualPaused || hoverPaused;
 
   useEffect(() => {
     let mounted = true;
@@ -60,6 +66,8 @@ export default function LiveMarketTicker() {
     }
   };
 
+  // Fixed deep fills, not theme tokens: the tag text is white in both themes,
+  // and the tokens lighten in dark mode, which would drop that contrast.
   const getExchangeColor = (exchange) => {
     switch (exchange) {
       case 'IEX': return { bg: '#e0f2fe', text: '#0369a1', border: '#bae6fd', badge: '#0369a1' };
@@ -72,8 +80,8 @@ export default function LiveMarketTicker() {
   if (loading && !data.rates.length) {
     return (
       <div className="market-ticker-skeleton" aria-live="polite">
-        <Activity size={16} className="animate-spin text-sky-600" />
-        <span>{lang === 'hi' ? 'लाइव पावर मार्केट डेटा लोड हो रहा है...' : 'Loading verified exchange market telemetry...'}</span>
+        <Activity size={16} className="animate-spin text-sky-600" aria-hidden="true" />
+        <span>{lang === 'hi' ? 'एक्सचेंज दरें लोड हो रही हैं…' : 'Loading exchange prices…'}</span>
       </div>
     );
   }
@@ -89,27 +97,27 @@ export default function LiveMarketTicker() {
     <div 
       className="market-ticker-container" 
       role="region" 
-      aria-label={lang === 'hi' ? 'लाइव पावर मार्केट दर टिकर' : 'Live Power Market Rates Ticker'}
+      aria-label={lang === 'hi' ? 'पावर एक्सचेंज दरें' : 'Power exchange clearing prices'}
     >
       <div className="market-ticker-shell">
-        {/* Sovereign Header Badge */}
+        {/* What the strip shows and for which cleared day */}
         <div className="market-ticker-badge">
-          <div className="ticker-pulse-dot" aria-hidden="true" />
+          {/* No pulsing "live" dot: these are a cleared day's results, not a feed. */}
           <span className="ticker-badge-title">
             {lang === 'hi' 
-              ? 'पावर मार्केट टेलीमेट्री' 
+              ? 'एक्सचेंज दरें'
               : lang === 'gu'
-              ? 'પાવર માર્કેટ ટેલિમેટ્રી'
+              ? 'એક્સચેન્જ દરો'
               : lang === 'mr'
-              ? 'पॉवर मार्केट टेलिमेट्री'
-              : 'POWER MARKET TELEMETRY'}
+              ? 'एक्सचेंज दर'
+              : 'EXCHANGE PRICES'}
           </span>
           <span className="ticker-date-pill" title={`Cleared date: ${latest_date}`}>
             {formatDate(latest_date)}
           </span>
           {total_volume_mw > 0 && (
-            <span className="ticker-volume-pill" title="Total cleared volume today">
-              {lang === 'hi' ? `वॉल्यूम: ${total_volume_mw.toLocaleString()} MW` : `Vol: ${total_volume_mw.toLocaleString()} MW`}
+            <span className="ticker-volume-pill" title={`Total cleared volume on ${formatDate(latest_date)}`}>
+              {lang === 'hi' ? `वॉल्यूम: ${total_volume_mw.toLocaleString('en-IN')} MW` : `Vol: ${total_volume_mw.toLocaleString('en-IN')} MW`}
             </span>
           )}
         </div>
@@ -117,10 +125,10 @@ export default function LiveMarketTicker() {
         {/* Marquee Ticker Track */}
         <div 
           className="market-ticker-viewport"
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
-          onFocus={() => setIsPaused(true)}
-          onBlur={() => setIsPaused(false)}
+          onMouseEnter={() => setHoverPaused(true)}
+          onMouseLeave={() => setHoverPaused(false)}
+          onFocus={() => setHoverPaused(true)}
+          onBlur={() => setHoverPaused(false)}
         >
           <div 
             className={`market-ticker-track ${isPaused ? 'is-paused' : ''}`}
@@ -137,6 +145,8 @@ export default function LiveMarketTicker() {
                 <div 
                   key={`${item.exchange}-${item.product}-${idx}`} 
                   className="market-ticker-item"
+                  // The second copy only fills the loop; a screen reader reads each price once.
+                  aria-hidden={idx >= rates.length ? 'true' : undefined}
                   title={`${item.exchange} ${item.product} | MCP: ₹${item.mcp_rate}/kWh | Volume: ${item.volume_mw} MW | Min: ₹${item.min_rate || '—'}, Max: ₹${item.max_rate || '—'}`}
                 >
                   <span 
@@ -157,18 +167,18 @@ export default function LiveMarketTicker() {
 
                   {diffVal !== 0 ? (
                     <span className={`ticker-delta ${isUp ? 'is-up' : 'is-down'}`}>
-                      {isUp ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                      <span>{isUp ? `+₹${diffVal.toFixed(2)}` : `-₹${Math.abs(diffVal).toFixed(2)}`}</span>
+                      {isUp ? <TrendingUp size={13} aria-hidden="true" /> : <TrendingDown size={13} aria-hidden="true" />}
+                      <span>{isUp ? `+₹${diffVal.toFixed(2)}` : `−₹${Math.abs(diffVal).toFixed(2)}`}</span>
                     </span>
                   ) : (
                     <span className="ticker-delta is-flat">
-                      <Minus size={13} />
+                      <Minus size={13} aria-hidden="true" />
                       <span>₹0.00</span>
                     </span>
                   )}
 
                   <span className="ticker-vol-tag">
-                    {Math.round(item.volume_mw).toLocaleString()} MW
+                    {Math.round(item.volume_mw).toLocaleString('en-IN')} MW
                   </span>
 
                   <span className="ticker-divider" aria-hidden="true">•</span>
@@ -183,11 +193,11 @@ export default function LiveMarketTicker() {
           <button
             type="button"
             className="ticker-ctrl-btn"
-            onClick={() => setIsPaused(!isPaused)}
-            aria-label={isPaused ? (lang === 'hi' ? 'स्क्रोलिंग शुरू करें' : 'Resume ticker scrolling') : (lang === 'hi' ? 'स्क्रोलिंग रोकें' : 'Pause ticker scrolling')}
-            title={isPaused ? 'Resume ticker scrolling' : 'Pause ticker scrolling'}
+            onClick={() => setManualPaused(p => !p)}
+            aria-label={manualPaused ? (lang === 'hi' ? 'स्क्रोलिंग शुरू करें' : 'Resume ticker scrolling') : (lang === 'hi' ? 'स्क्रोलिंग रोकें' : 'Pause ticker scrolling')}
+            title={manualPaused ? 'Resume ticker scrolling' : 'Pause ticker scrolling'}
           >
-            {isPaused ? <Play size={13} /> : <Pause size={13} />}
+            {manualPaused ? <Play size={13} aria-hidden="true" /> : <Pause size={13} aria-hidden="true" />}
           </button>
         </div>
       </div>

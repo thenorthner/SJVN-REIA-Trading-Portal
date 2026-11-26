@@ -30,7 +30,7 @@ export default function DailyScheduleEntry() {
     setError('');
     setSuccess(null);
     if (!form.buyer_contract || !form.seller_contract || !form.delivery_from) {
-      setError('Buyer Contract, Seller Contract and Delivery From are required');
+      setError('Fill in Buyer Contract, Seller Contract and Delivery From, then save again.');
       return;
     }
     setBusy(true);
@@ -39,7 +39,7 @@ export default function DailyScheduleEntry() {
       setSuccess(created);
       setForm(EMPTY);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to save schedule entry.');
+      setError(err.response?.data?.error || 'The schedule entry was not saved. Check the fields and save again.');
     } finally {
       setBusy(false);
     }
@@ -47,35 +47,35 @@ export default function DailyScheduleEntry() {
 
   return (
     <div style={{ padding: 20, maxWidth: 820, margin: '0 auto' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
         <h1 style={{ margin: 0, fontSize: 22 }}>Daily Schedule Entry</h1>
-        <Link to="/reports/daily-schedule" style={{ color: 'var(--on-blue)', fontSize: 14.5 }}>Daily Schedule Report →</Link>
+        <Link to="/reports/daily-schedule" style={{ color: 'var(--on-blue)', fontSize: 14.5 }}>Daily Schedule Report <span aria-hidden="true">→</span></Link>
       </div>
       <Card>
         <form onSubmit={handleSubmit}>
           <div className="form-section-header" style={{ marginTop: 0 }}>Schedule Details</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 16 }}>
             <Field label="Buyer Contract" required>
-              <input className="input" value={form.buyer_contract} onChange={(e) => set('buyer_contract', e.target.value)} required />
+              <input className="input" name="buyer_contract" autoComplete="off" spellCheck={false} value={form.buyer_contract} onChange={(e) => set('buyer_contract', e.target.value)} required />
             </Field>
             <Field label="Seller Contract" required>
-              <input className="input" value={form.seller_contract} onChange={(e) => set('seller_contract', e.target.value)} required />
+              <input className="input" name="seller_contract" autoComplete="off" spellCheck={false} value={form.seller_contract} onChange={(e) => set('seller_contract', e.target.value)} required />
             </Field>
             <Field label="Delivery From" required>
-              <input type="date" className="input" value={form.delivery_from} onChange={(e) => set('delivery_from', e.target.value)} required />
+              <input type="date" name="delivery_from" autoComplete="off" className="input" value={form.delivery_from} onChange={(e) => set('delivery_from', e.target.value)} required />
             </Field>
             <Field label="Delivery To">
-              <input type="date" className="input" value={form.delivery_to} onChange={(e) => set('delivery_to', e.target.value)} />
+              <input type="date" name="delivery_to" autoComplete="off" className="input" min={form.delivery_from || undefined} value={form.delivery_to} onChange={(e) => set('delivery_to', e.target.value)} />
             </Field>
-            <Field label="Seller Availability">
-              <input type="number" step="any" className="input" value={form.seller_availability} onChange={(e) => set('seller_availability', e.target.value)} />
+            <Field label="Seller Availability (MW)">
+              <input type="number" step="any" inputMode="decimal" name="seller_availability" autoComplete="off" className="input" value={form.seller_availability} onChange={(e) => set('seller_availability', e.target.value)} />
             </Field>
-            <Field label="Buyer Request">
-              <input type="number" step="any" className="input" value={form.buyer_request} onChange={(e) => set('buyer_request', e.target.value)} />
+            <Field label="Buyer Request (MW)">
+              <input type="number" step="any" inputMode="decimal" name="buyer_request" autoComplete="off" className="input" value={form.buyer_request} onChange={(e) => set('buyer_request', e.target.value)} />
             </Field>
           </div>
           <Field label="Remarks">
-            <input className="input" value={form.remarks} onChange={(e) => set('remarks', e.target.value)} />
+            <input className="input" name="remarks" autoComplete="off" value={form.remarks} onChange={(e) => set('remarks', e.target.value)} />
           </Field>
           {error && <div role="alert" style={{ color: 'var(--red-deep)', marginTop: 12 }}>{error}</div>}
           {success && (
@@ -85,7 +85,7 @@ export default function DailyScheduleEntry() {
           )}
           <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 20 }}>
             <button type="button" className="btn btn-outline" onClick={() => navigate(-1)} disabled={busy}>Close</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Submit'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Schedule Entry'}</button>
           </div>
         </form>
       </Card>

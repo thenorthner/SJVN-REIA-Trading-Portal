@@ -87,7 +87,6 @@ function RunSummary({ detail }) {
         label={`Forecast for ${fmtDate(next.date)}`}
         value={`${rs(next.forecast)}/kWh`}
         hint={next.lower != null ? `80% range ${rs(next.lower)} – ${rs(next.upper)}` : 'No range: too little history to test against'}
-        tone="blue"
       />
       <StatCard
         label={`Average over ${run.horizon_days} day${run.horizon_days === 1 ? '' : 's'}`}
@@ -106,7 +105,6 @@ function RunSummary({ detail }) {
         hint={realised.scored_days
           ? `${realised.scored_days} of ${points.length} days cleared${realised.within_band_pct != null ? ` · ${fmtNumber(realised.within_band_pct, 0)}% inside the range` : ''}`
           : `None of the ${points.length} days has a price loaded yet`}
-        tone={realised.scored_days ? 'green' : 'default'}
       />
     </div>
   );
@@ -131,7 +129,7 @@ function BlockCard({ detail, onDate }) {
       actions={(
         <label className="report-search">
           Day
-          <select className="input" style={{ width: 170 }} value={blocks.date} onChange={(e) => onDate(e.target.value)}>
+          <select name="block-date" className="input" style={{ width: 170 }} value={blocks.date} onChange={(e) => onDate(e.target.value)}>
             {blocks.dates.map((d) => <option key={d} value={d}>{weekday(d)} {fmtDate(d)}</option>)}
           </select>
         </label>
@@ -302,7 +300,7 @@ function AccuracyTab({ accuracy }) {
   return (
     <>
       <div className="kpi-grid">
-        <StatCard label="Days scored" value={`${fmtNumber(summary.scored_days, 0)} of ${fmtNumber(summary.forecast_days, 0)}`} hint={summary.awaiting_days ? `${summary.awaiting_days} still waiting for a price` : 'Every forecast day has cleared'} tone="blue" />
+        <StatCard label="Days scored" value={`${fmtNumber(summary.scored_days, 0)} of ${fmtNumber(summary.forecast_days, 0)}`} hint={summary.awaiting_days ? `${summary.awaiting_days} still waiting for a price` : 'Every forecast day has cleared'} />
         <StatCard label="MAPE" value={pct(summary.mape)} hint="Mean absolute % error, day by day" />
         <StatCard label="Bias" value={summary.bias != null ? `${signedRs(summary.bias)}/kWh` : '—'} hint="Above zero: forecasts ran high" />
         <StatCard label="Inside the 80% range" value={pct(summary.within_band_pct)} hint="Near 80% means the range is honest" tone={summary.within_band_pct != null && Math.abs(summary.within_band_pct - 80) > 15 ? 'amber' : 'default'} />
@@ -377,18 +375,26 @@ function RunsTab({ runs, currentId, onOpen }) {
               <th scope="col">Made</th>
               <th scope="col">Model</th>
               <th scope="col">Prices up to</th>
-              <th scope="col">Forecasts</th>
+              <th scope="col">Forecasts for</th>
               <th scope="col" className="num">Backtest MAPE</th>
               <th scope="col" className="num">Against actual</th>
             </tr>
           </thead>
           <tbody>
             {runs.length === 0 ? (
-              <tr><td className="empty-cell" colSpan={6}>No forecast has been made for this series.</td></tr>
+              <tr><td className="empty-cell" colSpan={6}>No forecast has been made for this series. Make one from the controls above once prices are loaded.</td></tr>
             ) : runs.map((r) => (
               <tr key={r.id} onClick={() => onOpen(r.id)} style={{ cursor: 'pointer' }}>
                 <td>
-                  {fmtDateTime(r.created_at)}
+                  {/* The row opens the run on a click; the date is the keyboard way in. */}
+                  <button
+                    type="button"
+                    className="btn-link"
+                    aria-label={`Open the forecast run made ${fmtDateTime(r.created_at)}`}
+                    onClick={(e) => { e.stopPropagation(); onOpen(r.id); }}
+                  >
+                    {fmtDateTime(r.created_at)}
+                  </button>
                   {r.id === currentId && <> <Badge type="primary">Showing</Badge></>}
                   <div className="audit-muted">{r.trigger_type === 'SCHEDULED' ? 'Scheduled' : (r.created_by_name || 'Desk')}</div>
                 </td>
@@ -445,7 +451,7 @@ function UploadModal({ open, onClose, defaults, onLoaded }) {
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Load an exchange price file" width={620}>
+    <Modal open={open} onClose={onClose} title="Load an exchange price file" width="form">
       <form onSubmit={submit}>
         <p className="audit-muted" style={{ marginTop: 0 }}>
           The exchange's own block-wise download — one row per 15-minute block with its clearing price (MCP) and volume
@@ -453,31 +459,30 @@ function UploadModal({ open, onClose, defaults, onLoaded }) {
           {' '}
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            style={{ padding: 0, textDecoration: 'underline' }}
+            className="btn-link"
             onClick={() => api.marketForecast.priceFileTemplate()
               .then((blob) => saveBlob(blob, 'exchange_price_file_template.csv'))
-              .catch(() => setFailure({ error: 'The template could not be downloaded.' }))}
+              .catch(() => setFailure({ error: 'The template could not be downloaded. Try again in a moment.' }))}
           >
             Download a blank template
           </button>
         </p>
         <div className="form-grid">
           <Field label="Exchange" required>
-            <select value={form.exchange} onChange={(e) => setForm({ ...form, exchange: e.target.value })}>
+            <select name="exchange" value={form.exchange} onChange={(e) => setForm({ ...form, exchange: e.target.value })}>
               {['IEX', 'PXIL', 'HPX'].map((x) => <option key={x}>{x}</option>)}
             </select>
           </Field>
           <Field label="Product" required>
-            <select value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>
+            <select name="product" value={form.product} onChange={(e) => setForm({ ...form, product: e.target.value })}>
               {['DAM', 'GDAM', 'RTM'].map((x) => <option key={x}>{x}</option>)}
             </select>
           </Field>
           <Field label="Delivery date (if the file has no date column)">
-            <input type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+            <input type="date" name="delivery-date" autoComplete="off" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
           </Field>
           <Field label="File" required>
-            <input type="file" accept=".xls,.xlsx,.csv" onChange={(e) => setForm({ ...form, file: e.target.files?.[0] || null })} />
+            <input type="file" name="price-file" accept=".xls,.xlsx,.csv" onChange={(e) => setForm({ ...form, file: e.target.files?.[0] || null })} />
           </Field>
         </div>
 
@@ -629,13 +634,13 @@ export default function MarketForecasting() {
         <div className="report-criteria">
           <label className="report-search">
             Exchange
-            <select className="input" style={{ width: 110 }} value={sel.exchange} onChange={(e) => choose({ exchange: e.target.value })}>
+            <select name="exchange" className="input" style={{ width: 110 }} value={sel.exchange} onChange={(e) => choose({ exchange: e.target.value })}>
               {['IEX', 'PXIL', 'HPX'].map((x) => <option key={x}>{x}</option>)}
             </select>
           </label>
           <label className="report-search">
             Product
-            <select className="input" style={{ width: 170 }} value={sel.product} onChange={(e) => choose({ product: e.target.value })}>
+            <select name="product" className="input" style={{ width: 170 }} value={sel.product} onChange={(e) => choose({ product: e.target.value })}>
               {['DAM', 'GDAM', 'RTM'].map((p) => <option key={p} value={p}>{productLabel(p)}</option>)}
             </select>
           </label>
@@ -644,19 +649,19 @@ export default function MarketForecasting() {
               <label className="report-search">
                 Days ahead
                 <input
-                  type="number" min={1} max={meta?.max_horizon_days || 31} className="input" style={{ width: 80 }}
+                  type="number" name="horizon-days" inputMode="numeric" autoComplete="off" min={1} max={meta?.max_horizon_days || 31} className="input" style={{ width: 80 }}
                   value={form.horizon_days} onChange={(e) => setForm({ ...form, horizon_days: e.target.value })}
                 />
               </label>
               <label className="report-search">
                 Model
-                <select className="input" style={{ width: 230 }} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
+                <select name="model" className="input" style={{ width: 230 }} value={form.model} onChange={(e) => setForm({ ...form, model: e.target.value })}>
                   {(meta?.models || [{ model: 'AUTO', label: 'Auto — best backtest' }]).map((m) => <option key={m.model} value={m.model}>{m.label}</option>)}
                 </select>
               </label>
               <label className="report-search" title="Stand the model at an earlier date: it sees no price after it, so the forecast can be scored against what cleared.">
                 Prices up to
-                <input type="date" className="input" style={{ width: 160 }} value={form.cutoff_date} onChange={(e) => setForm({ ...form, cutoff_date: e.target.value })} />
+                <input type="date" name="cutoff-date" autoComplete="off" className="input" style={{ width: 160 }} value={form.cutoff_date} onChange={(e) => setForm({ ...form, cutoff_date: e.target.value })} />
               </label>
               <button type="button" className="btn btn-primary btn-sm" disabled={busy || !series?.days} onClick={generate}>
                 {busy ? 'Forecasting…' : 'Make forecast'}
@@ -676,7 +681,7 @@ export default function MarketForecasting() {
         )}
       </Card>
 
-      <Tabs style={{ marginBottom: 16 }}>
+      <Tabs style={{ marginBottom: 16 }} label="Forecast views">
         <Tab active={tab === 'forecast'} onClick={() => setTab('forecast')}>Forecast</Tab>
         <Tab active={tab === 'accuracy'} onClick={() => setTab('accuracy')}>Forecast vs actual</Tab>
         <Tab active={tab === 'runs'} onClick={() => setTab('runs')}>Runs{runs.length ? ` (${runs.length})` : ''}</Tab>

@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
+import { Plus, Trash2, X } from 'lucide-react';
 import { Card, Field } from '../../components/ui.jsx';
+import { REGIONS, SLDCS, extraRegion, extraSldc } from '../../lib/gridRegions.js';
 
 const HOURS = Array.from({ length: 96 }, (_, i) => {
   const h = String(Math.floor(i / 4)).padStart(2, '0');
@@ -62,6 +64,53 @@ function FormSection({ title, children }) {
       <div className="form-section-header">{title}</div>
       {children}
     </div>
+  );
+}
+
+/** Region dropdown; a value copied from a contract that is not in the list stays as an extra option. */
+function RegionSelect({ name, value, onChange }) {
+  const extra = extraRegion(value);
+  return (
+    <select className="input" name={name} value={value || ''} onChange={(e) => onChange(e.target.value)} required>
+      <option value="">-- select an option --</option>
+      {extra && <option value={extra}>{extra}</option>}
+      {REGIONS.map((r) => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
+    </select>
+  );
+}
+
+/** SLDC dropdown grouped by region; a value copied from a contract that is not in the list stays as an extra option. */
+function SldcSelect({ name, value, onChange }) {
+  const extra = extraSldc(value);
+  return (
+    <select className="input" name={name} value={value || ''} onChange={(e) => onChange(e.target.value)} required>
+      <option value="">-- select an option --</option>
+      {extra && <option value={extra}>{extra}</option>}
+      {REGIONS.map((r) => (
+        <optgroup key={r.code} label={r.name}>
+          {SLDCS[r.code].map((s) => <option key={s} value={s}>{s}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+// A set of radio buttons is a group with a legend, not a <label> wrapping
+// several inputs (a label may only name one control).
+function RadioGroup({ label, required, children, style }) {
+  return (
+    <fieldset className="field" style={{ border: 'none', padding: 0, margin: 0, minWidth: 0, ...style }}>
+      <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>
+        {label}
+        {required && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--red)' }}> *</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        )}
+      </legend>
+      {children}
+    </fieldset>
   );
 }
 
@@ -253,7 +302,7 @@ export default function BilateralBidding() {
     setError('');
     setSuccess(null);
     if (!form.declaration_accepted) {
-      setError('Please accept the declaration before submit.');
+      setError('Tick the declaration above the buttons, then submit the application again.');
       return;
     }
     setBusy(true);
@@ -267,7 +316,7 @@ export default function BilateralBidding() {
       setCsvName('');
       if (fileRef.current) fileRef.current.value = '';
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to submit bilateral bidding application.');
+      setError(err.response?.data?.error || 'The bilateral bidding application was not submitted. Check the fields above and try again.');
     } finally {
       setBusy(false);
     }
@@ -282,7 +331,7 @@ export default function BilateralBidding() {
           <FormSection title="Application For Format Generation">
             <div style={{ maxWidth: 420, marginBottom: 8 }}>
               <Field label="Applicant" required>
-                <input className="input" value={form.applicant} onChange={(e) => set('applicant', e.target.value)} required />
+                <input className="input" name="applicant" autoComplete="off" value={form.applicant} onChange={(e) => set('applicant', e.target.value)} required />
               </Field>
             </div>
           </FormSection>
@@ -293,6 +342,8 @@ export default function BilateralBidding() {
                 <Field label="Seller Name" required>
                   <input
                     className="input"
+                    name="seller_name"
+                    autoComplete="off"
                     list="bilateral-seller-names"
                     value={form.seller_name}
                     onChange={(e) => onSellerNameChange(e.target.value)}
@@ -303,22 +354,22 @@ export default function BilateralBidding() {
                   </datalist>
                 </Field>
                 <Field label="Seller Id" required>
-                  <input className="input" value={form.seller_id} placeholder="client id of seller" disabled style={disabledStyle} />
+                  <input className="input" name="seller_id" spellCheck={false} value={form.seller_id} placeholder="Filled from the seller name" disabled style={disabledStyle} />
                 </Field>
                 <Field label="Injecting Point" required>
-                  <input className="input" value={form.seller_injecting_point} onChange={(e) => set('seller_injecting_point', e.target.value)} required />
+                  <input className="input" name="seller_injecting_point" autoComplete="off" value={form.seller_injecting_point} onChange={(e) => set('seller_injecting_point', e.target.value)} required />
                 </Field>
                 <Field label="Utility in which it is embedded" required>
-                  <input className="input" value={form.seller_utility} onChange={(e) => set('seller_utility', e.target.value)} required />
+                  <input className="input" name="seller_utility" autoComplete="off" value={form.seller_utility} onChange={(e) => set('seller_utility', e.target.value)} required />
                 </Field>
                 <Field label="Concerned SLDC" required>
-                  <input className="input" value={form.seller_sldc} onChange={(e) => set('seller_sldc', e.target.value)} required />
+                  <SldcSelect name="seller_sldc" value={form.seller_sldc} onChange={(v) => set('seller_sldc', v)} />
                 </Field>
                 <Field label="Region" required>
-                  <input className="input" value={form.seller_region} onChange={(e) => set('seller_region', e.target.value)} required />
+                  <RegionSelect name="seller_region" value={form.seller_region} onChange={(v) => set('seller_region', v)} />
                 </Field>
                 <Field label="Seller Side Contract" required>
-                  <select className="input" value={form.seller_contract_id} onChange={(e) => onSellerContract(e.target.value)} required>
+                  <select className="input" name="seller_contract_id" value={form.seller_contract_id} onChange={(e) => onSellerContract(e.target.value)} required>
                     <option value="">-- select an option --</option>
                     {contractOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                   </select>
@@ -331,6 +382,8 @@ export default function BilateralBidding() {
                 <Field label="Buyer Name" required>
                   <input
                     className="input"
+                    name="buyer_name"
+                    autoComplete="off"
                     list="bilateral-buyer-names"
                     value={form.buyer_name}
                     onChange={(e) => onBuyerNameChange(e.target.value)}
@@ -341,22 +394,22 @@ export default function BilateralBidding() {
                   </datalist>
                 </Field>
                 <Field label="Buyer Id" required>
-                  <input className="input" value={form.buyer_id} placeholder="client id of buyer" disabled style={disabledStyle} />
+                  <input className="input" name="buyer_id" spellCheck={false} value={form.buyer_id} placeholder="Filled from the buyer name" disabled style={disabledStyle} />
                 </Field>
                 <Field label="Drawal Point" required>
-                  <input className="input" value={form.buyer_drawal_point} onChange={(e) => set('buyer_drawal_point', e.target.value)} required />
+                  <input className="input" name="buyer_drawal_point" autoComplete="off" value={form.buyer_drawal_point} onChange={(e) => set('buyer_drawal_point', e.target.value)} required />
                 </Field>
                 <Field label="Utility in which it is embedded" required>
-                  <input className="input" value={form.buyer_utility} onChange={(e) => set('buyer_utility', e.target.value)} required />
+                  <input className="input" name="buyer_utility" autoComplete="off" value={form.buyer_utility} onChange={(e) => set('buyer_utility', e.target.value)} required />
                 </Field>
                 <Field label="Concerned SLDC" required>
-                  <input className="input" value={form.buyer_sldc} onChange={(e) => set('buyer_sldc', e.target.value)} required />
+                  <SldcSelect name="buyer_sldc" value={form.buyer_sldc} onChange={(v) => set('buyer_sldc', v)} />
                 </Field>
                 <Field label="Region" required>
-                  <input className="input" value={form.buyer_region} onChange={(e) => set('buyer_region', e.target.value)} required />
+                  <RegionSelect name="buyer_region" value={form.buyer_region} onChange={(v) => set('buyer_region', v)} />
                 </Field>
                 <Field label="Buyer Side Contract" required>
-                  <select className="input" value={form.buyer_contract_id} onChange={(e) => onBuyerContract(e.target.value)} required>
+                  <select className="input" name="buyer_contract_id" value={form.buyer_contract_id} onChange={(e) => onBuyerContract(e.target.value)} required>
                     <option value="">-- select an option --</option>
                     {contractOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
                   </select>
@@ -367,66 +420,66 @@ export default function BilateralBidding() {
 
           <FormSection title="Application Sought For">
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 14 }}>
-              <Field label="Whether Transaction Under GTAM" required>
-                <div style={{ display: 'flex', gap: 18, height: 36, alignItems: 'center' }}>
+              <RadioGroup label="Whether Transaction Under GTAM" required>
+                <div style={{ display: 'flex', gap: 18, minHeight: 36, alignItems: 'center' }}>
                   {['Yes', 'No'].map((opt) => (
-                    <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
+                    <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 15 }}>
                       <input type="radio" name="under_gtam" checked={form.under_gtam === opt} onChange={() => set('under_gtam', opt)} />
                       {opt}
                     </label>
                   ))}
                 </div>
-              </Field>
-              <Field label="Type" required>
-                <div style={{ display: 'flex', gap: 18, height: 36, alignItems: 'center' }}>
+              </RadioGroup>
+              <RadioGroup label="Type" required>
+                <div style={{ display: 'flex', gap: 18, minHeight: 36, alignItems: 'center' }}>
                   {['GNA', 'T-GNA'].map((opt) => (
-                    <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
+                    <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 15 }}>
                       <input type="radio" name="access_type" checked={form.access_type === opt} onChange={() => set('access_type', opt)} />
                       {opt}
                     </label>
                   ))}
                 </div>
-              </Field>
+              </RadioGroup>
             </div>
 
-            <Field label="Granting T-GNA/T-GNARE application with conditions for accepting the partial quantum / period in case of congestion / constraints?" required>
+            <RadioGroup label="Granting T-GNA/T-GNARE application with conditions for accepting the partial quantum / period in case of congestion / constraints?" required>
               <div style={{ display: 'flex', gap: 18, marginTop: 6, marginBottom: 14 }}>
                 {['Yes', 'No'].map((opt) => (
-                  <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14.5 }}>
+                  <label key={opt} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 15 }}>
                     <input type="radio" name="accept_partial" checked={form.accept_partial === opt} onChange={() => set('accept_partial', opt)} />
                     {opt}
                   </label>
                 ))}
               </div>
-            </Field>
+            </RadioGroup>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
               <Field label="Application Type" required>
-                <select className="input" value={form.application_type} onChange={(e) => set('application_type', e.target.value)} required>
+                <select className="input" name="application_type" value={form.application_type} onChange={(e) => set('application_type', e.target.value)} required>
                   <option value="">-- select an option --</option>
                   {APPLICATION_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </Field>
               <Field label="Route" required>
-                <input className="input" value={form.route} onChange={(e) => set('route', e.target.value)} required />
+                <input className="input" name="route" autoComplete="off" value={form.route} onChange={(e) => set('route', e.target.value)} required />
               </Field>
               <Field label="Alternate Route">
-                <input className="input" value={form.alternate_route} onChange={(e) => set('alternate_route', e.target.value)} />
+                <input className="input" name="alternate_route" autoComplete="off" value={form.alternate_route} onChange={(e) => set('alternate_route', e.target.value)} />
               </Field>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
-                  Generating Source <span style={{ color: 'var(--red)' }}>*</span>
+                <div id="bilateral-generating-source-label" style={{ fontSize: 15, fontWeight: 600, marginBottom: 4 }}>
+                  Generating Source <span aria-hidden="true" style={{ color: 'var(--red)' }}>*</span>
                 </div>
                 {form.generating_sources.map((src, idx) => (
                   <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    <select className="input" value={src} onChange={(e) => updateSource(idx, e.target.value)} required style={{ flex: 1 }}>
+                    <select className="input" name={`generating_source_${idx + 1}`} aria-label={`Generating source ${idx + 1}`} value={src} onChange={(e) => updateSource(idx, e.target.value)} required style={{ flex: 1 }}>
                       <option value="">-- select an option --</option>
                       {GENERATING_SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
                     </select>
                     {idx === 0 ? (
-                      <button type="button" className="btn btn-sm" style={{ background: '#dc2626', color: '#fff', minWidth: 36 }} onClick={addSource}>+</button>
+                      <button type="button" className="btn btn-sm btn-outline" style={{ minWidth: 36 }} onClick={addSource} aria-label="Add another generating source"><Plus size={16} aria-hidden="true" /></button>
                     ) : (
-                      <button type="button" className="btn btn-sm btn-outline" style={{ color: 'var(--red-strong)', minWidth: 36 }} onClick={() => removeSource(idx)}>×</button>
+                      <button type="button" className="btn btn-sm btn-outline" style={{ minWidth: 36 }} onClick={() => removeSource(idx)} aria-label={`Remove generating source ${idx + 1}`}><X size={16} aria-hidden="true" /></button>
                     )}
                   </div>
                 ))}
@@ -435,19 +488,19 @@ export default function BilateralBidding() {
           </FormSection>
 
           <div style={{ marginTop: 8, marginBottom: 16 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600, marginBottom: 8 }}>
-              Upload Request details in CSV format <span style={{ color: 'var(--red)' }}>*</span>
-            </div>
+            <label htmlFor="bilateral-bidding-csv" style={{ display: 'block', fontSize: 15, fontWeight: 600, marginBottom: 8 }}>
+              Upload Request details in CSV format <span aria-hidden="true" style={{ color: 'var(--red)' }}>*</span>
+            </label>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <input ref={fileRef} type="file" accept=".csv,text/csv" className="input" style={{ maxWidth: 280 }} />
-              <WriteOnly><button type="button" className="btn btn-sm" style={{ background: '#475569', color: '#fff' }} onClick={handleCsvUpload}>Upload</button></WriteOnly>
-              <button type="button" className="btn btn-sm" style={{ background: '#475569', color: '#fff' }} onClick={downloadSampleCsv}>Download Sample File</button>
+              <input ref={fileRef} id="bilateral-bidding-csv" name="schedule_csv" type="file" accept=".csv,text/csv" className="input" style={{ maxWidth: 280 }} />
+              <WriteOnly><button type="button" className="btn btn-sm btn-secondary" onClick={handleCsvUpload}>Upload</button></WriteOnly>
+              <button type="button" className="btn btn-sm btn-secondary" onClick={downloadSampleCsv}>Download Sample File</button>
               {csvName && <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>{csvName}</span>}
             </div>
           </div>
 
           <div style={{ overflowX: 'auto', marginBottom: 16 }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr style={{ background: 'var(--slate-50)' }}>
                   <th colSpan={2} style={{ padding: 8, border: '1px solid var(--slate-200)', textAlign: 'center' }}>Date</th>
@@ -455,14 +508,14 @@ export default function BilateralBidding() {
                   <th style={{ padding: 8, border: '1px solid var(--slate-200)', textAlign: 'center' }}>Capacity</th>
                   <th style={{ padding: 8, border: '1px solid var(--slate-200)', width: 70, textAlign: 'center' }}>Action</th>
                 </tr>
-                <tr style={{ background: 'var(--slate-50)', fontSize: 14.5, color: 'var(--slate-500)', fontWeight: 500 }}>
+                <tr style={{ background: 'var(--slate-50)', fontSize: 14, color: 'var(--slate-500)', fontWeight: 500 }}>
                   <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)' }}>From *</th>
                   <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)' }}>To *</th>
                   <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)' }}>From *</th>
                   <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)' }}>To *</th>
-                  <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)' }}>MW *</th>
+                  <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)', textAlign: 'right' }}>MW *</th>
                   <th style={{ padding: '4px 8px', border: '1px solid var(--slate-200)', textAlign: 'center' }}>
-                    <button type="button" className="btn btn-sm" style={{ background: '#dc2626', color: '#fff', padding: '2px 8px' }} onClick={addRow}>+</button>
+                    <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={addRow} aria-label="Add schedule row"><Plus size={16} aria-hidden="true" /></button>
                   </th>
                 </tr>
               </thead>
@@ -470,26 +523,26 @@ export default function BilateralBidding() {
                 {form.schedule_details.map((row, idx) => (
                   <tr key={row.id}>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)' }}>
-                      <input type="date" className="input" style={{ padding: 4 }} value={row.date_from} onChange={(e) => updateRow(idx, 'date_from', e.target.value)} required />
+                      <input type="date" className="input" name={`date_from_${idx + 1}`} aria-label={`Row ${idx + 1} date from`} style={{ padding: 4 }} value={row.date_from} onChange={(e) => updateRow(idx, 'date_from', e.target.value)} required />
                     </td>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)' }}>
-                      <input type="date" className="input" style={{ padding: 4 }} value={row.date_to} onChange={(e) => updateRow(idx, 'date_to', e.target.value)} required />
+                      <input type="date" className="input" name={`date_to_${idx + 1}`} aria-label={`Row ${idx + 1} date to`} style={{ padding: 4 }} value={row.date_to} onChange={(e) => updateRow(idx, 'date_to', e.target.value)} required />
                     </td>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)' }}>
-                      <select className="input" style={{ padding: 4 }} value={row.time_from} onChange={(e) => updateRow(idx, 'time_from', e.target.value)} required>
+                      <select className="input" name={`time_from_${idx + 1}`} aria-label={`Row ${idx + 1} hours from`} style={{ padding: 4 }} value={row.time_from} onChange={(e) => updateRow(idx, 'time_from', e.target.value)} required>
                         {HOURS.map((h) => <option key={h} value={h}>{h}</option>)}
                       </select>
                     </td>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)' }}>
-                      <select className="input" style={{ padding: 4 }} value={row.time_to} onChange={(e) => updateRow(idx, 'time_to', e.target.value)} required>
+                      <select className="input" name={`time_to_${idx + 1}`} aria-label={`Row ${idx + 1} hours to`} style={{ padding: 4 }} value={row.time_to} onChange={(e) => updateRow(idx, 'time_to', e.target.value)} required>
                         {[...HOURS, '24:00'].map((h) => <option key={h} value={h}>{h}</option>)}
                       </select>
                     </td>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)' }}>
-                      <input type="number" step="any" min="0" className="input" style={{ padding: 4 }} value={row.capacity} onChange={(e) => updateRow(idx, 'capacity', e.target.value)} required />
+                      <input type="number" step="any" min="0" inputMode="decimal" autoComplete="off" className="input" name={`capacity_mw_${idx + 1}`} aria-label={`Row ${idx + 1} capacity in MW`} style={{ padding: 4, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }} value={row.capacity} onChange={(e) => updateRow(idx, 'capacity', e.target.value)} required />
                     </td>
                     <td style={{ padding: 4, border: '1px solid var(--slate-200)', textAlign: 'center' }}>
-                      <button type="button" className="btn btn-sm btn-outline" style={{ color: 'var(--red-strong)', padding: '2px 8px' }} onClick={() => removeRow(idx)} disabled={form.schedule_details.length <= 1}>🗑</button>
+                      <button type="button" className="btn btn-sm btn-outline" style={{ padding: '2px 8px' }} onClick={() => removeRow(idx)} disabled={form.schedule_details.length <= 1} aria-label={`Remove schedule row ${idx + 1}`}><Trash2 size={16} aria-hidden="true" /></button>
                     </td>
                   </tr>
                 ))}
@@ -497,9 +550,10 @@ export default function BilateralBidding() {
             </table>
           </div>
 
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14.5, marginBottom: 16, lineHeight: 1.45 }}>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 15, marginBottom: 16, lineHeight: 1.45 }}>
             <input
               type="checkbox"
+              name="declaration_accepted"
               checked={form.declaration_accepted}
               onChange={(e) => set('declaration_accepted', e.target.checked)}
               style={{ marginTop: 3 }}
@@ -510,9 +564,9 @@ export default function BilateralBidding() {
             </span>
           </label>
 
-          {error && <div style={{ color: 'var(--on-red)', background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 14.5, marginBottom: 12 }}>{error}</div>}
+          {error && <div role="alert" style={{ color: 'var(--on-red)', background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 15, marginBottom: 12 }}>{error}</div>}
           {success && (
-            <div style={{ color: 'var(--on-green)', background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 14.5, marginBottom: 12 }}>
+            <div role="status" style={{ color: 'var(--on-green)', background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 15, marginBottom: 12 }}>
               Application <strong>{success.id}</strong> submitted — {success.application_type} · {success.seller_contract_no} → {success.buyer_contract_no}.
               {success.application?.application_id && (
                 <> Listed as <strong>{success.application.application_id}</strong> under Bilateral Applications.</>
@@ -522,7 +576,7 @@ export default function BilateralBidding() {
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 12 }}>
             <button type="button" className="btn btn-outline" onClick={() => navigate('/trading/bilateral')}>Close</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Submitting…' : 'Submit Application'}</button>
           </div>
         </form>
       </Card>

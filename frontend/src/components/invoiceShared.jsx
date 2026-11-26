@@ -62,10 +62,11 @@ export function InvoiceStatusCell({ row, showValidation = false }) {
           title={`Overdue ${row.days_past_due || row.days_overdue} day(s) · accruing LPS`}
           style={{
             fontSize: 14.5, fontWeight: 600, color: 'var(--red-deep)', background: 'var(--t-red-100)',
-            border: '1px solid var(--t-red-line)', borderRadius: 4, padding: '1px 6px', whiteSpace: 'nowrap',
+            border: '1px solid var(--t-red-line)', borderRadius: 4, padding: '1px 6px', maxWidth: 170, lineHeight: 1.35,
           }}
         >
-          Overdue {row.days_past_due || row.days_overdue}d · LPS {fmtCurrency(row.accrued_lps)}
+          <span style={{ whiteSpace: 'nowrap' }}>Overdue {row.days_past_due || row.days_overdue}d</span>{' · '}
+          <span style={{ whiteSpace: 'nowrap' }}>LPS {fmtCurrency(row.accrued_lps)}</span>
         </span>
       )}
     </div>

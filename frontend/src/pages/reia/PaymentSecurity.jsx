@@ -11,6 +11,7 @@ import SecurityInstrumentPanel, { ExpiryTag, changeText, errText, eventLabel } f
 import SjvnLcDesk from '../../components/SjvnLcDesk.jsx';
 import { fmtDate, fmtDateTime } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
+import { useSimpleView } from '../../lib/simpleView.js';
 
 // Who the API lets do what. One list used to stand for all of it, so Finance
 // was offered every button and refused on each, and REIA Admin — who may do
@@ -100,6 +101,8 @@ export default function PaymentSecurity() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [createError, setCreateError] = useState('');
+  // The Add form's own check: every problem named, in one popup.
+  const [formPopup, setFormPopup] = useState(null);
   const [detail, setDetail] = useState(null);
   const [detailError, setDetailError] = useState('');
   const [detailNotice, setDetailNotice] = useState('');
@@ -121,6 +124,9 @@ export default function PaymentSecurity() {
   const [overrideForm, setOverrideForm] = useState({ reason: '', valid_until: '' });
   const [overrideError, setOverrideError] = useState('');
   const [desk, setDesk] = useState(null);
+  // The invocation opened from the tracker; read from the list so it stays fresh.
+  const [invDetailId, setInvDetailId] = useState(null);
+  const [simple] = useSimpleView();
 
   function load() {
     setLoading(true);
@@ -185,11 +191,38 @@ export default function PaymentSecurity() {
     setShowCreate(true);
   }
 
+  /** Everything wrong with the Add form, each one named, in one pass. */
+  function securityFormErrors(f = form) {
+    const errors = [];
+    const add = (label, message) => errors.push({ label, message });
+    if (!f.contract_id) add('Contract', 'Select the contract the security is held against.');
+    const limit = Number(f.limit_amount);
+    if (f.limit_amount === '' || f.limit_amount == null) add('Limit (₹)', 'Enter the limit of the instrument in ₹.');
+    else if (!Number.isFinite(limit) || limit < 1) add('Limit (₹)', 'The limit must be at least ₹1.');
+    if (['LC', 'BANK_GUARANTEE'].includes(f.mechanism_type) && !String(f.bank_reference_no || '').trim()) {
+      const l = f.mechanism_type === 'LC' ? "Bank's LC number" : "Bank's guarantee number";
+      add(l, `Enter the ${l.replace("Bank's ", "bank's ")} — it ties the record to the paper.`);
+    }
+    if (!f.validity_start) add('Validity start', 'Enter the date the instrument is valid from.');
+    if (!f.validity_end) add('Validity end', 'Enter the date the instrument is valid until.');
+    const clash = validityClash(f);
+    if (clash) add('Validity end', `${clash}.`);
+    return errors;
+  }
+
+  // House rule: a field is checked as soon as the officer leaves it.
+  function checkCreateOnBlur(e) {
+    const label = e.target.closest('label.field')?.querySelector('.field-label')?.textContent?.replace(/\s*\*.*$/s, '').trim();
+    if (!label || e.target.value === '') return;
+    const hits = securityFormErrors().filter((x) => x.label === label);
+    if (hits.length) setFormPopup({ title: `Check ${label}`, items: hits });
+  }
+
   async function handleCreate(e) {
     e.preventDefault();
     if (lock.current) return;
-    const clash = validityClash(form);
-    if (clash) { setCreateError(clash); return; }
+    const problems = securityFormErrors();
+    if (problems.length) { setFormPopup({ title: 'The security cannot be added yet', items: problems }); return; }
     setCreateError('');
     setBusy(true);
     try {
@@ -372,20 +405,7 @@ export default function PaymentSecurity() {
     { key: 'type', header: 'Type', render: (r) => typeLabel(r) },
     { key: 'limit_amount', header: 'Limit', render: (r) => fmtCurrency(r.limit_amount ?? r.amount) },
     { key: 'available_amount', header: 'Available', render: (r) => (['CLOSED', 'RELEASED'].includes(r.status) ? '—' : fmtCurrency(r.available_amount)) },
-    {
-      key: 'coverage',
-      header: 'Coverage',
-      // Cover is measured on a PSA: what the buyer has given against what it
-      // owes. On a PPA the bills run the other way, so the same sum compared a
-      // seller's guarantee with what SJVN owes the seller.
-      render: (r) => (r.contract_type !== 'PSA' || r.coverage_ratio == null
-        ? <span title="Coverage is measured on a PSA — the buyer's security against what it owes." style={{ color: 'var(--text-light)' }}>—</span>
-        : (
-          <span style={{ color: (r.coverage_ratio || 0) < 1 ? 'var(--danger, var(--red-deep))' : undefined }}>
-            {r.coverage_ratio.toFixed(2)}
-          </span>
-        )),
-    },
+    { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
     {
       key: 'validity_end',
       header: 'Expiry',
@@ -394,12 +414,6 @@ export default function PaymentSecurity() {
         return <span style={{ whiteSpace: 'nowrap' }}>{r.validity_end ? fmtDate(r.validity_end) : '—'} {d && <ExpiryTag expiry={d.expiry} />}</span>;
       },
     },
-    {
-      key: 'sfms',
-      header: 'SFMS',
-      render: (r) => (r.verified_at ? <span style={{ color: 'var(--on-green-2)', fontWeight: 600 }}>Received</span> : <span style={{ color: 'var(--amber-strong)' }}>Pending</span>),
-    },
-    { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
   ];
 
   const pendingReleases = releases.filter((r) => r.status === 'PENDING');
@@ -411,6 +425,45 @@ export default function PaymentSecurity() {
   // The bank's own confirmation (SFMS message or advice) that the instrument is
   // genuine; the checker records it on an instrument the desk took in.
   const canVerify = canCheck && detail && !detail.verified_at && [...LIVE, 'DRAFT'].includes(detail.status);
+
+
+  // The invocation tracker: the list keeps the next step; the bank claim and the
+  // demand letter open with the row.
+  const invDetail = invDetailId ? invocations.find((i) => i.id === invDetailId) || null : null;
+  const bankLate = (r) => r.status === 'CLAIMED' && !!r.bank_response_due && todayIso() > r.bank_response_due;
+  const askClaim = (ask) => { setInvDetailId(null); setClaimAsk(ask); };
+  const invAdvance = (r) => (canCheck && r.status !== 'FUNDS_RECEIVED' && r.status !== 'REJECTED' ? (
+    <div className="cell-actions" onClick={(e) => e.stopPropagation()}>
+      {r.status === 'ELIGIBLE' && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => transitionInv(r, 'NOTICE_ISSUED')}>Notice</button>}
+      {r.status === 'NOTICE_ISSUED' && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => askClaim({ row: r, status: 'CLAIMED', claim_submitted_on: todayIso(), claim_reference: '' })}>Claimed</button>}
+      {r.status === 'CLAIMED' && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => askClaim({ row: r, status: 'FUNDS_RECEIVED', bank_responded_on: todayIso() })}>Funds in</button>}
+      {r.status === 'CLAIMED' && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => askClaim({ row: r, status: 'REJECTED', bank_responded_on: todayIso() })}>Bank refused</button>}
+    </div>
+  ) : null);
+  const invBankClaim = (r) => (r.claim_submitted_on ? (
+    <div style={{ fontSize: 15 }}>
+      Lodged {fmtDate(r.claim_submitted_on)}{r.claim_reference ? ` · ${r.claim_reference}` : ''}
+      <div>
+        {r.status === 'CLAIMED'
+          ? (todayIso() > r.bank_response_due
+            ? <Badge status="OVERDUE" label={`Bank late — due ${fmtDate(r.bank_response_due)}`} />
+            : <span>Answer due {fmtDate(r.bank_response_due)}</span>)
+          : r.bank_responded_on ? <span>Answered {fmtDate(r.bank_responded_on)}{r.bank_responded_on > r.bank_response_due ? ' (late)' : ''}</span> : null}
+      </div>
+      {['FUNDS_RECEIVED', 'REJECTED'].includes(r.status) && (r.outcome_letter_file
+        ? <button type="button" className="btn btn-ghost btn-sm" onClick={async () => { try { saveBlob(await api.paymentSecurity.bankLetter(r.id), r.outcome_letter_name || 'bank-letter'); } catch (err) { setInvocationError(errText(err)); } }}>Bank letter</button>
+        : canManage && (
+          <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
+            Attach bank letter
+            <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" style={{ display: 'none' }} onChange={async (e) => {
+              const f = e.target.files?.[0]; e.target.value = '';
+              if (!f) return;
+              try { await api.paymentSecurity.uploadBankLetter(r.id, f); say(`Bank letter filed on ${r.invocation_no}.`); await load(); } catch (err) { setInvocationError(errText(err)); }
+            }} />
+          </label>
+        ))}
+    </div>
+  ) : '—');
 
   return (
     <div>
@@ -438,15 +491,26 @@ export default function PaymentSecurity() {
 
       {view === 'instruments' && (
       <>
-      {stats && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-          <StatPill label="Total security" value={fmtCurrency(stats.total_security_value)} sub={`${stats.instrument_count} active`} />
-          <StatPill label="Avg coverage" value={stats.avg_coverage_ratio?.toFixed(2) ?? '—'} sub="across PSAs" />
-          <StatPill label="Shortfalls" value={stats.shortfall_count} sub="coverage < 1" />
-          <StatPill label="Expiring 30/60/90" value={`${stats.expiring?.[30] ?? 0} / ${stats.expiring?.[60] ?? 0} / ${stats.expiring?.[90] ?? 0}`} sub="days" />
-          <StatPill label="Invocations" value={stats.invocation_ytd_count} sub={fmtCurrency(stats.invocation_ytd_amount)} />
-        </div>
-      )}
+      {stats && (() => {
+        const invPill = <StatPill label="Invocations" value={stats.invocation_ytd_count} sub={fmtCurrency(stats.invocation_ytd_amount)} />;
+        return (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: simple ? 8 : 16 }}>
+              <StatPill label="Total security" value={fmtCurrency(stats.total_security_value)} sub={`${stats.instrument_count} active`} />
+              <StatPill label="Avg coverage" value={stats.avg_coverage_ratio?.toFixed(2) ?? '—'} sub="across PSAs" />
+              <StatPill label="Shortfalls" value={stats.shortfall_count} sub="coverage < 1" />
+              <StatPill label="Expiring 30/60/90" value={`${stats.expiring?.[30] ?? 0} / ${stats.expiring?.[60] ?? 0} / ${stats.expiring?.[90] ?? 0}`} sub="days" />
+              {!simple && invPill}
+            </div>
+            {simple && (
+              <details className="calm-more">
+                <summary>All figures</summary>
+                <div className="calm-more-body" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>{invPill}</div>
+              </details>
+            )}
+          </>
+        );
+      })()}
 
       {stats?.weak_entities?.length > 0 && (
         <Card title="Coverage shortfall" className="mb-3">
@@ -537,7 +601,7 @@ export default function PaymentSecurity() {
           columns={columns}
           rows={loading ? [] : rows}
           onRowClick={openDetail}
-          emptyMessage={loading ? 'Loading...' : filtered ? 'No instruments match these filters.' : 'No instruments found.'}
+          emptyMessage={loading ? 'Loading…' : filtered ? 'No instruments match these filters.' : 'No instruments found.'}
         />
       </Card>
 
@@ -551,7 +615,7 @@ export default function PaymentSecurity() {
           <form onSubmit={askInvoke} className="form-grid" style={{ alignItems: 'end' }}>
             <Field label="Contract">
               <select required value={invokeForm.contract_id} onChange={(e) => { setInvokeForm({ ...invokeForm, contract_id: e.target.value }); setInvokeConfirm(false); }}>
-                <option value="">Select PSA/PPA...</option>
+                <option value="">Select PSA/PPA…</option>
                 {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.contract_type})</option>)}
               </select>
             </Field>
@@ -611,59 +675,21 @@ export default function PaymentSecurity() {
               { key: 'contract_no', header: 'Contract' },
               { key: 'amount', header: 'Amount', render: (r) => fmtCurrency(r.amount) },
               { key: 'created_at', header: 'Raised', render: (r) => fmtDate(r.created_at) },
-              { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
               {
-                key: 'actions',
-                header: 'Advance',
-                render: (r) => (canCheck && r.status !== 'FUNDS_RECEIVED' && r.status !== 'REJECTED' ? (
-                  <div className="cell-actions" onClick={(e) => e.stopPropagation()}>
-                    {r.status === 'ELIGIBLE' && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => transitionInv(r, 'NOTICE_ISSUED')}>Notice</button>}
-                    {r.status === 'NOTICE_ISSUED' && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => setClaimAsk({ row: r, status: 'CLAIMED', claim_submitted_on: todayIso(), claim_reference: '' })}>Claimed</button>}
-                    {r.status === 'CLAIMED' && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => setClaimAsk({ row: r, status: 'FUNDS_RECEIVED', bank_responded_on: todayIso() })}>Funds in</button>}
-                    {r.status === 'CLAIMED' && <button type="button" className="btn btn-outline btn-sm" disabled={busy} onClick={() => setClaimAsk({ row: r, status: 'REJECTED', bank_responded_on: todayIso() })}>Bank refused</button>}
-                  </div>
-                ) : null),
-              },
-              {
-                key: 'bank',
-                header: 'Bank claim',
-                render: (r) => (r.claim_submitted_on ? (
-                  <div style={{ fontSize: 14 }} onClick={(e) => e.stopPropagation()}>
-                    Lodged {fmtDate(r.claim_submitted_on)}{r.claim_reference ? ` · ${r.claim_reference}` : ''}
-                    <div>
-                      {r.status === 'CLAIMED'
-                        ? (todayIso() > r.bank_response_due
-                          ? <Badge status="OVERDUE" label={`Bank late — due ${fmtDate(r.bank_response_due)}`} />
-                          : <span>Answer due {fmtDate(r.bank_response_due)}</span>)
-                        : r.bank_responded_on ? <span>Answered {fmtDate(r.bank_responded_on)}{r.bank_responded_on > r.bank_response_due ? ' (late)' : ''}</span> : null}
-                    </div>
-                    {['FUNDS_RECEIVED', 'REJECTED'].includes(r.status) && (r.outcome_letter_file
-                      ? <button type="button" className="btn btn-ghost btn-sm" onClick={async () => { try { saveBlob(await api.paymentSecurity.bankLetter(r.id), r.outcome_letter_name || 'bank-letter'); } catch (err) { setInvocationError(errText(err)); } }}>Bank letter</button>
-                      : canManage && (
-                        <label className="btn btn-outline btn-sm" style={{ cursor: 'pointer' }}>
-                          Attach bank letter
-                          <input type="file" accept=".pdf,.png,.jpg,.jpeg,.doc,.docx" style={{ display: 'none' }} onChange={async (e) => {
-                            const f = e.target.files?.[0]; e.target.value = '';
-                            if (!f) return;
-                            try { await api.paymentSecurity.uploadBankLetter(r.id, f); say(`Bank letter filed on ${r.invocation_no}.`); await load(); } catch (err) { setInvocationError(errText(err)); }
-                          }} />
-                        </label>
-                      ))}
-                  </div>
-                ) : '—'),
-              },
-              {
-                key: 'letter',
-                header: 'Demand letter',
+                key: 'status',
+                header: 'Status',
+                // A bank that is late with its answer stays in sight on the list.
                 render: (r) => (
-                  <div className="cell-actions" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setLetter(r)}>View</button>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadLetter(r)}>PDF</button>
-                  </div>
+                  <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <Badge status={r.status} />
+                    {bankLate(r) && <Badge status="OVERDUE" label={`Bank late — due ${fmtDate(r.bank_response_due)}`} />}
+                  </span>
                 ),
               },
+              { key: 'actions', header: 'Advance', render: (r) => invAdvance(r) },
             ]}
             rows={invocations.slice(0, 12)}
+            onRowClick={(r) => setInvDetailId(r.id)}
           />
           {invocations.length > 12 && <p style={{ margin: '8px 0 0', fontSize: 15, color: 'var(--text-light)' }}>Showing the latest 12 of {invocations.length}.</p>}
         </Card>
@@ -766,10 +792,10 @@ export default function PaymentSecurity() {
       )}
 
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Add payment security" width={560}>
-        <form onSubmit={handleCreate}>
-          <Field label="Contract">
+        <form onSubmit={handleCreate} onBlur={checkCreateOnBlur} noValidate>
+          <Field label="Contract" required>
             <select required value={form.contract_id} onChange={(e) => setForm({ ...form, contract_id: e.target.value })}>
-              <option value="">Select...</option>
+              <option value="">Select…</option>
               {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.contract_type})</option>)}
             </select>
           </Field>
@@ -786,7 +812,7 @@ export default function PaymentSecurity() {
                 </select>
               </Field>
             )}
-            <Field label="Limit (₹)">
+            <Field label="Limit (₹)" required>
               <input required type="number" min="1" step="0.01" value={form.limit_amount} onChange={(e) => setForm({ ...form, limit_amount: e.target.value })} />
             </Field>
             <Field label="Issuing bank">
@@ -798,11 +824,11 @@ export default function PaymentSecurity() {
                 <input required value={form.bank_reference_no} onChange={(e) => setForm({ ...form, bank_reference_no: e.target.value })} />
               </Field>
             )}
-            <Field label="Validity start">
+            <Field label="Validity start" required>
               <input required type="date" value={form.validity_start} onChange={(e) => setForm({ ...form, validity_start: e.target.value })} />
             </Field>
-            <Field label="Validity end">
-              <input required type="date" min={form.validity_start || undefined} value={form.validity_end} onChange={(e) => setForm({ ...form, validity_end: e.target.value })} onBlur={() => { const m = validityClash(form); if (m) setCreateError(m); }} />
+            <Field label="Validity end" required>
+              <input required type="date" min={form.validity_start || undefined} value={form.validity_end} onChange={(e) => setForm({ ...form, validity_end: e.target.value })} />
             </Field>
           </div>
           {form.mechanism_type === 'LC' && (
@@ -819,6 +845,32 @@ export default function PaymentSecurity() {
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!invDetail} onClose={() => setInvDetailId(null)} title={invDetail ? `Invocation ${invDetail.invocation_no}` : 'Invocation'} width={640}>
+        {invDetail && (
+          <div>
+            <div className="detail-grid">
+              <div className="detail-item"><span className="detail-label">Contract</span><span className="detail-value">{invDetail.contract_no}</span></div>
+              <div className="detail-item"><span className="detail-label">Amount</span><span className="detail-value">{fmtCurrency(invDetail.amount)}</span></div>
+              <div className="detail-item"><span className="detail-label">Raised</span><span className="detail-value">{fmtDate(invDetail.created_at)}</span></div>
+              <div className="detail-item"><span className="detail-label">Status</span><span className="detail-value"><Badge status={invDetail.status} /></span></div>
+            </div>
+            {invAdvance(invDetail) && (
+              <>
+                <div className="section-title" style={{ marginTop: 16 }}>Advance</div>
+                {invAdvance(invDetail)}
+              </>
+            )}
+            <div className="section-title" style={{ marginTop: 16 }}>Bank claim</div>
+            {invBankClaim(invDetail)}
+            <div className="section-title" style={{ marginTop: 16 }}>Demand letter</div>
+            <div className="cell-actions">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { const r = invDetail; setInvDetailId(null); setLetter(r); }}>View</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadLetter(invDetail)}>PDF</button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal open={!!letter} onClose={() => setLetter(null)} title={letter ? `Demand notice ${letter.invocation_no}` : 'Demand notice'} width={680}>
@@ -840,6 +892,7 @@ export default function PaymentSecurity() {
               {detail.contract_type === 'PSA' && (
                 <div className="detail-item"><span className="detail-label">Coverage (contract)</span><span className="detail-value">{detail.coverage?.coverage_ratio?.toFixed(3)} (shortfall {fmtCurrency(detail.coverage?.shortfall)})</span></div>
               )}
+              <div className="detail-item"><span className="detail-label">SFMS</span><span className="detail-value">{detail.verified_at ? <span style={{ color: 'var(--on-green-2)', fontWeight: 600 }}>Received</span> : <span style={{ color: 'var(--amber-strong)' }}>Pending</span>}</span></div>
               <div className="detail-item"><span className="detail-label">Bank confirm</span><span className="detail-value">{detail.bank_confirmation_ref || '—'}</span></div>
               <div className="detail-item"><span className="detail-label">Validity</span><span className="detail-value">{detail.validity_start ? fmtDate(detail.validity_start) : '—'} → {detail.validity_end ? fmtDate(detail.validity_end) : '—'}</span></div>
               <div className="detail-item"><span className="detail-label">Revolving</span><span className="detail-value">{detail.is_revolving ? 'Yes' : 'No'}</span></div>
@@ -964,6 +1017,7 @@ export default function PaymentSecurity() {
         const hit = errs.find(([m]) => m);
         return <AlertPopup open={!!hit} title="Not done" message={hit?.[0]} onClose={() => hit?.[1]('')} />;
       })()}
+      <AlertPopup open={!!formPopup} tone="error" title={formPopup?.title} items={formPopup?.items} onClose={() => setFormPopup(null)} />
     </div>
   );
 }

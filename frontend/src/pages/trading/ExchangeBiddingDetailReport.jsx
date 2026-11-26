@@ -3,6 +3,11 @@ import { Link, useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
 import { Card } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
+import { Plus } from 'lucide-react';
+
+// Columns holding figures: right-aligned in tabular digits so they line up.
+const NUMERIC = new Set(['sl_no', 'premium_discount_price', 'max_ocf_quantity', 'rate_price', 'quantity_mwh']);
 
 const COLUMNS = [
   { key: 'sl_no', label: 'Sl No.' },
@@ -66,10 +71,23 @@ function exportRows(rows) {
 }
 
 export default function ExchangeBiddingDetailReport() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState(searchParams.get('q') || searchParams.get('portfolio') || '');
+  const [search, setSearch] = useUrlState('q', '');
+
+  // Older links carry ?portfolio=; fold it into the search box's own ?q= once.
+  useEffect(() => {
+    const portfolio = searchParams.get('portfolio');
+    if (portfolio && !searchParams.get('q')) {
+      setSearchParams((prev) => {
+        const out = new URLSearchParams(prev);
+        out.delete('portfolio');
+        out.set('q', portfolio);
+        return out;
+      }, { replace: true });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     setLoading(true);
@@ -129,10 +147,10 @@ export default function ExchangeBiddingDetailReport() {
   }
 
   const thStyle = {
-    background: '#101a2e',
-    color: '#fff',
+    background: 'var(--slate-100)',
+    color: 'var(--text)',
     padding: '8px 10px',
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: 600,
     whiteSpace: 'nowrap',
     position: 'sticky',
@@ -143,22 +161,22 @@ export default function ExchangeBiddingDetailReport() {
   return (
     <div style={{ padding: 20 }}>
       <div className="form-section-header" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>Bid Details Report</span>
-        <Link to="/trading/exchange/bidding-latest" className="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
-          + New Bid (Latest)
+        <h1 style={{ margin: 0, font: 'inherit' }}>Bid Details Report</h1>
+        <Link to="/trading/exchange/bidding-latest" className="btn btn-sm btn-primary" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <Plus size={14} aria-hidden="true" /> New Bid (Latest)
         </Link>
       </div>
 
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportPdf}>PDF</button>
+          <div role="group" aria-label="Export the rows shown" style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportCsv}>Export CSV</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportExcel}>Export Excel</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportPdf}>Print / PDF</button>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
             Search:
-            <input className="input" style={{ width: 240 }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Transaction ID, portfolio…" />
+            <input type="search" name="q" autoComplete="off" spellCheck={false} className="input" style={{ width: 240 }} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Transaction ID, portfolio…" />
           </label>
         </div>
 
@@ -166,19 +184,25 @@ export default function ExchangeBiddingDetailReport() {
           <div className="page-loading">Loading report…</div>
         ) : (
           <>
-            <div style={{ overflow: 'auto', maxHeight: '70vh', border: '1px solid var(--slate-200)' }}>
+            <div tabIndex={0} role="region" aria-label="Bid details" style={{ overflow: 'auto', maxHeight: 'var(--table-max-h)', border: '1px solid var(--slate-200)' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
                 <thead>
                   <tr>
-                    {COLUMNS.map((c) => <th key={c.key} style={thStyle}>{c.label}</th>)}
+                    {COLUMNS.map((c) => <th key={c.key} scope="col" style={NUMERIC.has(c.key) ? { ...thStyle, textAlign: 'right' } : { ...thStyle, textAlign: 'left' }}>{c.label}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
                       <td colSpan={COLUMNS.length} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No bid details yet. Submit from{' '}
-                        <Link to="/trading/exchange/bidding-latest">Exchange Bidding (Latest)</Link>.
+                        {search.trim() && rows.length > 0 ? (
+                          <>No bid details match “{search.trim()}”. Clear the search to see every bid.</>
+                        ) : (
+                          <>
+                            No bid details yet. Submit from{' '}
+                            <Link to="/trading/exchange/bidding-latest">Exchange Bidding (Latest)</Link>.
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filtered.map((r) => (
@@ -194,7 +218,7 @@ export default function ExchangeBiddingDetailReport() {
                             </td>
                           );
                         }
-                        return <td key={c.key} style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{v ?? ''}</td>;
+                        return <td key={c.key} style={NUMERIC.has(c.key) ? NUM_TD : TD}>{v ?? ''}</td>;
                       })}
                     </tr>
                   ))}
@@ -211,11 +235,5 @@ export default function ExchangeBiddingDetailReport() {
   );
 }
 
-const exportBtn = {
-  background: '#3b82f6',
-  color: '#fff',
-  border: 'none',
-  borderRadius: 999,
-  padding: '6px 14px',
-  fontWeight: 600,
-};
+const TD = { padding: '8px 10px', whiteSpace: 'nowrap' };
+const NUM_TD = { ...TD, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };

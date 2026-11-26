@@ -1,11 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { PageHeader, Card, Table, Badge, StatCard, fmtNumber, fmtCurrency } from '../../components/ui.jsx';
-import NationalCapacityChart from '../../components/analytics/NationalCapacityChart';
 import api from '../../api/client';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { showAlert } from '../../lib/dialogs.js';
 
 // A missing or non-numeric field must never blank the whole dashboard.
 const num = (v, fallback = 0) => (Number.isFinite(Number(v)) ? Number(v) : fallback);
+// Amount columns read down a right edge so the digits line up.
+const right = (v) => <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{v}</div>;
+const rightHead = (t) => <span style={{ display: 'block', textAlign: 'right' }}>{t}</span>;
+const TAB_LABELS = { realtime: 'Intraday', daily: 'Daily Settlement', periodic: 'Periodic & Trends' };
 
 export default function TradingDashboard() {
   const [reportBusy, setReportBusy] = useState(false);
@@ -24,8 +28,13 @@ export default function TradingDashboard() {
     }
   }
 
-  const [activeTab, setActiveTab] = useState('realtime');
-  const [health, setHealth] = useState(null);
+  // The tab is kept in the address so a reload or a shared link opens the same view.
+  const [tabParam, setActiveTab] = useUrlState('tab', 'realtime');
+  // A hand-edited ?tab= that names no tab falls back to the first one.
+  const activeTab = TAB_LABELS[tabParam] ? tabParam : 'realtime';
+  // No exchange-connection banner: /dashboard/trading/health returns fixed
+  // "IEX ONLINE 120 ms" figures, not a measurement, and a status shown to the
+  // desk has to be real. Bring it back once the endpoint pings the exchanges.
   const [data, setData] = useState(null);
   // Which tab the payload in `data` belongs to. Each tab returns a completely
   // different shape, so rendering one tab's view against another's data crashes.
@@ -42,17 +51,12 @@ export default function TradingDashboard() {
   }, []);
 
   useEffect(() => {
-    fetchHealth();
     fetchData(activeTab);
     const interval = setInterval(() => {
       if (activeTab === 'realtime') fetchData('realtime');
     }, 15000); // refresh realtime every 15s
     return () => clearInterval(interval);
   }, [activeTab]);
-
-  const fetchHealth = () => {
-    api.dashboard.trading.health().then(res => setHealth(res)).catch(console.error);
-  };
 
   const fetchData = (tab) => {
     setLoading(true);
@@ -70,44 +74,21 @@ export default function TradingDashboard() {
       });
   };
 
-  const renderHealthBanner = () => {
-    if (!health) return null;
-    const isOk = health.status === 'ONLINE';
-    return (
-      <div style={{
-        padding: 15, marginBottom: 24, borderRadius: 8,
-        backgroundColor: isOk ? 'var(--t-green-50)' : 'var(--t-amber-100)',
-        border: `1px solid ${isOk ? 'var(--t-green-100)' : 'var(--t-amber-100)'}`
-      }}>
-        <strong style={{ color: isOk ? 'var(--on-green)' : '#d48806' }}>
-          {isOk ? `Exchange Integrations Online (Last Sync: ${new Date(health.last_sync).toLocaleTimeString()})` : "Exchange Integration Degradation Detected"}
-        </strong>
-        <div style={{ display: 'flex', gap: 16, marginTop: 8 }}>
-          {Object.entries(health.exchanges).map(([ex, h]) => (
-            <Badge key={ex} type={h.status === 'ONLINE' ? 'success' : 'danger'}>
-              {ex}: {h.status} ({h.delay_ms}ms ping)
-            </Badge>
-          ))}
-        </div>
-      </div>
-    );
-  };
-
   const renderRealtime = () => {
     if (!data) return null;
     return (
       <div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 20, marginBottom: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 20, marginBottom: 24 }}>
           <Card title="Open Bids (Unmatched)">
             <h2 style={{ margin: 0 }}>{num(data.open_positions?.count, 0)}</h2>
-            <div style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>/ {num(data.open_positions?.quantum_mw).toFixed(2)} MW</div>
+            <div style={{ color: 'var(--slate-500)', fontSize: 14 }}>/ {num(data.open_positions?.quantum_mw).toFixed(2)} MW</div>
           </Card>
           <Card title="Latest Exchange Rates">
-            <div style={{ display: 'flex', gap: 32 }}>
+            <div style={{ display: 'flex', gap: 32, flexWrap: 'wrap' }}>
               {Object.entries(data.live_rates || {}).map(([ex, rate]) => (
                 <div key={ex}>
-                  <div style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>{ex} (₹/kWh)</div>
-                  <h3 style={{ margin: 0, color: 'var(--on-green)' }}>↑ ₹{num(rate).toFixed(2)}</h3>
+                  <div style={{ color: 'var(--slate-500)', fontSize: 14 }}>{ex} (₹/kWh)</div>
+                  <h3 style={{ margin: 0, fontVariantNumeric: 'tabular-nums' }}>₹{num(rate).toFixed(2)}</h3>
                 </div>
               ))}
             </div>
@@ -119,22 +100,23 @@ export default function TradingDashboard() {
             data={data.client_limits || []}
             columns={[
               { key: 'name', label: 'Client Name' },
-              { key: 'exposure_limit', label: 'Exposure Limit (₹)', render: r => num(r.exposure_limit).toLocaleString('en-IN') },
-              { key: 'utilized', label: 'Utilized (₹)', render: r => num(r.utilized).toLocaleString('en-IN') },
+              { key: 'exposure_limit', label: 'Exposure Limit (₹)', header: rightHead('Exposure Limit (₹)'), render: r => right(num(r.exposure_limit).toLocaleString('en-IN')) },
+              { key: 'utilized', label: 'Utilized (₹)', header: rightHead('Utilized (₹)'), render: r => right(num(r.utilized).toLocaleString('en-IN')) },
               { key: 'perc', label: 'Utilization %', render: r => {
                   const limit = num(r.exposure_limit);
                   const perc = limit > 0 ? (num(r.utilized) / limit) * 100 : 0;
                   return (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      <div style={{ flex: 1, height: 8, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
-                        <div style={{ height: '100%', background: perc > 90 ? '#cf1322' : '#1890ff', width: `${Math.min(perc, 100)}%` }} />
+                      <div aria-hidden="true" style={{ flex: 1, height: 8, background: 'var(--border)', borderRadius: 4, overflow: 'hidden' }}>
+                        <div style={{ height: '100%', background: perc > 90 ? 'var(--danger)' : 'var(--primary)', width: `${Math.min(perc, 100)}%` }} />
                       </div>
-                      <span style={{ fontSize: 15, color: perc > 90 ? 'var(--on-red)' : 'var(--slate-500)' }}>{perc.toFixed(1)}%</span>
+                      <span style={{ fontSize: 15, fontVariantNumeric: 'tabular-nums', color: perc > 90 ? 'var(--on-red)' : 'var(--slate-500)' }}>{perc.toFixed(1)}%</span>
                     </div>
                   );
                 }
               }
             ]}
+            emptyMessage="No client has an exposure limit set yet. Set limits on the Trading Clients screen to track utilisation here."
           />
         </Card>
       </div>
@@ -148,13 +130,13 @@ export default function TradingDashboard() {
     const rejected = data.rejected_analysis || [];
     return (
       <div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: 20, marginBottom: 24 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 20, marginBottom: 24 }}>
           <Card title="Bids Today">
-            <h2 style={{ margin: 0 }}>{num(s.totalBids, 0)}</h2>
+            <h2 style={{ margin: 0, fontVariantNumeric: 'tabular-nums' }}>{num(s.totalBids, 0)}</h2>
           </Card>
           <Card title="Cleared Bids">
-            <h2 style={{ margin: 0, color: 'var(--on-blue)' }}>{num(s.clearedBids, 0)}</h2>
-            <div style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>({num(s.clearRatio).toFixed(1)}%)</div>
+            <h2 style={{ margin: 0 }}>{num(s.clearedBids, 0)}</h2>
+            <div style={{ color: 'var(--slate-500)', fontSize: 14 }}>({num(s.clearRatio).toFixed(1)}%)</div>
           </Card>
           <Card title="Quantum Bid (MW)">
             <h2 style={{ margin: 0 }}>{num(s.quantumBid).toFixed(2)}</h2>
@@ -164,24 +146,24 @@ export default function TradingDashboard() {
           </Card>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20 }}>
           <Card title="Today's P&L (₹)">
             <div style={{ marginBottom: 16 }}>
-              <div style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>Realized Margin</div>
-              <h2 style={{ margin: 0, color: 'var(--on-green)' }}>₹{num(pnl.realized).toLocaleString('en-IN')}</h2>
+              <div style={{ color: 'var(--slate-500)', fontSize: 14 }}>Realized Margin</div>
+              <h2 style={{ margin: 0 }}>₹{num(pnl.realized).toLocaleString('en-IN')}</h2>
             </div>
             <div>
-              <div style={{ color: 'var(--slate-500)', fontSize: 15.5 }}>Unrealized Margin (Open Positions)</div>
+              <div style={{ color: 'var(--slate-500)', fontSize: 14 }}>Unrealized Margin (Open Positions)</div>
               <h3 style={{ margin: 0 }}>₹{num(pnl.unrealized).toLocaleString('en-IN')}</h3>
             </div>
           </Card>
           <Card title="Bid Rejection Analysis">
-            {rejected.length === 0 ? <p style={{ color: 'var(--on-green)' }}>No rejected bids today.</p> :
+            {rejected.length === 0 ? <p style={{ color: 'var(--slate-500)' }}>No rejected bids today.</p> :
               <Table
                 data={rejected}
                 columns={[
                   { key: 'status', label: 'Reason / Status', render: r => <Badge type="danger">{r.status}</Badge> },
-                  { key: 'c', label: 'Count' }
+                  { key: 'c', label: 'Count', header: rightHead('Count'), render: r => right(r.c) }
                 ]}
               />
             }
@@ -195,27 +177,25 @@ export default function TradingDashboard() {
     if (!data) return null;
     return (
       <div>
-        <div style={{ marginBottom: 24 }}>
-          <NationalCapacityChart />
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20, marginBottom: 24 }}>
           <Card title="Top Clients by Trading Margin (YTD)">
             <Table
               data={data.client_profitability || []}
               columns={[
                 { key: 'client_name', label: 'Client' },
-                { key: 'total_margin', label: 'Total Margin (₹)', render: r => num(r.total_margin).toLocaleString('en-IN') }
+                { key: 'total_margin', label: 'Total Margin (₹)', header: rightHead('Total Margin (₹)'), render: r => right(num(r.total_margin).toLocaleString('en-IN')) }
               ]}
+              emptyMessage="No trading margin booked this year yet. Margins appear here once cleared trades are invoiced."
             />
           </Card>
           <Card title="Product Mix (Cleared MW)">
             {(data.product_mix || []).length === 0 ? (
-              <p style={{ color: 'var(--slate-500)' }}>No cleared volume yet.</p>
+              <p style={{ color: 'var(--slate-500)' }}>No cleared volume yet. Cleared exchange bids are summed here by product.</p>
             ) : (
               <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
                 {(data.product_mix || []).map(p => (
-                  <div key={p.product} style={{ width: '45%', padding: 15, border: '1px solid var(--border)', borderRadius: 8, textAlign: 'center' }}>
-                    <div style={{ color: 'var(--slate-500)', fontSize: 15.5, marginBottom: 8 }}>{p.product}</div>
+                  <div key={p.product} style={{ flex: '1 1 160px', padding: 15, border: '1px solid var(--border)', borderRadius: 8, textAlign: 'center' }}>
+                    <div style={{ color: 'var(--slate-500)', fontSize: 14, marginBottom: 8 }}>{p.product}</div>
                     <h3 style={{ margin: 0 }}>{num(p.cleared_mw).toFixed(2)} MW</h3>
                   </div>
                 ))}
@@ -230,40 +210,43 @@ export default function TradingDashboard() {
   return (
     <div style={{ padding: 24 }}>
       <PageHeader
-        title="Trading Command Center"
+        title="Trading Dashboard"
         actions={
-          <button className="btn btn-outline" disabled={reportBusy} onClick={downloadReport}>
+          <button type="button" className="btn btn-outline" disabled={reportBusy} onClick={downloadReport}>
             {reportBusy ? 'Preparing…' : 'Download Report (PDF)'}
           </button>
         }
       />
-      {renderHealthBanner()}
 
-      {/* SJVN Power Trading overview — REC, Open Access & compliance at a glance */}
+      {/* REC, open-access wallet and Form-IV figures; tone only where one needs action. */}
       <div className="kpi-grid" style={{ marginBottom: 20 }}>
-        <StatCard label="RECs Traded" value={fmtNumber(overview.rec?.sold_recs || 0, 0)} hint={`${fmtNumber(overview.rec?.total_recs || 0, 0)} total`} tone="green" />
-        <StatCard label="Profit from REC" value={fmtCurrency(overview.rec?.profit_from_rec || 0)} tone={(overview.rec?.profit_from_rec || 0) >= 0 ? 'green' : 'red'} />
-        <StatCard label="NOAR Wallet Balance" value={fmtCurrency(overview.noar?.balance || 0)} hint={`Charges ${fmtCurrency(overview.noar?.total_charges || 0)}`} tone={(overview.noar?.balance || 0) > 0 ? 'green' : 'amber'} />
-        <StatCard label="CERC Form-IV" value={overview.formIv?.latest_status || 'Pending'} hint={`${overview.formIv?.submitted || 0} submitted · ${overview.formIv?.pending || 0} pending`} tone={overview.formIv?.latest_status === 'SUBMITTED' ? 'green' : 'amber'} />
+        <StatCard label="RECs Traded" value={fmtNumber(overview.rec?.sold_recs || 0, 0)} hint={`${fmtNumber(overview.rec?.total_recs || 0, 0)} total`} />
+        <StatCard label="Profit from REC" value={fmtCurrency(overview.rec?.profit_from_rec || 0)} tone={(overview.rec?.profit_from_rec || 0) < 0 ? 'red' : 'default'} />
+        <StatCard label="NOAR Wallet Balance" value={fmtCurrency(overview.noar?.balance || 0)} hint={`Charges ${fmtCurrency(overview.noar?.total_charges || 0)}`} tone={(overview.noar?.balance || 0) > 0 ? 'default' : 'amber'} />
+        <StatCard label="CERC Form-IV" value={overview.formIv?.latest_status || 'Pending'} hint={`${overview.formIv?.submitted || 0} submitted · ${overview.formIv?.pending || 0} pending`} tone={overview.formIv?.latest_status === 'SUBMITTED' ? 'default' : 'amber'} />
       </div>
 
-      <div style={{ marginBottom: 20, borderBottom: '1px solid var(--border)', display: 'flex', gap: 20 }}>
+      <div role="group" aria-label="Dashboard view" style={{ marginBottom: 20, borderBottom: '1px solid var(--border)', display: 'flex', gap: 20, flexWrap: 'wrap' }}>
         {['realtime', 'daily', 'periodic'].map(t => (
-          <button 
+          <button
+            type="button"
             key={t}
+            aria-pressed={activeTab === t}
             onClick={() => setActiveTab(t)}
             style={{
               padding: '10px 0', border: 'none', background: 'transparent', cursor: 'pointer', fontSize: 16,
-              borderBottom: activeTab === t ? '2px solid #0052cc' : '2px solid transparent',
+              borderBottom: activeTab === t ? '2px solid var(--primary)' : '2px solid transparent',
               color: activeTab === t ? 'var(--on-blue)' : 'var(--slate-600)', fontWeight: activeTab === t ? 'bold' : 'normal'
             }}
           >
-            {t === 'realtime' ? 'Real-Time Intraday' : t === 'daily' ? 'Daily Settlement' : 'Periodic & Trends'}
+            {TAB_LABELS[t]}
           </button>
         ))}
       </div>
 
-      {loading || dataTab !== activeTab ? <p>Loading...</p> : (
+      {loading || dataTab !== activeTab ? <p>Loading…</p> : !data ? (
+        <p style={{ color: 'var(--slate-500)' }}>The {TAB_LABELS[activeTab]} figures could not be loaded. Reload the page, or try again in a minute.</p>
+      ) : (
         activeTab === 'realtime' ? renderRealtime() :
         activeTab === 'daily' ? renderDaily() :
         renderPeriodic()

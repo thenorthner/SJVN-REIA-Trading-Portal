@@ -141,7 +141,7 @@ export default function PublicCirculars() {
                     type="text"
                     className="input"
                     style={{ width: '100%', paddingLeft: '36px', height: '40px', fontSize: '15px' }}
-                    placeholder={lang === 'hi' ? 'परिपत्र संख्या, निविदा या विषय से खोजें...' : 'Search by Circular Ref No, Tender title, or keyword...'}
+                    placeholder={lang === 'hi' ? 'परिपत्र संख्या, निविदा या विषय से खोजें…' : 'Search by Circular Ref No, Tender title, or keyword…'}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                   />
@@ -179,7 +179,7 @@ export default function PublicCirculars() {
           <div className="table-wrap">
             {loading ? (
               <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--slate-500)' }}>
-                <p>{lang === 'hi' ? 'परिपत्र लोड हो रहे हैं...' : 'Loading circulars & disclosures...'}</p>
+                <p>{lang === 'hi' ? 'परिपत्र लोड हो रहे हैं…' : 'Loading circulars & disclosures…'}</p>
               </div>
             ) : filteredCirculars.length === 0 ? (
               <div style={{ padding: '48px 20px', textAlign: 'center', color: 'var(--slate-500)' }}>

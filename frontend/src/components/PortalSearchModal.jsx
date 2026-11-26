@@ -1202,8 +1202,8 @@ export default function PortalSearchModal({ open: controlledOpen, onClose: contr
             type="text"
             className="portal-search-input"
             placeholder={lang === 'hi' 
-              ? 'कमांड या पेज खोजें (उदा: "नाथपा", "RTM", "थीम", "CEA एक्सेल", "DAM")...' 
-              : 'Type a command or search desks, stations (e.g. "Nathpa", "RTM", "Theme", "CEA Excel", "DAM")...'}
+              ? 'कमांड या पेज खोजें (उदा: "नाथपा", "RTM", "थीम", "CEA एक्सेल", "DAM")…' 
+              : 'Type a command or search desks, stations (e.g. "Nathpa", "RTM", "Theme", "CEA Excel", "DAM")…'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}

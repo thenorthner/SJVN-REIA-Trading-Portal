@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React from 'react';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { useCanWrite } from '../../lib/deskAccess.js';
 import Bids from './Bids.jsx';
 import EnergySchedule from './EnergySchedule.jsx';
@@ -8,13 +9,14 @@ import BidVsClearedAnalytics from '../../components/analytics/BidVsClearedAnalyt
 import ComplianceStatusBar from '../../components/analytics/ComplianceStatusBar.jsx';
 
 export default function DayAheadMarketEngine({ marketType = 'CONVENTIONAL_DAM' }) {
-  const [activeTab, setActiveTab] = useState('MANAGE'); 
+  // The stage sits in the address (?stage=…) so a reload or Back keeps it.
+  const [stageParam, setActiveTab] = useUrlState('stage', 'MANAGE');
   const canWrite = useCanWrite();
   // Stages: CREATE, MANAGE, HISTORY, SCHEDULE, OBLIGATION, INVOICE, MCP
 
   const isGreen = marketType === 'GREEN_DAM';
   const productLabel = isGreen ? 'GDAM' : 'DAM';
-  const themeColor = isGreen ? '#27ae60' : '#2980b9'; // Green vs Blue
+  const themeColor = isGreen ? 'var(--on-green)' : 'var(--primary)'; // Green vs Blue
 
   const tabs = [
     { id: 'CREATE', label: 'Create Bid' },
@@ -25,6 +27,9 @@ export default function DayAheadMarketEngine({ marketType = 'CONVENTIONAL_DAM' }
     { id: 'INVOICE', label: 'Invoice Record' },
     { id: 'MCP', label: 'Market MCP' }
   ].filter((t) => canWrite || t.id !== 'CREATE'); // no bid-entry tab on a read-only view
+  // A stage typed or shared in the address that this view does not offer
+  // (bid entry on a read-only view, or a stale name) opens Manage Bids.
+  const activeTab = tabs.some((t) => t.id === stageParam) ? stageParam : 'MANAGE';
 
   const renderContent = () => {
     switch (activeTab) {
@@ -72,14 +77,16 @@ export default function DayAheadMarketEngine({ marketType = 'CONVENTIONAL_DAM' }
         marginBottom: 20,
         display: 'flex',
         justifyContent: 'space-between',
-        alignItems: 'center'
+        alignItems: 'center',
+        gap: 12,
+        flexWrap: 'wrap'
       }}>
         <div>
           <h2 style={{ margin: 0, color: themeColor }}>
             {isGreen ? 'Green Day-Ahead Market (GDAM)' : 'Conventional Day-Ahead Market (DAM)'}
           </h2>
           <p style={{ margin: '5px 0 0 0', color: 'var(--slate-600)', fontSize: 14.5 }}>
-            Unified Workflow Engine: Manage the entire {productLabel} lifecycle from bidding to tax invoices.
+            Bids, schedules, obligations and invoices for {productLabel}, from bid entry to the tax invoice.
           </p>
         </div>
         {isGreen && (
@@ -90,10 +97,12 @@ export default function DayAheadMarketEngine({ marketType = 'CONVENTIONAL_DAM' }
       </div>
 
       {/* 7-Stage Workflow Tab Navigation */}
-      <div style={{ display: 'flex', gap: 5, marginBottom: 20, borderBottom: '2px solid var(--border)', overflowX: 'auto' }}>
+      <div role="group" aria-label={`${productLabel} stages`} style={{ display: 'flex', gap: 5, marginBottom: 20, borderBottom: '2px solid var(--border)', overflowX: 'auto' }}>
         {tabs.map(tab => (
-          <button 
+          <button
+            type="button"
             key={tab.id}
+            aria-pressed={activeTab === tab.id}
             onClick={() => setActiveTab(tab.id)}
             style={{ 
               padding: '12px 16px', 

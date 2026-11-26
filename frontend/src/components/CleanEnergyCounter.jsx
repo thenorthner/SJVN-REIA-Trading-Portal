@@ -42,7 +42,7 @@ export default function CleanEnergyCounter() {
     return (
       <div className="esg-counter-skeleton">
         <Leaf size={24} className="animate-spin text-emerald-600" />
-        <span>{lang === 'hi' ? 'ईएसजी एवं स्वच्छ ऊर्जा टेलीमेट्री लोड हो रही है...' : 'Loading verified clean energy & ESG telemetry...'}</span>
+        <span>{lang === 'hi' ? 'ईएसजी एवं स्वच्छ ऊर्जा टेलीमेट्री लोड हो रही है…' : 'Loading verified clean energy & ESG telemetry…'}</span>
       </div>
     );
   }

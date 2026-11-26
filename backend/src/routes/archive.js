@@ -56,6 +56,9 @@ router.get('/', (req, res) => {
     period_to: r.end_date || null,
     revision_no: r.revision_no || null,
     trade_date: String(r.created_at || '').slice(0, 10),
+    // The full UTC timestamp, so the screen can show and filter by the IST day
+    // (an upload at 20:00 UTC is already the next day in India).
+    uploaded_at: r.created_at || null,
     row_count: r.row_count,
     status: r.status,
     notes: r.notes || null,

@@ -4,6 +4,7 @@ import { api } from '../../api/client.js';
 import { PageHeader, AlertPopup } from '../../components/ui.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
+import { actsAs } from '../../lib/rolePages.js';
 import { UploadCloud, FileSpreadsheet, Info, X, ChevronRight } from 'lucide-react';
 
 // The two CEA monthly workbooks the platform reads, and the reports they feed.
@@ -15,7 +16,7 @@ const MONTHS = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocal
 const thisYear = new Date().getFullYear();
 const YEARS = Array.from({ length: thisYear - 2017 }, (_, i) => thisYear - i);
 
-const labelStyle = { display: 'block', marginBottom: 8, fontSize: 15.5, fontWeight: 600, color: 'var(--slate-600)' };
+const labelStyle = { display: 'block', marginBottom: 8, fontSize: 15, fontWeight: 600, color: 'var(--slate-600)' };
 const fieldStyle = { width: '100%', padding: '12px 16px', borderRadius: 8, border: '1px solid var(--slate-300)', backgroundColor: 'var(--slate-50)', outline: 'none' };
 
 /**
@@ -28,7 +29,7 @@ const fieldStyle = { width: '100%', padding: '12px 16px', borderRadius: 8, borde
  */
 export default function CeaExcelUploader() {
   const { user } = useAuth() || {};
-  const canUpload = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
+  const canUpload = actsAs(user, ROLE_GROUPS.TRADING_WRITE);
   const [uploadData, setUploadData] = useState({ category: '', month: '', year: String(thisYear), file: null });
   const [uploading, setUploading] = useState(false);
   const [popup, setPopup] = useState(null);
@@ -109,11 +110,11 @@ export default function CeaExcelUploader() {
           border: '1px solid var(--slate-200)',
           position: 'relative',
         }}>
-          <div style={{ height: 4, width: '100%', background: 'linear-gradient(90deg, #3b82f6, #8b5cf6, #ec4899)' }} />
+          <div aria-hidden="true" style={{ height: 4, width: '100%', background: 'var(--primary)' }} />
 
           <div style={{ padding: '2rem 2.5rem' }}>
             <h3 style={{ margin: '0 0 1.5rem 0', fontSize: '1.25rem', fontWeight: 600, color: 'var(--slate-800)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <UploadCloud size={22} color="var(--on-blue)" />
+              <UploadCloud size={22} color="var(--on-blue)" aria-hidden="true" />
               Upload Monthly Report
             </h3>
 
@@ -128,8 +129,8 @@ export default function CeaExcelUploader() {
             ) : (
               <form onSubmit={handleUpload} noValidate>
                 <div className="form-group" style={{ marginBottom: 24 }}>
-                  <label htmlFor="cea-category" style={labelStyle}>Report <span style={{ color: 'var(--on-red)' }}>*</span></label>
-                  <select id="cea-category" className="input" value={uploadData.category} onChange={(e) => set('category', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
+                  <label htmlFor="cea-category" style={labelStyle}>Report <span aria-hidden="true" style={{ color: 'var(--on-red)' }}>*</span><span className="sr-only"> (required)</span></label>
+                  <select id="cea-category" name="category" className="input" value={uploadData.category} onChange={(e) => set('category', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
                     <option value="" disabled>Select the report</option>
                     {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
@@ -137,26 +138,27 @@ export default function CeaExcelUploader() {
 
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 24, marginBottom: 28 }}>
                   <div className="form-group">
-                    <label htmlFor="cea-month" style={labelStyle}>Reporting Month <span style={{ color: 'var(--on-red)' }}>*</span></label>
-                    <select id="cea-month" className="input" value={uploadData.month} onChange={(e) => set('month', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
+                    <label htmlFor="cea-month" style={labelStyle}>Reporting Month <span aria-hidden="true" style={{ color: 'var(--on-red)' }}>*</span><span className="sr-only"> (required)</span></label>
+                    <select id="cea-month" name="month" className="input" value={uploadData.month} onChange={(e) => set('month', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
                       <option value="" disabled>Select Month</option>
                       {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
                     </select>
                   </div>
                   <div className="form-group">
-                    <label htmlFor="cea-year" style={labelStyle}>Reporting Year <span style={{ color: 'var(--on-red)' }}>*</span></label>
-                    <select id="cea-year" className="input" value={uploadData.year} onChange={(e) => set('year', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
+                    <label htmlFor="cea-year" style={labelStyle}>Reporting Year <span aria-hidden="true" style={{ color: 'var(--on-red)' }}>*</span><span className="sr-only"> (required)</span></label>
+                    <select id="cea-year" name="year" className="input" value={uploadData.year} onChange={(e) => set('year', e.target.value)} style={{ ...fieldStyle, cursor: 'pointer' }}>
                       {YEARS.map((y) => <option key={y} value={y}>{y}</option>)}
                     </select>
                   </div>
                 </div>
 
                 <div className="form-group" style={{ marginBottom: 32 }}>
-                  <label style={labelStyle}>Data Source File <span style={{ color: 'var(--on-red)' }}>*</span></label>
+                  <div id="cea-file-label" style={labelStyle}>Data Source File <span aria-hidden="true" style={{ color: 'var(--on-red)' }}>*</span><span className="sr-only"> (required)</span></div>
+                  {/* A button only while no file is chosen: once one is, the box holds
+                      its own Remove button, and a button inside a button is unreachable. */}
                   <div
-                    role="button"
-                    tabIndex={0}
-                    aria-label="Choose the CEA workbook"
+                    aria-labelledby={uploadData.file ? 'cea-file-label' : undefined}
+                    {...(uploadData.file ? { role: 'group' } : { role: 'button', tabIndex: 0, 'aria-label': 'Choose the CEA workbook' })}
                     onDragOver={onDragOver}
                     onDragLeave={onDragLeave}
                     onDrop={onDrop}
@@ -169,39 +171,39 @@ export default function CeaExcelUploader() {
                       padding: '3rem 2rem',
                       textAlign: 'center',
                       cursor: uploadData.file ? 'default' : 'pointer',
-                      transition: 'all 0.2s ease',
+                      transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                       position: 'relative',
                     }}
                   >
-                    <input ref={fileInputRef} type="file" accept=".xlsx,.xls" onChange={(e) => chooseFile(e.target.files?.[0])} style={{ display: 'none' }} />
+                    <input ref={fileInputRef} type="file" name="file" tabIndex={-1} aria-hidden="true" accept=".xlsx,.xls" onChange={(e) => chooseFile(e.target.files?.[0])} style={{ display: 'none' }} />
 
                     {uploadData.file ? (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
                         <div style={{ background: 'var(--t-green-100)', padding: 16, borderRadius: '50%' }}>
-                          <FileSpreadsheet size={32} color="var(--on-green)" />
+                          <FileSpreadsheet size={32} color="var(--on-green)" aria-hidden="true" />
                         </div>
                         <div>
                           <div style={{ fontWeight: 600, color: 'var(--on-green)', fontSize: 16, overflowWrap: 'anywhere' }}>{uploadData.file.name}</div>
-                          <div style={{ color: 'var(--on-green-2)', fontSize: 14.5, marginTop: 4 }}>{(uploadData.file.size / 1024).toFixed(1)} KB</div>
+                          <div style={{ color: 'var(--on-green-2)', fontSize: 14, marginTop: 4 }}>{(uploadData.file.size / 1024).toFixed(1)} KB</div>
                         </div>
                         <button
                           type="button"
                           onClick={(e) => { e.stopPropagation(); set('file', null); if (fileInputRef.current) fileInputRef.current.value = ''; }}
                           style={{ position: 'absolute', top: 16, right: 16, background: 'var(--t-red-100)', border: 'none', borderRadius: '50%', width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: 'var(--red-deep)' }}
                           title="Remove file"
-                          aria-label="Remove file"
+                          aria-label={`Remove ${uploadData.file.name}`}
                         >
-                          <X size={18} />
+                          <X size={18} aria-hidden="true" />
                         </button>
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
                         <div style={{ background: isDragging ? 'var(--t-blue-100)' : 'var(--slate-200)', padding: 16, borderRadius: '50%' }}>
-                          <UploadCloud size={32} color={isDragging ? 'var(--on-blue)' : 'var(--slate-500)'} />
+                          <UploadCloud size={32} color={isDragging ? 'var(--on-blue)' : 'var(--slate-500)'} aria-hidden="true" />
                         </div>
                         <div>
                           <div style={{ fontWeight: 600, color: 'var(--slate-700)', fontSize: 16 }}>{isDragging ? 'Drop file here' : 'Click or drag Excel file to upload'}</div>
-                          <div style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 4 }}>.xlsx or .xls, up to 15 MB</div>
+                          <div style={{ color: 'var(--slate-500)', fontSize: 14, marginTop: 4 }}>.xlsx or .xls, up to 15 MB</div>
                         </div>
                       </div>
                     )}
@@ -210,7 +212,7 @@ export default function CeaExcelUploader() {
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                   <button type="submit" className="btn btn-primary" disabled={uploading} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    {uploading ? 'Reading the workbook…' : <>Upload <ChevronRight size={18} /></>}
+                    {uploading ? 'Reading the workbook…' : <>Upload Workbook <ChevronRight size={18} aria-hidden="true" /></>}
                   </button>
                 </div>
               </form>
@@ -220,13 +222,13 @@ export default function CeaExcelUploader() {
 
         <div style={{ marginTop: 32, background: 'var(--surface)', borderRadius: 16, border: '1px solid var(--slate-200)', overflow: 'hidden' }}>
           <div style={{ padding: '16px 24px', background: 'var(--slate-50)', borderBottom: '1px solid var(--slate-200)', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Info size={18} color="var(--slate-500)" />
+            <Info size={18} color="var(--slate-500)" aria-hidden="true" />
             <h4 style={{ margin: 0, color: 'var(--slate-700)', fontSize: 16, fontWeight: 600 }}>How to upload</h4>
           </div>
-          <ol style={{ margin: 0, padding: '20px 24px 20px 44px', color: 'var(--slate-600)', fontSize: 15.5, lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <ol style={{ margin: 0, padding: '20px 24px 20px 44px', color: 'var(--slate-600)', fontSize: 15, lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: 10 }}>
             <li>
               Download the month's <i>Installed Capacity</i> or <i>Power Supply Position</i> workbook from the{' '}
-              <a href="https://cea.nic.in" target="_blank" rel="noreferrer" style={{ color: 'var(--on-blue)', fontWeight: 500 }}>Central Electricity Authority (cea.nic.in)</a>.
+              <a href="https://cea.nic.in" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--on-blue)', fontWeight: 500 }}>Central Electricity Authority (cea.nic.in)</a>.
             </li>
             <li>Choose which of the two it is, and the month it reports. Its figures replace whatever is held for that month and report.</li>
             <li>

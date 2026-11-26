@@ -208,15 +208,20 @@ export const STRINGS = {
 
     // DBIM v3 Mandated PM Quote (Annexure A.4.1.2 item iv)
   'pub.quote.eyebrow': { en: 'NATIONAL CLEAN ENERGY VISION', hi: 'राष्ट्रीय स्वच्छ ऊर्जा संकल्प', gu: 'રાષ્ટ્રીય સ્વચ્છ ઊર્જા સંકલ્પ', mr: 'राष्ट्रीय स्वच्छ ऊर्जा संकल्प' },
+  // Verbatim from the National Statement at COP26, Glasgow, 1 Nov 2021 (the first
+  // of the Panchamrit), as published in the official English translation on
+  // pmindia.gov.in / mea.gov.in. The earlier text here was a paraphrase in quote
+  // marks that the PM never said; only words that appear in the official text
+  // may sit inside these quotes. hi/gu/mr render that same sentence.
   'pub.quote.text': {
-    en: 'India is moving forward with the goal of 500 GW non-fossil energy capacity by 2030. Our renewable energy revolution is not only powering the nation, but also lighting the way for global sustainable development.',
-    hi: 'भारत 2030 तक 500 गीगावाट गैर-जीवाश्म ऊर्जा क्षमता के लक्ष्य के साथ आगे बढ़ रहा है। हमारी नवीकरणीय ऊर्जा क्रांति न केवल राष्ट्र को सशक्त बना रही है, बल्कि वैश्विक सतत विकास का मार्ग भी प्रशस्त कर रही है।',
-    gu: 'ભારત 2030 સુધીમાં 500 ગીગાવોટ બિન-અશ્મિભૂત ઊર્જા ક્ષમતાના લક્ષ્યાંક સાથે આગળ વધી રહ્યું છે. આપણી પુનઃપ્રાપ્ય ઊર્જા ક્રાંતિ માત્ર દેશને જ ઊર્જાવાન નથી બનાવી રહી, પરંતુ વૈશ્વિક ટકાઉ વિકાસનો માર્ગ પણ પ્રશસ્ત કરી રહી છે.',
-    mr: 'भारत 2030 पर्यंत 500 गिगावॅट बिगर-जीवाश्म ऊर्जा क्षमतेच्या उद्दिष्टासह पुढे जात आहे. आपली नवीकरणीय ऊर्जा क्रांती केवळ देशालाच ऊर्जा देत नाही, तर जागतिक शाश्वत विकासाचा मार्गही उजळवत आहे.'
+    en: 'India will take its non-fossil energy capacity to 500 GW by 2030.',
+    hi: 'भारत 2030 तक अपनी गैर-जीवाश्म ऊर्जा क्षमता को 500 गीगावाट तक ले जाएगा।',
+    gu: 'ભારત 2030 સુધીમાં પોતાની બિન-અશ્મિભૂત ઊર્જા ક્ષમતાને 500 ગીગાવોટ સુધી લઈ જશે.',
+    mr: 'भारत 2030 पर्यंत आपली बिगर-जीवाश्म ऊर्जा क्षमता 500 गिगावॅटपर्यंत नेईल.'
   },
   'pub.quote.author': { en: 'Shri Narendra Modi', hi: 'श्री नरेन्द्र मोदी', gu: 'શ્રી નરેન્દ્ર મોદી', mr: 'श्री नरेंद्र मोदी' },
   'pub.quote.designation': { en: 'Hon\'ble Prime Minister of India', hi: 'माननीय प्रधानमंत्री, भारत', gu: 'માનનીય પ્રધાનમંત્રી, ભારત', mr: 'माननीय पंतप्रधान, भारत' },
-  'pub.quote.context': { en: 'COP26 World Leaders Summit · Panchamrit Climate Goals (2 Nov 2021)', hi: 'कॉप26 विश्व नेता शिखर सम्मेलन · पंचामृत जलवायु संकल्प (2 नवंबर 2021)', gu: 'COP26 વર્લ્ડ લીડર્સ સમિટ · પંચામૃત આબોહવા લક્ષ્યો (2 નવેમ્બર 2021)', mr: 'COP26 जागतिक नेते शिखर परिषद · पंचामृत हवामान उद्दिष्टे (2 नोव्हेंबर 2021)' },
+  'pub.quote.context': { en: 'National Statement at COP26, Glasgow · 1 Nov 2021 · official English translation', hi: 'कॉप26, ग्लासगो में राष्ट्रीय वक्तव्य · 1 नवंबर 2021 · आधिकारिक अंग्रेज़ी पाठ का अनुवाद', gu: 'COP26, ગ્લાસગોમાં રાષ્ટ્રીય નિવેદન · 1 નવેમ્બર 2021 · સત્તાવાર અંગ્રેજી પાઠનો અનુવાદ', mr: 'COP26, ग्लासगो येथील राष्ट्रीय निवेदन · 1 नोव्हेंबर 2021 · अधिकृत इंग्रजी पाठाचा अनुवाद' },
 
 // DBIM v3 Mandated National Initiatives & Government Portals (Annexure A.4.1.2 item xiv)
   'pub.initiatives.eyebrow': { en: 'GOVERNMENT OF INDIA PORTALS & INITIATIVES', hi: 'भारत सरकार के पोर्टल एवं राष्ट्रीय पहल', gu: 'ભારત સરકારના પોર્ટલ અને રાષ્ટ્રીય પહેલ', mr: 'भारत सरकारची पोर्टल्स आणि राष्ट्रीय उपक्रम' },

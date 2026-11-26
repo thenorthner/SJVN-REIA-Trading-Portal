@@ -29,6 +29,17 @@ const EMPTY_FORM = {
 const labelStyle = { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)' };
 const inputStyle = { width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid var(--slate-300)', backgroundColor: 'var(--slate-50)', outline: 'none' };
 const cellStyle = { padding: '12px 20px', textAlign: 'left' };
+const numCellStyle = { ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+
+/** The red star on a required field: seen, and read out as "required". */
+function Req() {
+  return (
+    <>
+      <span aria-hidden="true" style={{ color: 'var(--on-red)' }}>*</span>
+      <span className="sr-only">(required)</span>
+    </>
+  );
+}
 
 /** The period or day an upload is for, as the list shows it. */
 function periodOf(r) {
@@ -188,18 +199,18 @@ export default function CsvUploaderForm({ kind, title, fields }) {
         border: '1px solid var(--slate-200)',
         position: 'relative',
       }}>
-        <div style={{ height: 4, width: '100%', background: 'linear-gradient(90deg, #3b82f6, #8b5cf6)' }} />
+        <div aria-hidden="true" style={{ height: 4, width: '100%', background: 'var(--primary)' }} />
 
         <form onSubmit={handleSubmit} noValidate style={{ padding: '2rem 2.5rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: '1.25rem' }}>
             <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 600, color: 'var(--slate-800)', display: 'flex', alignItems: 'center', gap: 10 }}>
               <span style={{ background: 'var(--t-blue-50)', padding: 8, borderRadius: 8, display: 'inline-flex' }}>
-                <FileText size={20} color="var(--on-blue)" />
+                <FileText size={20} color="var(--on-blue)" aria-hidden="true" />
               </span>
               {title}
             </h3>
             <button type="button" className="btn btn-outline" onClick={downloadSample} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Download size={14} /> Download Template
+              <Download size={14} aria-hidden="true" /> Download Template
             </button>
           </div>
 
@@ -226,15 +237,15 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                   <>
                     <div className="form-group">
                       <label htmlFor={`${kind}-start`} style={labelStyle}>
-                        <Calendar size={14} /> {kind.startsWith('REFUND') ? 'Starting Date' : 'Start Date'} <span style={{ color: 'var(--on-red)' }}>*</span>
+                        <Calendar size={14} aria-hidden="true" /> {kind.startsWith('REFUND') ? 'Starting Date' : 'Start Date'} <Req />
                       </label>
-                      <input id={`${kind}-start`} type="date" className="input" value={form.start_date} onChange={(e) => set('start_date', e.target.value)} style={inputStyle} />
+                      <input id={`${kind}-start`} name="start_date" type="date" autoComplete="off" aria-required="true" className="input" value={form.start_date} onChange={(e) => set('start_date', e.target.value)} style={inputStyle} />
                     </div>
                     <div className="form-group">
                       <label htmlFor={`${kind}-end`} style={labelStyle}>
-                        <Calendar size={14} /> {kind.startsWith('REFUND') ? 'Ending Date' : 'End Date'} <span style={{ color: 'var(--on-red)' }}>*</span>
+                        <Calendar size={14} aria-hidden="true" /> {kind.startsWith('REFUND') ? 'Ending Date' : 'End Date'} <Req />
                       </label>
-                      <input id={`${kind}-end`} type="date" className="input" value={form.end_date} min={form.start_date || undefined} onChange={(e) => set('end_date', e.target.value)} onBlur={onEndBlur} style={inputStyle} />
+                      <input id={`${kind}-end`} name="end_date" type="date" autoComplete="off" aria-required="true" className="input" value={form.end_date} min={form.start_date || undefined} onChange={(e) => set('end_date', e.target.value)} onBlur={onEndBlur} style={inputStyle} />
                     </div>
                   </>
                 )}
@@ -243,15 +254,15 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                   <>
                     <div className="form-group">
                       <label htmlFor={`${kind}-reading`} style={labelStyle}>
-                        <Calendar size={14} /> Reading Date <span style={{ color: 'var(--on-red)' }}>*</span>
+                        <Calendar size={14} aria-hidden="true" /> Reading Date <Req />
                       </label>
-                      <input id={`${kind}-reading`} type="date" className="input" value={form.reading_date} onChange={(e) => set('reading_date', e.target.value)} style={inputStyle} />
+                      <input id={`${kind}-reading`} name="reading_date" type="date" autoComplete="off" aria-required="true" className="input" value={form.reading_date} onChange={(e) => set('reading_date', e.target.value)} style={inputStyle} />
                     </div>
                     <div className="form-group">
                       <label htmlFor={`${kind}-rev`} style={labelStyle}>
-                        <Tag size={14} /> Revision No. <span style={{ color: 'var(--on-red)' }}>*</span>
+                        <Tag size={14} aria-hidden="true" /> Revision No. <Req />
                       </label>
-                      <input id={`${kind}-rev`} className="input" inputMode="numeric" placeholder="e.g. 1" value={form.revision_no} onChange={(e) => set('revision_no', e.target.value)} style={inputStyle} />
+                      <input id={`${kind}-rev`} name="revision_no" className="input" inputMode="numeric" autoComplete="off" spellCheck={false} aria-required="true" placeholder="e.g. 1…" value={form.revision_no} onChange={(e) => set('revision_no', e.target.value)} style={inputStyle} />
                     </div>
                   </>
                 )}
@@ -259,9 +270,9 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                 {show('charges_type') && (
                   <div className="form-group" style={{ gridColumn: '1 / -1' }}>
                     <label htmlFor={`${kind}-type`} style={labelStyle}>
-                      <Tag size={14} /> Charges Type <span style={{ color: 'var(--on-red)' }}>*</span>
+                      <Tag size={14} aria-hidden="true" /> Charges Type <Req />
                     </label>
-                    <select id={`${kind}-type`} className="input" value={form.charges_type} onChange={(e) => set('charges_type', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+                    <select id={`${kind}-type`} name="charges_type" aria-required="true" className="input" value={form.charges_type} onChange={(e) => set('charges_type', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
                       <option value="" disabled>-- select charges type --</option>
                       {(meta.charges_types || []).map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
@@ -271,9 +282,9 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                 {show('upload_type') && (
                   <div className="form-group">
                     <label htmlFor={`${kind}-utype`} style={labelStyle}>
-                      <Tag size={14} /> Upload Type <span style={{ color: 'var(--on-red)' }}>*</span>
+                      <Tag size={14} aria-hidden="true" /> Upload Type <Req />
                     </label>
-                    <select id={`${kind}-utype`} className="input" value={form.upload_type} onChange={(e) => set('upload_type', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+                    <select id={`${kind}-utype`} name="upload_type" aria-required="true" className="input" value={form.upload_type} onChange={(e) => set('upload_type', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
                       <option value="" disabled>-- select upload type --</option>
                       {(meta.upload_types || []).map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
@@ -283,9 +294,9 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                 {show('rldc') && (
                   <div className="form-group">
                     <label htmlFor={`${kind}-rldc`} style={labelStyle}>
-                      <MapPin size={14} /> RLDC Region <span style={{ color: 'var(--on-red)' }}>*</span>
+                      <MapPin size={14} aria-hidden="true" /> RLDC Region <Req />
                     </label>
-                    <select id={`${kind}-rldc`} className="input" value={form.rldc} onChange={(e) => set('rldc', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+                    <select id={`${kind}-rldc`} name="rldc" aria-required="true" className="input" value={form.rldc} onChange={(e) => set('rldc', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
                       <option value="" disabled>-- select region --</option>
                       {(meta.rldcs || []).map((t) => <option key={t} value={t}>{t}</option>)}
                     </select>
@@ -294,14 +305,15 @@ export default function CsvUploaderForm({ kind, title, fields }) {
               </div>
 
               <div className="form-group" style={{ marginBottom: 32 }}>
-                <label style={{ display: 'block', marginBottom: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)' }}>
-                  Data Source (CSV) <span style={{ color: 'var(--on-red)' }}>*</span>
-                </label>
+                <div id={`${kind}-file-label`} style={{ display: 'block', marginBottom: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)' }}>
+                  Data Source (CSV) <Req />
+                </div>
 
                 <div
                   role="button"
                   tabIndex={0}
                   aria-label="Choose the CSV file"
+                  aria-describedby={`${kind}-file-label`}
                   onDragOver={onDragOver}
                   onDragLeave={onDragLeave}
                   onDrop={onDrop}
@@ -314,16 +326,16 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                     padding: '2.5rem 2rem',
                     textAlign: 'center',
                     cursor: file ? 'default' : 'pointer',
-                    transition: 'all 0.2s ease',
+                    transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                     position: 'relative',
                   }}
                 >
-                  <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={(e) => handleFileSelection(e.target.files?.[0])} style={{ display: 'none' }} />
+                  <input ref={fileRef} type="file" name="csv_file" tabIndex={-1} aria-hidden="true" accept=".csv,text/csv" onChange={(e) => handleFileSelection(e.target.files?.[0])} style={{ display: 'none' }} />
 
                   {file ? (
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                       <div style={{ background: 'var(--t-green-100)', padding: 14, borderRadius: '50%' }}>
-                        <FileSpreadsheet size={28} color="var(--on-green)" />
+                        <FileSpreadsheet size={28} color="var(--on-green)" aria-hidden="true" />
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--on-green)', fontSize: 16, overflowWrap: 'anywhere' }}>{file.name}</div>
@@ -336,13 +348,13 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                         title="Remove file"
                         aria-label="Remove file"
                       >
-                        <X size={16} />
+                        <X size={16} aria-hidden="true" />
                       </button>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
                       <div style={{ background: isDragging ? 'var(--t-blue-100)' : 'var(--slate-200)', padding: 14, borderRadius: '50%' }}>
-                        <UploadCloud size={28} color={isDragging ? 'var(--on-blue)' : 'var(--slate-500)'} />
+                        <UploadCloud size={28} color={isDragging ? 'var(--on-blue)' : 'var(--slate-500)'} aria-hidden="true" />
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--slate-700)', fontSize: 16 }}>{isDragging ? 'Drop CSV here' : 'Click or drag CSV file to upload'}</div>
@@ -355,7 +367,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', borderTop: '1px solid var(--slate-200)', paddingTop: 24 }}>
                 <button type="submit" className="btn btn-primary" disabled={busy} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  {busy ? 'Loading the file…' : <>Submit Data <ChevronRight size={16} /></>}
+                  {busy ? 'Loading the file…' : <>Upload File <ChevronRight size={16} aria-hidden="true" /></>}
                 </button>
               </div>
             </>
@@ -373,7 +385,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--slate-200)', color: 'var(--slate-500)' }}>
                   {['ID', 'File Name', 'For', 'Rows Loaded', 'Status', 'Uploaded'].map((h) => (
-                    <th key={h} scope="col" style={{ ...cellStyle, fontWeight: 600 }}>{h}</th>
+                    <th key={h} scope="col" style={{ ...(h === 'Rows Loaded' ? numCellStyle : cellStyle), fontWeight: 600 }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -383,7 +395,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                     <td style={{ ...cellStyle, fontFamily: 'SFMono-Regular, Consolas, monospace', color: 'var(--slate-500)', whiteSpace: 'nowrap' }}>{r.id}</td>
                     <td style={{ ...cellStyle, fontWeight: 500, color: 'var(--slate-700)', minWidth: 160, overflowWrap: 'break-word' }}>{r.filename}</td>
                     <td style={{ ...cellStyle, color: 'var(--slate-600)', whiteSpace: 'nowrap' }}>{periodOf(r)}</td>
-                    <td style={{ ...cellStyle, color: 'var(--slate-600)' }}>
+                    <td style={{ ...numCellStyle, color: 'var(--slate-600)' }}>
                       {r.status === 'PROCESSED' ? r.row_count : '—'}
                       {r.rows_replaced > 0 && <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>{r.rows_replaced} replaced</div>}
                     </td>

@@ -4,11 +4,17 @@ import { useCanWrite } from '../../lib/deskAccess.js';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { PageHeader, Card, Table, Badge, Modal, Field, fmtNumber } from '../../components/ui.jsx';
+import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { REGIONS, SLDCS, extraRegion, extraSldc } from '../../lib/gridRegions.js';
 import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { ScheduleGridModal } from './ScheduleGridModal.jsx';
 import BilateralRevisionsPanel from '../../components/BilateralRevisionsPanel.jsx';
 import { showAlert, askText } from '../../lib/dialogs.js';
+import { Check, X, Plus, Minus, CheckCircle2 } from 'lucide-react';
+
+/** A numeric table cell: right-aligned, with digits that line up down the column. */
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
 
 // Why a deviating block carries no DSM charge. Spelled out in the tracker so an
 // unpriced block reads as an open item rather than as a block that cost nothing.
@@ -18,6 +24,57 @@ const DSM_UNPRICED_LABEL = {
   SLAB_UNVERIFIED: 'slab rate not entered',
   NO_REFERENCE_PRICE: 'no reference price',
 };
+
+/**
+ * What the create route refuses without: the dates, the counterparty (the
+ * supplier on a purchase, the procurer on a sale), and a rate and quantum on
+ * every order row (the first row's rate and the largest quantum become the
+ * deal's tariff and MW). Every problem is listed at once.
+ */
+export function createFormProblems(form) {
+  const out = [];
+  if (!form.start_date) out.push('Start Date Of Contract');
+  if (!form.end_date) out.push('End Date Of Contract');
+  if (form.start_date && form.end_date && form.end_date < form.start_date) out.push('End Date Of Contract cannot be before the start date');
+  if (form.type_of_contract === 'Sell Side') {
+    if (!String(form.procurer_name || '').trim()) out.push('Procurer Name');
+  } else if (!String(form.supplier_name || '').trim()) out.push('Supplier Name');
+  (form.order_details || []).forEach((row, i) => {
+    const rate = Number(row.rate);
+    const qty = Number(row.quantum);
+    if (row.rate === '' || row.rate == null || !Number.isFinite(rate) || rate <= 0) out.push(`Order row ${i + 1}: Rate (Rs./kWh)`);
+    if (row.quantum === '' || row.quantum == null || !Number.isFinite(qty) || qty <= 0) out.push(`Order row ${i + 1}: Quantum (MW)`);
+  });
+  return out;
+}
+
+/** Region dropdown; a stored value outside the list stays as an extra option. */
+function RegionSelect({ name, value, onChange }) {
+  const extra = extraRegion(value);
+  return (
+    <select className="input" name={name} value={value || ''} onChange={e => onChange(e.target.value)}>
+      <option value="">Select</option>
+      {extra && <option value={extra}>{extra}</option>}
+      {REGIONS.map(r => <option key={r.code} value={r.code}>{r.code} — {r.name}</option>)}
+    </select>
+  );
+}
+
+/** SLDC dropdown grouped by region; a stored value outside the list stays as an extra option. */
+function SldcSelect({ name, value, onChange }) {
+  const extra = extraSldc(value);
+  return (
+    <select className="input" name={name} value={value || ''} onChange={e => onChange(e.target.value)}>
+      <option value="">Select</option>
+      {extra && <option value={extra}>{extra}</option>}
+      {REGIONS.map(r => (
+        <optgroup key={r.code} label={r.name}>
+          {SLDCS[r.code].map(s => <option key={s} value={s}>{s}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
 
 const EMPTY_FORM = {
   contract_type: 'Bilateral', transaction_type: '', loa_no: '', ppa_no: '', start_date: '', end_date: '',
@@ -41,12 +98,12 @@ const NOAR_STEP_LABEL = {
 };
 
 const SLA_STYLE = {
-  ON_TRACK: { tone: '#166534', bg: '#dcfce7', label: 'On track' },
-  AT_RISK: { tone: '#92400e', bg: '#fef3c7', label: 'At risk' },
-  BREACHED: { tone: '#991b1b', bg: '#fee2e2', label: 'Overdue' },
-  MET: { tone: '#166534', bg: '#dcfce7', label: 'Met' },
-  MISSED: { tone: '#991b1b', bg: '#fee2e2', label: 'Missed' },
-  REJECTED: { tone: '#9a3412', bg: '#ffedd5', label: 'Rejected' },
+  ON_TRACK: { tone: 'var(--on-green)', bg: 'var(--t-green-100)', label: 'On track' },
+  AT_RISK: { tone: 'var(--on-amber)', bg: 'var(--t-amber-100)', label: 'At risk' },
+  BREACHED: { tone: 'var(--on-red)', bg: 'var(--t-red-100)', label: 'Overdue' },
+  MET: { tone: 'var(--on-green)', bg: 'var(--t-green-100)', label: 'Met' },
+  MISSED: { tone: 'var(--on-red)', bg: 'var(--t-red-100)', label: 'Missed' },
+  REJECTED: { tone: 'var(--on-red)', bg: 'var(--t-orange-50)', label: 'Rejected' },
 };
 
 /** Compact SLA chip — omitted entirely when there is no approval clock running. */
@@ -59,7 +116,7 @@ function SlaChip({ sla }) {
   return (
     <span
       title={`${sla.oa_type} target ${sla.target_days} days, measured submission → approval`}
-      style={{ background: style.bg, color: style.tone, padding: '2px 8px', borderRadius: 10, fontSize: 15, whiteSpace: 'nowrap' }}
+      style={{ background: style.bg, color: style.tone, padding: '2px 8px', borderRadius: 10, fontSize: 13, whiteSpace: 'nowrap' }}
     >
       {style.label} · {detail}
     </span>
@@ -103,7 +160,7 @@ function BearerRow({ label, field, form, setForm }) {
       <td style={{ padding: '10px 12px', color: 'var(--slate-700)', fontSize: 14.5 }}>{label}</td>
       {['Seller', 'Buyer', 'SJVN', 'Both'].map(opt => (
         <td key={opt} style={{ padding: '10px 12px', textAlign: 'center' }}>
-          <input type="radio" name={field} checked={form[field] === opt} onChange={() => setForm({...form, [field]: opt})} style={{ margin: 0, cursor: 'pointer', width: 16, height: 16 }} />
+          <input type="radio" name={field} value={opt} aria-label={`${label}: ${opt}`} checked={form[field] === opt} onChange={() => setForm({...form, [field]: opt})} style={{ margin: 0, cursor: 'pointer', width: 16, height: 16 }} />
         </td>
       ))}
     </tr>
@@ -122,6 +179,7 @@ export default function Bilateral() {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [error, setError] = useState('');
+  const [createProblems, setCreateProblems] = useState(null);
   const [selectedTx, setSelectedTx] = useState(null);
   const [sla, setSla] = useState(null);
   const [rejectForm, setRejectForm] = useState(null);
@@ -184,9 +242,19 @@ export default function Bilateral() {
   async function handleCreate(e) {
     e.preventDefault();
     setError('');
+    const problems = createFormProblems(form);
+    if (problems.length) { setCreateProblems(problems); return; }
     try {
-      // NOTE: Passing the complex form data. Backend may need updates to support this.
-      await api.bilateral.create(form);
+      // The counterparty is the other side of SJVN's leg: the supplier on a
+      // purchase, the procurer on a sale.
+      const sellSide = form.type_of_contract === 'Sell Side';
+      await api.bilateral.create({
+        ...form,
+        counterparty: (sellSide ? form.procurer_name : form.supplier_name).trim(),
+        // The server reads trading_margin_per_unit; sent as trading_margin the
+        // typed margin was ignored and the ₹0.03 default applied instead.
+        trading_margin_per_unit: form.trading_margin === '' ? undefined : Number(form.trading_margin),
+      });
       setShowCreate(false);
       setForm(EMPTY_FORM);
       load();
@@ -471,15 +539,15 @@ export default function Bilateral() {
     { key: 'client_name', label: 'Client' },
     { key: 'counterparty', label: 'Counterparty' },
     { key: 'oa_type', label: 'OA Type', render: r => <Badge type="primary">{r.oa_type}</Badge> },
-    { key: 'quantum_mw', label: 'Quantum (MW)' },
+    { key: 'quantum_mw', label: numHead('Quantum (MW)'), render: r => <span style={NUM}>{r.quantum_mw ?? '—'}</span> },
     { key: 'sale_rate_per_unit', label: 'Sale Rate (₹)', render: r => {
       const sale = r.sale_rate_per_unit ?? r.tariff_per_unit;
       const margin = r.trading_margin_per_unit;
       return (
-        <span>
+        <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
           {sale != null ? Number(sale).toFixed(3) : '—'}
           {margin != null && (
-            <span style={{ fontSize: 14.5, color: 'var(--slate-500)', marginLeft: 6 }}>
+            <span style={{ fontSize: 14, color: 'var(--slate-500)', marginLeft: 6 }}>
               (buy {r.purchase_rate_per_unit != null ? Number(r.purchase_rate_per_unit).toFixed(3) : '—'} + {Number(margin).toFixed(3)})
             </span>
           )}
@@ -488,10 +556,10 @@ export default function Bilateral() {
     } },
     { key: 'status', label: 'Status', render: r => <Badge type={r.status === 'ACTIVE' ? 'success' : 'neutral'}>{r.status}</Badge> },
     { key: 'noar_sla', label: 'OA Approval SLA', render: r => <SlaChip sla={r.noar_sla} /> },
-    { key: 'actions', label: 'Actions', render: r => <button className="btn btn-outline" onClick={() => setSelectedTx(r)}>Manage Schedules</button> }
+    { key: 'actions', label: 'Actions', render: r => <button type="button" className="btn btn-outline" aria-label={`Manage schedules for ${r.id}`} onClick={() => setSelectedTx(r)}>Manage Schedules</button> }
   ];
 
-  if (loading) return <div className="page-loading">Loading transactions...</div>;
+  if (loading) return <div className="page-loading">Loading transactions…</div>;
 
   return (
     <div style={{ padding: 20 }}>
@@ -500,11 +568,11 @@ export default function Bilateral() {
         actions={
           <div style={{ display: 'flex', gap: 10 }}>
             {wbesStatus?.enabled && (
-              <button className="btn btn-secondary" onClick={() => { setSyncModalOpen(true); setSyncResult(null); }}>
+              <button type="button" className="btn btn-secondary" onClick={() => { setSyncModalOpen(true); setSyncResult(null); }}>
                 Sync NOAR Schedules
               </button>
             )}
-            <WriteOnly><button className="btn btn-primary" onClick={() => setShowCreate(true)}>
+            <WriteOnly><button type="button" className="btn btn-primary" onClick={() => setShowCreate(true)}>
               New Bilateral Deal
             </button></WriteOnly>
           </div>
@@ -545,11 +613,11 @@ export default function Bilateral() {
               </div>
             </div>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignSelf: 'center' }}>
-              <button className="btn btn-outline btn-sm"
+              <button type="button" className="btn btn-outline btn-sm"
                 onClick={() => download(api.bilateral.downloadNoarTimelineCsv, `SJVN_NOAR_Timeline_${new Date().toISOString().slice(0, 10)}.csv`)}>
                 Timeline CSV
               </button>
-              <button className="btn btn-outline btn-sm"
+              <button type="button" className="btn btn-outline btn-sm"
                 onClick={() => download(api.bilateral.downloadNoarReportPdf, `SJVN_NOAR_Approval_Report_${new Date().toISOString().slice(0, 10)}.pdf`)}>
                 Approval Report PDF
               </button>
@@ -559,7 +627,7 @@ export default function Bilateral() {
                 <div style={{ fontSize: 15, color: 'var(--slate-500)', marginBottom: 4 }}>Needs attention</div>
                 {sla.needs_attention.slice(0, 4).map((a) => (
                   <div key={a.id} style={{ fontSize: 15, marginBottom: 2 }}>
-                    <span style={{ color: a.state === 'BREACHED' ? 'var(--on-red)' : 'var(--on-amber)' }}>●</span>{' '}
+                    <span aria-hidden="true" style={{ color: a.state === 'BREACHED' ? 'var(--on-red)' : 'var(--on-amber)' }}>●</span>{' '}
                     {a.counterparty} — {a.elapsed_days}d of {a.target_days}d ({a.noar_contract_no || a.id})
                   </div>
                 ))}
@@ -595,17 +663,19 @@ export default function Bilateral() {
                 </Field>
                 <Field label="What NLDC said" required>
                   <input type="text" className="input" style={{ minWidth: 300 }}
-                    placeholder="Shared reason for all selected"
+                    name="bulk_rejection_reason" autoComplete="off"
+                    placeholder="e.g. Format-D block totals do not match…"
                     value={bulkReason.rejection_reason}
                     onChange={(e) => setBulkReason({ ...bulkReason, rejection_reason: e.target.value })} />
                 </Field>
               </>
             )}
-            <button className="btn btn-outline" style={{ marginBottom: 4 }} disabled={bulkBusy} onClick={() => runBulk(true)}>Preview</button>
+            <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }} disabled={bulkBusy} onClick={() => runBulk(true)}>Preview</button>
             {/* Only a fresh preview enables Apply: once a run completes the
                 selection has changed underneath it, so the old counts no
                 longer describe what a second click would do. */}
             <button
+              type="button"
               className="btn btn-primary"
               style={{ marginBottom: 4 }}
               disabled={bulkBusy || !bulkPreview?.dry_run || !bulkPreview.will_apply}
@@ -613,7 +683,7 @@ export default function Bilateral() {
             >
               Apply to {bulkPreview?.dry_run ? bulkPreview.will_apply : 0}
             </button>
-            <button className="btn btn-outline" style={{ marginBottom: 4 }} onClick={() => { setPicked([]); setBulkPreview(null); }}>Clear</button>
+            <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }} onClick={() => { setPicked([]); setBulkPreview(null); }}>Clear Selection</button>
           </div>
 
           {bulkPreview && (
@@ -629,7 +699,7 @@ export default function Bilateral() {
                   </div>
                   {bulkPreview.results.map((r) => (
                     <div key={r.id} style={{ fontSize: 15, color: r.ok ? 'var(--on-green)' : 'var(--on-amber)' }}>
-                      {r.ok ? '' : '•'} {r.id} ({r.counterparty}) — {r.ok ? `${r.from} → ${r.to}` : r.reason}
+                      {r.ok ? '' : <span aria-hidden="true">•</span>} {r.id} ({r.counterparty}) — {r.ok ? `${r.from} → ${r.to}` : r.reason}
                     </div>
                   ))}
                 </>
@@ -640,7 +710,13 @@ export default function Bilateral() {
       )}
 
       <Card>
-        <Table columns={columns} data={rows} loading={loading} />
+        <Table
+          columns={columns}
+          data={rows}
+          loading={loading}
+          caption="Bilateral transactions"
+          emptyMessage="No bilateral transactions yet. Use New Bilateral Deal to record one, or create a contract from a bilateral application."
+        />
       </Card>
 
       {showCreate && (
@@ -648,56 +724,57 @@ export default function Bilateral() {
           <form onSubmit={handleCreate}>
             <FormSection title="Contract Details">
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 15 }}>
-                <Field label="Contract Types *"><input type="text" className="input" value={form.contract_type} disabled /></Field>
-                <Field label="Transaction Type *">
-                  <select className="input" value={form.transaction_type} onChange={e => setForm({...form, transaction_type: e.target.value})}>
+                <Field label="Contract Types"><input type="text" className="input" name="contract_type" value={form.contract_type} disabled /></Field>
+                <Field label="Transaction Type">
+                  <select className="input" name="transaction_type" value={form.transaction_type} onChange={e => setForm({...form, transaction_type: e.target.value})}>
                     <option value="">Select</option>
                     <option value="Bilateral">Bilateral</option>
                   </select>
                 </Field>
-                <Field label="LoA/Contract No *"><input type="text" className="input" value={form.loa_no} onChange={e => setForm({...form, loa_no: e.target.value})} /></Field>
-                <Field label="PPA/No/MOU No *"><input type="text" className="input" value={form.ppa_no} onChange={e => setForm({...form, ppa_no: e.target.value})} /></Field>
-                <Field label="Start Date Of Contract *"><input type="date" className="input" value={form.start_date} onChange={e => setForm({...form, start_date: e.target.value})} /></Field>
-                <Field label="End Date Of Contract *"><input type="date" className="input" value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} /></Field>
+                <Field label="LoA/Contract No"><input type="text" className="input" name="loa_no" autoComplete="off" spellCheck={false} value={form.loa_no} onChange={e => setForm({...form, loa_no: e.target.value})} /></Field>
+                <Field label="PPA/No/MOU No"><input type="text" className="input" name="ppa_no" autoComplete="off" spellCheck={false} value={form.ppa_no} onChange={e => setForm({...form, ppa_no: e.target.value})} /></Field>
+                <Field label="Start Date Of Contract" required><input type="date" className="input" name="start_date" value={form.start_date} onChange={e => setForm({...form, start_date: e.target.value})} /></Field>
+                <Field label="End Date Of Contract" required><input type="date" className="input" name="end_date" value={form.end_date} onChange={e => setForm({...form, end_date: e.target.value})} /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 15, marginBottom: 15 }}>
-                <Field label="Compensation(%) *"><input type="number" className="input" value={form.compensation} onChange={e => setForm({...form, compensation: e.target.value})} /></Field>
-                <Field label="Late Payment Surcharge(LPS)(%) *"><input type="number" className="input" value={form.late_payment_surcharge} onChange={e => setForm({...form, late_payment_surcharge: e.target.value})} /></Field>
-                <Field label="Rebate(%) *"><input type="number" className="input" value={form.rebate} onChange={e => setForm({...form, rebate: e.target.value})} /></Field>
+                <Field label="Compensation(%)"><input type="number" step="any" inputMode="decimal" className="input" name="compensation" autoComplete="off" value={form.compensation} onChange={e => setForm({...form, compensation: e.target.value})} /></Field>
+                <Field label="Late Payment Surcharge(LPS)(%)"><input type="number" step="any" inputMode="decimal" className="input" name="late_payment_surcharge" autoComplete="off" value={form.late_payment_surcharge} onChange={e => setForm({...form, late_payment_surcharge: e.target.value})} /></Field>
+                <Field label="Rebate(%)"><input type="number" step="any" inputMode="decimal" className="input" name="rebate" autoComplete="off" value={form.rebate} onChange={e => setForm({...form, rebate: e.target.value})} /></Field>
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
-                <Field label="Type of Contract *">
-                  <div style={{ display: 'flex', gap: 20, height: '36px', alignItems: 'center' }}>
-                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15.5 }}>
+                <fieldset className="field" style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+                  <legend className="field-label" style={{ padding: 0 }}>Type of Contract</legend>
+                  <div style={{ display: 'flex', gap: 20, minHeight: 36, alignItems: 'center' }}>
+                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15 }}>
                       <input type="radio" name="type_of_contract" style={{ width: 16, height: 16, margin: 0, cursor: 'pointer' }} checked={form.type_of_contract === 'Purchase Side'} onChange={() => setForm({...form, type_of_contract: 'Purchase Side'})} /> Purchase Side
                     </label>
-                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15.5 }}>
+                    <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15 }}>
                       <input type="radio" name="type_of_contract" style={{ width: 16, height: 16, margin: 0, cursor: 'pointer' }} checked={form.type_of_contract === 'Sell Side'} onChange={() => setForm({...form, type_of_contract: 'Sell Side'})} /> Sell Side
                     </label>
                   </div>
-                </Field>
-                <Field label="Product *"><input type="text" className="input" value={form.product} onChange={e => setForm({...form, product: e.target.value})} /></Field>
+                </fieldset>
+                <Field label="Product"><input type="text" className="input" name="product" autoComplete="off" value={form.product} onChange={e => setForm({...form, product: e.target.value})} /></Field>
               </div>
             </FormSection>
 
             <FormSection title="Client Details">
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 15 }}>
-                <Field label="Supplier Name *"><input type="text" className="input" value={form.supplier_name} onChange={e => setForm({...form, supplier_name: e.target.value})} /></Field>
-                <Field label="Supplier Id *"><input type="text" className="input" value={form.supplier_id} placeholder="client id of seller" disabled style={{ background: 'var(--slate-50)' }} /></Field>
-                <Field label="Concerned SLDC *"><input type="text" className="input" value={form.supplier_sldc} onChange={e => setForm({...form, supplier_sldc: e.target.value})} /></Field>
-                <Field label="Region *"><input type="text" className="input" value={form.supplier_region} onChange={e => setForm({...form, supplier_region: e.target.value})} /></Field>
+                <Field label="Supplier Name" required={form.type_of_contract !== 'Sell Side'}><input type="text" className="input" name="supplier_name" autoComplete="off" value={form.supplier_name} onChange={e => setForm({...form, supplier_name: e.target.value})} /></Field>
+                <Field label="Supplier Id"><input type="text" className="input" name="supplier_id" spellCheck={false} value={form.supplier_id} placeholder="Client id of the seller" disabled style={{ background: 'var(--slate-50)' }} /></Field>
+                <Field label="Concerned SLDC"><SldcSelect name="supplier_sldc" value={form.supplier_sldc} onChange={v => setForm({...form, supplier_sldc: v})} /></Field>
+                <Field label="Region"><RegionSelect name="supplier_region" value={form.supplier_region} onChange={v => setForm({...form, supplier_region: v})} /></Field>
               </div>
-              <Field label="Injecting Point *"><input type="text" className="input" value={form.injecting_point} onChange={e => setForm({...form, injecting_point: e.target.value})} /></Field>
+              <Field label="Injecting Point"><input type="text" className="input" name="injecting_point" autoComplete="off" value={form.injecting_point} onChange={e => setForm({...form, injecting_point: e.target.value})} /></Field>
             </FormSection>
 
             <FormSection title="Procurer Details">
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 15 }}>
-                <Field label="Procurer Name *"><input type="text" className="input" value={form.procurer_name} onChange={e => setForm({...form, procurer_name: e.target.value})} /></Field>
-                <Field label="Procurer ID *"><input type="text" className="input" value={form.procurer_id} placeholder="client id of buyer" disabled style={{ background: 'var(--slate-50)' }} /></Field>
-                <Field label="Concerned SLDC *"><input type="text" className="input" value={form.procurer_sldc} onChange={e => setForm({...form, procurer_sldc: e.target.value})} /></Field>
-                <Field label="Region *"><input type="text" className="input" value={form.procurer_region} onChange={e => setForm({...form, procurer_region: e.target.value})} /></Field>
+                <Field label="Procurer Name" required={form.type_of_contract === 'Sell Side'}><input type="text" className="input" name="procurer_name" autoComplete="off" value={form.procurer_name} onChange={e => setForm({...form, procurer_name: e.target.value})} /></Field>
+                <Field label="Procurer ID"><input type="text" className="input" name="procurer_id" spellCheck={false} value={form.procurer_id} placeholder="Client id of the buyer" disabled style={{ background: 'var(--slate-50)' }} /></Field>
+                <Field label="Concerned SLDC"><SldcSelect name="procurer_sldc" value={form.procurer_sldc} onChange={v => setForm({...form, procurer_sldc: v})} /></Field>
+                <Field label="Region"><RegionSelect name="procurer_region" value={form.procurer_region} onChange={v => setForm({...form, procurer_region: v})} /></Field>
               </div>
-              <Field label="Drawal Point *"><input type="text" className="input" value={form.drawal_point} onChange={e => setForm({...form, drawal_point: e.target.value})} /></Field>
+              <Field label="Drawal Point"><input type="text" className="input" name="drawal_point" autoComplete="off" value={form.drawal_point} onChange={e => setForm({...form, drawal_point: e.target.value})} /></Field>
             </FormSection>
 
             <FormSection title="Order Details">
@@ -708,16 +785,16 @@ export default function Bilateral() {
                       <th colSpan="2" style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', textAlign: 'center', color: 'var(--slate-700)' }}>Date</th>
                       <th colSpan="2" style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', textAlign: 'center', color: 'var(--slate-700)' }}>Hours</th>
                       <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Rate Type</th>
-                      <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Rate (INR/MW) *</th>
-                      <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Quantum (MW) *</th>
+                      <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Rate (Rs./kWh) <span aria-hidden="true" style={{ color: 'var(--red)' }}>*</span></th>
+                      <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Quantum (MW) <span aria-hidden="true" style={{ color: 'var(--red)' }}>*</span></th>
                       <th style={{ padding: '10px 12px', borderRight: '1px solid var(--slate-200)', color: 'var(--slate-700)' }}>Variation</th>
                       <th style={{ padding: '10px 12px', width: 70, textAlign: 'center', color: 'var(--slate-700)' }}>Action</th>
                     </tr>
                     <tr style={{ background: 'var(--slate-100)', color: 'var(--slate-600)', fontSize: 15 }}>
-                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>From *</th>
-                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>To *</th>
-                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>From *</th>
-                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>To *</th>
+                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>From</th>
+                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>To</th>
+                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>From</th>
+                      <th style={{ padding: '6px 12px', borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)', fontWeight: 500 }}>To</th>
                       <th style={{ borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)' }}></th>
                       <th style={{ borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)' }}></th>
                       <th style={{ borderRight: '1px solid var(--slate-200)', borderTop: '1px solid var(--slate-200)' }}></th>
@@ -731,40 +808,40 @@ export default function Bilateral() {
                     {form.order_details.map((row, idx) => (
                       <tr key={row.id} style={{ borderBottom: '1px solid var(--slate-200)', background: 'var(--surface)' }}>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="date" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.date_from} onChange={e => updateOrderRow(idx, 'date_from', e.target.value)} />
+                          <input type="date" name={`order_${idx}_date_from`} aria-label={`Row ${idx + 1} date from`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.date_from} onChange={e => updateOrderRow(idx, 'date_from', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="date" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.date_to} onChange={e => updateOrderRow(idx, 'date_to', e.target.value)} />
+                          <input type="date" name={`order_${idx}_date_to`} aria-label={`Row ${idx + 1} date to`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.date_to} onChange={e => updateOrderRow(idx, 'date_to', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="time" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.time_from} onChange={e => updateOrderRow(idx, 'time_from', e.target.value)} />
+                          <input type="time" name={`order_${idx}_time_from`} aria-label={`Row ${idx + 1} hours from`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.time_from} onChange={e => updateOrderRow(idx, 'time_from', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="time" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.time_to} onChange={e => updateOrderRow(idx, 'time_to', e.target.value)} />
+                          <input type="time" name={`order_${idx}_time_to`} aria-label={`Row ${idx + 1} hours to`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} value={row.time_to} onChange={e => updateOrderRow(idx, 'time_to', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <select style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5, cursor: 'pointer' }} value={row.rate_type} onChange={e => updateOrderRow(idx, 'rate_type', e.target.value)}>
+                          <select name={`order_${idx}_rate_type`} aria-label={`Row ${idx + 1} rate type`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5, cursor: 'pointer' }} value={row.rate_type} onChange={e => updateOrderRow(idx, 'rate_type', e.target.value)}>
                             <option value="">Select</option>
                             <option value="Fixed">Fixed</option>
                             <option value="Variable">Variable</option>
                           </select>
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="number" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="0.00" value={row.rate} onChange={e => updateOrderRow(idx, 'rate', e.target.value)} />
+                          <input type="number" step="any" inputMode="decimal" autoComplete="off" name={`order_${idx}_rate`} aria-label={`Row ${idx + 1} rate (Rs./kWh)`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="e.g. 4.25…" value={row.rate} onChange={e => updateOrderRow(idx, 'rate', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="number" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="0.00" value={row.quantum} onChange={e => updateOrderRow(idx, 'quantum', e.target.value)} />
+                          <input type="number" step="any" inputMode="decimal" autoComplete="off" name={`order_${idx}_quantum`} aria-label={`Row ${idx + 1} quantum (MW)`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="e.g. 50…" value={row.quantum} onChange={e => updateOrderRow(idx, 'quantum', e.target.value)} />
                         </td>
                         <td style={{ padding: 0, borderRight: '1px solid var(--slate-200)' }}>
-                          <input type="text" style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="-" value={row.variation} onChange={e => updateOrderRow(idx, 'variation', e.target.value)} />
+                          <input type="text" autoComplete="off" name={`order_${idx}_variation`} aria-label={`Row ${idx + 1} variation`} style={{ width: '100%', border: 'none', padding: '10px 12px', background: 'transparent', outline: 'none', fontSize: 14.5 }} placeholder="Optional" value={row.variation} onChange={e => updateOrderRow(idx, 'variation', e.target.value)} />
                         </td>
                         <td style={{ padding: '6px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <button type="button" className="icon-btn" style={{ padding: '4px 8px', color: 'var(--slate-500)', display: 'inline-flex', alignItems: 'center' }} onClick={addOrderRow} title="Add Row">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                          <button type="button" className="icon-btn" style={{ padding: '4px 8px', color: 'var(--slate-500)', display: 'inline-flex', alignItems: 'center' }} onClick={addOrderRow} title="Add Row" aria-label="Add order row">
+                            <Plus size={16} aria-hidden="true" />
                           </button>
                           {form.order_details.length > 1 && (
-                            <button type="button" className="icon-btn" style={{ padding: '4px 8px', color: 'var(--red)', display: 'inline-flex', alignItems: 'center' }} onClick={() => removeOrderRow(idx)} title="Remove Row">
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                            <button type="button" className="icon-btn" style={{ padding: '4px 8px', color: 'var(--red)', display: 'inline-flex', alignItems: 'center' }} onClick={() => removeOrderRow(idx)} title="Remove Row" aria-label={`Remove order row ${idx + 1}`}>
+                              <Minus size={16} aria-hidden="true" />
                             </button>
                           )}
                         </td>
@@ -777,27 +854,28 @@ export default function Bilateral() {
 
             <FormSection title="Route Details">
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
-                <Field label="Route *"><input type="text" className="input" value={form.route} onChange={e => setForm({...form, route: e.target.value})} /></Field>
-                <Field label="Alternate Route *"><input type="text" className="input" value={form.alternate_route} onChange={e => setForm({...form, alternate_route: e.target.value})} /></Field>
+                <Field label="Route"><input type="text" className="input" name="route" autoComplete="off" value={form.route} onChange={e => setForm({...form, route: e.target.value})} /></Field>
+                <Field label="Alternate Route"><input type="text" className="input" name="alternate_route" autoComplete="off" value={form.alternate_route} onChange={e => setForm({...form, alternate_route: e.target.value})} /></Field>
               </div>
             </FormSection>
 
             <FormSection title="Renewable Details">
-              <Field label="Is source of energy renewable? *">
-                <div style={{ display: 'flex', gap: 20, height: '36px', alignItems: 'center' }}>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15.5 }}>
+              <fieldset className="field" style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+                  <legend className="field-label" style={{ padding: 0 }}>Is source of energy renewable?</legend>
+                <div style={{ display: 'flex', gap: 20, minHeight: 36, alignItems: 'center' }}>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15 }}>
                     <input type="radio" name="is_renewable" style={{ width: 16, height: 16, margin: 0, cursor: 'pointer' }} checked={form.is_renewable === 'Yes'} onChange={() => setForm({...form, is_renewable: 'Yes'})} /> Yes
                   </label>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15.5 }}>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', fontSize: 15 }}>
                     <input type="radio" name="is_renewable" style={{ width: 16, height: 16, margin: 0, cursor: 'pointer' }} checked={form.is_renewable === 'No'} onChange={() => setForm({...form, is_renewable: 'No'})} /> No
                   </label>
                 </div>
-              </Field>
+              </fieldset>
             </FormSection>
 
             <FormSection title="Billing Cycle">
-              <Field label="Billing Type *">
-                <select className="input" value={form.billing_type} onChange={e => setForm({...form, billing_type: e.target.value})}>
+              <Field label="Billing Type">
+                <select className="input" name="billing_type" value={form.billing_type} onChange={e => setForm({...form, billing_type: e.target.value})}>
                   <option value="">Select</option>
                   <option value="Weekly">Weekly</option>
                   <option value="Monthly">Monthly</option>
@@ -830,25 +908,32 @@ export default function Bilateral() {
                 </table>
               </div>
               <div style={{ borderTop: '1px dashed var(--slate-300)', paddingTop: 15, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 15 }}>
-                <Field label="Client Registration Fee (Rs.) *"><input type="number" className="input" value={form.client_registration_fee} onChange={e => setForm({...form, client_registration_fee: e.target.value})} /></Field>
-                <Field label="Trading Margin (Rs./KWh) *"><input type="number" className="input" value={form.trading_margin} onChange={e => setForm({...form, trading_margin: e.target.value})} /></Field>
-                <Field label="Application Fee *"><input type="number" className="input" value={form.application_fee} onChange={e => setForm({...form, application_fee: e.target.value})} /></Field>
+                <Field label="Client Registration Fee (Rs.)"><input type="number" step="any" inputMode="decimal" className="input" name="client_registration_fee" autoComplete="off" value={form.client_registration_fee} onChange={e => setForm({...form, client_registration_fee: e.target.value})} /></Field>
+                <Field label="Trading Margin (Rs./KWh)"><input type="number" step="any" inputMode="decimal" className="input" name="trading_margin" autoComplete="off" value={form.trading_margin} onChange={e => setForm({...form, trading_margin: e.target.value})} /></Field>
+                <Field label="Application Fee"><input type="number" step="any" inputMode="decimal" className="input" name="application_fee" autoComplete="off" value={form.application_fee} onChange={e => setForm({...form, application_fee: e.target.value})} /></Field>
               </div>
             </FormSection>
 
             <FormSection title="Remarks">
-              <Field label="Remarks *">
-                <textarea className="input" rows="3" placeholder="remarks" value={form.remarks} onChange={e => setForm({...form, remarks: e.target.value})}></textarea>
+              <Field label="Remarks">
+                <textarea className="input" rows="3" name="remarks" autoComplete="off" placeholder="e.g. Round-the-clock supply for the summer peak…" value={form.remarks} onChange={e => setForm({...form, remarks: e.target.value})}></textarea>
               </Field>
             </FormSection>
 
-            {error && <div style={{ color: 'red', marginBottom: 15, background: 'var(--t-red-100)', padding: 10, borderRadius: 4 }}>{error}</div>}
+            {error && <div role="alert" style={{ color: 'var(--on-red)', marginBottom: 15, background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', padding: 10, borderRadius: 4 }}>{error}</div>}
             
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12, position: 'sticky', bottom: -20, background: 'var(--surface)', padding: '16px 20px', margin: '24px -20px -20px -20px', borderTop: '1px solid var(--slate-200)', zIndex: 10 }}>
               <button type="button" className="btn btn-outline" onClick={() => setShowCreate(false)}>Cancel</button>
               <button type="submit" className="btn btn-primary">Create Transaction</button>
             </div>
           </form>
+          <AlertPopup
+            open={!!createProblems}
+            title="The transaction cannot be created yet"
+            message="Fill in these fields:"
+            items={createProblems || []}
+            onClose={() => setCreateProblems(null)}
+          />
         </Modal>
       )}
 
@@ -858,7 +943,7 @@ export default function Bilateral() {
             <div style={{ flex: 1 }}>
               <p><strong>OA Type:</strong> {selectedTx.oa_type} {selectedTx.is_standing_clearance ? '(Standing Clearance)' : ''}</p>
               <p><strong>Contract Ref:</strong> {selectedTx.loi_contract_ref}</p>
-              <p><strong>Total MW:</strong> {selectedTx.quantum_mw}</p>
+              <p><strong>Total MW:</strong> <span style={{ fontVariantNumeric: 'tabular-nums' }}>{selectedTx.quantum_mw}</span></p>
             </div>
             <div style={{ flex: 1 }}>
               <p>
@@ -870,9 +955,9 @@ export default function Bilateral() {
               <p><strong>Period:</strong> {selectedTx.start_date} to {selectedTx.end_date}</p>
             </div>
             <div style={{ marginTop: 20 }}>
-              <div style={{ display: 'flex', justifyContent: 'between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
                 <h4 style={{ margin: 0 }}>Schedules (15-min Blocks)</h4>
-                <WriteOnly><button className="btn btn-primary" onClick={() => setShowScheduleGrid(true)}>+ Generate 96-Block Schedule</button></WriteOnly>
+                <WriteOnly><button type="button" className="btn btn-primary" onClick={() => setShowScheduleGrid(true)}>+ Generate 96-Block Schedule</button></WriteOnly>
               </div>
             </div>
           </div>
@@ -895,20 +980,20 @@ export default function Bilateral() {
               </span>
             )}
             {selectedTx.noar_resubmit_count > 0 && (
-              <span style={{ fontSize: 15, color: 'var(--on-red)' }}>
+              <span style={{ fontSize: 15, color: 'var(--on-amber)' }}>
                 Resubmitted {selectedTx.noar_resubmit_count}×
               </span>
             )}
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-              <button className="btn btn-sm btn-outline" onClick={() => handleDownloadFormatD(selectedTx)}>Download Format-D</button>
-              <button className="btn btn-sm btn-outline" onClick={() => handleDownloadLoi(selectedTx)}>Download LoI (PDF)</button>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => handleDownloadFormatD(selectedTx)}>Download Format-D</button>
+              <button type="button" className="btn btn-sm btn-outline" onClick={() => handleDownloadLoi(selectedTx)}>Download LoI (PDF)</button>
               {canWrite && selectedTx.noar_status === 'SUBMITTED' && (
-                <button className="btn btn-sm btn-outline" onClick={() => setRejectForm({ rejection_category: '', rejection_reason: '' })}>
+                <button type="button" className="btn btn-sm btn-outline" onClick={() => setRejectForm({ rejection_category: '', rejection_reason: '' })}>
                   Record Rejection
                 </button>
               )}
               {canWrite && selectedTx.noar_status !== 'APPROVED' && (
-                <button className="btn btn-sm btn-primary" onClick={() => handleAdvanceNoar(selectedTx)}>
+                <button type="button" className="btn btn-sm btn-primary" onClick={() => handleAdvanceNoar(selectedTx)}>
                   {selectedTx.noar_status === 'REJECTED' ? 'Resubmit to NOAR →' : 'Advance NOAR →'}
                 </button>
               )}
@@ -941,7 +1026,8 @@ export default function Bilateral() {
                 </Field>
                 <Field label="What NLDC said" required>
                   <input type="text" className="input" style={{ minWidth: 320 }} required
-                    placeholder="e.g. Format-D block totals do not match contract quantum"
+                    name="rejection_reason" autoComplete="off"
+                    placeholder="e.g. Format-D block totals do not match contract quantum…"
                     value={rejectForm.rejection_reason}
                     onChange={(e) => setRejectForm({ ...rejectForm, rejection_reason: e.target.value })} />
                 </Field>
@@ -968,9 +1054,9 @@ export default function Bilateral() {
                 {selectedTx.noar_timeline.entries.map((e, i) => (
                   <div key={e.id} style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 18 }}>
-                      <span style={{
+                      <span aria-hidden="true" style={{
                         width: 11, height: 11, borderRadius: '50%', marginTop: 5,
-                        background: e.status_to === 'APPROVED' ? 'var(--green-strong)' : '#2563eb',
+                        background: e.status_to === 'APPROVED' ? 'var(--green-strong)' : 'var(--blue)',
                       }} />
                       {i < selectedTx.noar_timeline.entries.length - 1 && (
                         <span style={{ width: 2, flex: 1, minHeight: 26, background: 'var(--slate-300)' }} />
@@ -998,20 +1084,20 @@ export default function Bilateral() {
           </div>
 
           <h4 style={{ marginBottom: 10, borderBottom: '1px solid var(--border)', paddingBottom: 5 }}>Daily Schedules & DSM Tracker (15-min blocks · Format-D)</h4>
-          {selectedTx.schedules?.length === 0 ? <p style={{ color: 'var(--slate-500)' }}>No schedules created yet.</p> : (
+          {selectedTx.schedules?.length === 0 ? <p style={{ color: 'var(--slate-500)' }}>No schedules created yet. Use Generate 96-Block Schedule above to punch the first day.</p> : (
             <Table 
               columns={[
                 { key: 'schedule_date', label: 'Date' },
-                { key: 'approved_mw', label: 'Approved MW' },
-                { key: 'actual_mw', label: 'Actual MW', render: r => r.actual_mw === null ? '-' : r.actual_mw },
-                { key: 'curtailed_mw', label: 'Curtailed', render: r => r.curtailed_mw > 0 ? <span style={{color: 'red'}}>{r.curtailed_mw} MW</span> : '-' },
+                { key: 'approved_mw', label: numHead('Approved MW'), render: r => <span style={NUM}>{r.approved_mw ?? '-'}</span> },
+                { key: 'actual_mw', label: numHead('Actual MW'), render: r => <span style={NUM}>{r.actual_mw === null ? '-' : r.actual_mw}</span> },
+                { key: 'curtailed_mw', label: numHead('Curtailed'), render: r => <span style={NUM}>{r.curtailed_mw > 0 ? <span style={{ color: 'var(--on-amber)' }}>{r.curtailed_mw} MW</span> : '-'}</span> },
                 { key: 'deviation_mw', label: 'Deviation', render: r => r.deviation_mw ? <Badge type={Math.abs(r.deviation_mw) > 2 ? 'danger' : 'warning'}>{r.deviation_mw} MW</Badge> : '-' },
-                { key: 'grid_frequency_hz', label: 'Frequency', render: r => (r.grid_frequency_hz != null ? `${fmtNumber(r.grid_frequency_hz, 2)} Hz` : '-') },
+                { key: 'grid_frequency_hz', label: numHead('Frequency'), render: r => <span style={NUM}>{r.grid_frequency_hz != null ? `${fmtNumber(r.grid_frequency_hz, 2)} Hz` : '-'}</span> },
                 {
                   key: 'dsm_penalty_amount',
                   label: 'DSM Penalty',
                   render: r => {
-                    if (r.dsm_penalty_amount) return `₹${fmtNumber(r.dsm_penalty_amount)}`;
+                    if (r.dsm_penalty_amount) return <span style={NUM}>₹{fmtNumber(r.dsm_penalty_amount)}</span>;
                     const reason = DSM_UNPRICED_LABEL[r.dsm_basis];
                     return reason ? <Badge type="warning">unpriced — {reason}</Badge> : '-';
                   },
@@ -1027,8 +1113,10 @@ export default function Bilateral() {
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 10 }}>
                 <strong>Multi-Hop Approval: {sched.schedule_date}</strong>
                 <div style={{ display: 'flex', gap: 10 }}>
-                  <button className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }} onClick={() => handleCurtail(sched.id)}>Grid Curtailment</button>
-                  <button className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }} onClick={() => openActuals(sched)}>Record Actuals (DSM)</button>
+                  <WriteOnly>
+                  <button type="button" className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }} onClick={() => handleCurtail(sched.id)}>Grid Curtailment</button>
+                  <button type="button" className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }} onClick={() => openActuals(sched)}>Record Actuals (DSM)</button>
+                  </WriteOnly>
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 15 }}>
@@ -1037,10 +1125,12 @@ export default function Bilateral() {
                     <div style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 5 }}>{app.node_type}</div>
                     <Badge type={app.status === 'APPROVED' ? 'success' : app.status === 'REJECTED' ? 'danger' : 'warning'}>{app.status}</Badge>
                     {app.status === 'PENDING' && (
+                      <WriteOnly>
                       <div style={{ marginTop: 10, display: 'flex', gap: 5 }}>
-                        <button style={{ flex: 1, background: 'var(--t-green-50)', border: '1px solid var(--t-green-100)', borderRadius: 3, cursor: 'pointer' }} onClick={() => handleNodeApproval(sched.id, app.node_type, 'APPROVED')}></button>
-                        <button style={{ flex: 1, background: 'var(--t-red-50)', border: '1px solid #f88', borderRadius: 3, cursor: 'pointer' }} onClick={() => handleNodeApproval(sched.id, app.node_type, 'REJECTED')}></button>
+                        <button type="button" aria-label={`Approve at ${app.node_type}`} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '4px 6px', font: 'inherit', fontSize: 14, color: 'var(--on-green)', background: 'var(--t-green-50)', border: '1px solid var(--t-green-line)', borderRadius: 3, cursor: 'pointer' }} onClick={() => handleNodeApproval(sched.id, app.node_type, 'APPROVED')}><Check size={14} aria-hidden="true" /> Approve</button>
+                        <button type="button" aria-label={`Reject at ${app.node_type}`} style={{ flex: 1, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4, padding: '4px 6px', font: 'inherit', fontSize: 14, color: 'var(--on-red)', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 3, cursor: 'pointer' }} onClick={() => handleNodeApproval(sched.id, app.node_type, 'REJECTED')}><X size={14} aria-hidden="true" /> Reject</button>
                       </div>
+                      </WriteOnly>
                     )}
                   </div>
                 ))}
@@ -1063,11 +1153,11 @@ export default function Bilateral() {
 
             <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
               <Field label="Supply from">
-                <input type="date" className="input" value={billPeriod.from}
+                <input type="date" className="input" name="supply_from" value={billPeriod.from}
                   onChange={(e) => setBillPeriod({ ...billPeriod, from: e.target.value })} />
               </Field>
               <Field label="Supply to">
-                <input type="date" className="input" value={billPeriod.to}
+                <input type="date" className="input" name="supply_to" value={billPeriod.to}
                   onChange={(e) => setBillPeriod({ ...billPeriod, to: e.target.value })} />
               </Field>
               <button type="button" className="btn btn-outline" style={{ marginBottom: 4 }}
@@ -1084,7 +1174,7 @@ export default function Bilateral() {
 
             {!settlement ? (
               <p style={{ color: 'var(--slate-500)', fontSize: 14.5 }}>
-                {settleBusy ? 'Computing the settled position…' : 'No settled position yet — punch schedules first.'}
+                {settleBusy ? 'Computing the settled position…' : 'No settled position yet. Generate the 96-block schedule for this contract, then press Recalculate.'}
               </p>
             ) : (
               <>
@@ -1102,7 +1192,7 @@ export default function Bilateral() {
                   ].map(([label, value, sub]) => (
                     <div key={label} style={{ padding: '10px 12px', background: 'var(--slate-50)', border: '1px solid var(--slate-200)', borderRadius: 8 }}>
                       <div style={{ fontSize: 14.5, color: 'var(--slate-500)', textTransform: 'none', letterSpacing: 0.3 }}>{label}</div>
-                      <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2 }}>{value}</div>
+                      <div style={{ fontSize: 16, fontWeight: 600, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>{value}</div>
                       <div style={{ fontSize: 14.5, color: 'var(--slate-500)' }}>{sub}</div>
                     </div>
                   ))}
@@ -1114,7 +1204,7 @@ export default function Bilateral() {
                       <strong style={{ fontSize: 14.5 }}>Split between buyers</strong>
                       <label style={{ fontSize: 15 }}>
                         Settle and bill for{' '}
-                        <select className="input" value={billBuyer} aria-label="Buyer"
+                        <select className="input" name="bill_buyer" value={billBuyer} aria-label="Buyer"
                           onChange={(e) => { setBillBuyer(e.target.value); refreshSettlement(selectedTx.id, billPeriod, e.target.value); }}>
                           <option value="">The whole transaction</option>
                           {settlement.split.buyers.map((b) => <option key={b.buyer_name} value={b.buyer_name}>{b.buyer_name}</option>)}
@@ -1126,9 +1216,9 @@ export default function Bilateral() {
                       <Table
                         columns={[
                           { key: 'buyer_name', label: 'Buyer' },
-                          { key: 'delivered_mwh', label: 'MWh', render: (r) => fmtNumber(r.delivered_mwh) },
-                          { key: 'share_of_energy_percent', label: 'Share of energy', render: (r) => (r.share_of_energy_percent == null ? '-' : `${fmtNumber(r.share_of_energy_percent)}%`) },
-                          { key: 'sale_value', label: 'Energy value', render: (r) => `₹${fmtNumber(r.sale_value)}` },
+                          { key: 'delivered_mwh', label: numHead('MWh'), render: (r) => <span style={NUM}>{fmtNumber(r.delivered_mwh)}</span> },
+                          { key: 'share_of_energy_percent', label: numHead('Share of energy'), render: (r) => <span style={NUM}>{r.share_of_energy_percent == null ? '-' : `${fmtNumber(r.share_of_energy_percent)}%`}</span> },
+                          { key: 'sale_value', label: numHead('Energy value'), render: (r) => <span style={NUM}>₹{fmtNumber(r.sale_value)}</span> },
                           { key: 'drawal_state', label: 'Drawal state', render: (r) => r.drawal_state || '-' },
                         ]}
                         data={settlement.split.buyers.map((b) => ({ ...b, id: b.buyer_name }))}
@@ -1147,8 +1237,8 @@ export default function Bilateral() {
                 {settlement.energy.unpriced_deviation_blocks > 0 && (
                   <div style={{
                     marginBottom: 12, padding: '8px 12px', borderRadius: 8, fontSize: 14.5,
-                    background: 'var(--amber-50, var(--t-amber-50))', border: '1px solid var(--warning, #b45309)',
-                    color: 'var(--warning, #b45309)',
+                    background: 'var(--t-amber-50)', border: '1px solid var(--t-amber-line)',
+                    color: 'var(--on-amber)',
                   }}>
                     {settlement.energy.unpriced_deviation_blocks} block(s) deviated but carry no DSM slab price —
                     the DSM charge above excludes them.
@@ -1168,13 +1258,13 @@ export default function Bilateral() {
 
                 {/* Energy cannot be billed until the portal has granted open access. */}
                 {!['APPROVED', 'PARTIAL'].includes(selectedTx.open_access_status) && (
-                  <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--t-orange-50)', border: '1px solid var(--t-amber-100)', borderRadius: 6, fontSize: 15, color: 'var(--on-red)' }}>
+                  <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--t-amber-50)', border: '1px solid var(--t-amber-line)', borderRadius: 6, fontSize: 15, color: 'var(--on-amber)' }}>
                     Open access is <strong>{selectedTx.open_access_status}</strong> — the energy bill unlocks once NOAR approves it.
                   </div>
                 )}
 
                 {settlement.split && !billBuyer && (
-                  <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--t-orange-50)', border: '1px solid var(--t-amber-100)', borderRadius: 6, fontSize: 15, color: 'var(--on-red)' }}>
+                  <div style={{ marginBottom: 12, padding: '8px 12px', background: 'var(--t-blue-50)', border: '1px solid var(--t-blue-line)', borderRadius: 6, fontSize: 15, color: 'var(--on-blue)' }}>
                     Each buyer is billed its own energy and open access — choose the buyer above to raise them.
                   </div>
                 )}
@@ -1214,7 +1304,7 @@ export default function Bilateral() {
                 <div style={{ marginTop: 18 }}>
                   <strong style={{ fontSize: 14.5 }}>Bills raised against this contract</strong>
                   {txInvoices.length === 0 ? (
-                    <p style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 6 }}>None yet.</p>
+                    <p style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 6 }}>No bills raised yet. Use the Raise buttons above once the period is settled.</p>
                   ) : (
                     <div style={{ marginTop: 8 }}>
                       <Table
@@ -1222,8 +1312,8 @@ export default function Bilateral() {
                           { key: 'invoice_no', label: 'Invoice No' },
                           { key: 'bill_type', label: 'Type', render: (r) => r.bill_type.replace('BILATERAL_', '') },
                           ...(txInvoices.some((r) => r.bilateral_buyer) ? [{ key: 'bilateral_buyer', label: 'Buyer', render: (r) => r.bilateral_buyer || '-' }] : []),
-                          { key: 'invoice_amount', label: 'Amount', render: (r) => `₹${fmtNumber(r.invoice_amount)}` },
-                          { key: 'quantum_mwh', label: 'MWh', render: (r) => (r.quantum_mwh == null ? '-' : fmtNumber(r.quantum_mwh)) },
+                          { key: 'invoice_amount', label: numHead('Amount'), render: (r) => <span style={NUM}>₹{fmtNumber(r.invoice_amount)}</span> },
+                          { key: 'quantum_mwh', label: numHead('MWh'), render: (r) => <span style={NUM}>{r.quantum_mwh == null ? '-' : fmtNumber(r.quantum_mwh)}</span> },
                           { key: 'supply_from_date', label: 'Supply', render: (r) => (r.supply_from_date ? `${r.supply_from_date} → ${r.supply_to_date}` : '-') },
                           { key: 'invoice_due_date', label: 'Due' },
                           { key: 'settlement_basis', label: 'Basis', render: (r) => <Badge type={r.settlement_basis === 'FINAL' ? 'success' : 'warning'}>{r.settlement_basis || 'MANUAL'}</Badge> },
@@ -1256,28 +1346,28 @@ export default function Bilateral() {
       )}
 
       {syncModalOpen && (
-        <Modal open={true} onClose={() => setSyncModalOpen(false)} title="Sync NOAR Schedules">
+        <Modal open={true} onClose={() => setSyncModalOpen(false)} title="Sync NOAR Schedules" width="form">
           <div style={{ padding: '10px 0' }}>
             {!syncResult ? (
               <form onSubmit={handleWbesSync}>
                 <p style={{ marginBottom: 15, color: 'var(--slate-600)' }}>
-                  Pull approved 15-minute block schedules from NOAR / State WBES for a specific delivery date. 
-                  Schedules will be automatically matched to your contracts using the NOAR Contract / Approval No.
-                  {!wbesStatus?.live && <><br/><br/><strong>Note:</strong> WBES is running in Stub Mode. A sample schedule will be returned.</>}
+                  Pulls the approved 15-minute block schedules from NOAR / State WBES for one delivery date
+                  and matches each to a contract by its NOAR Contract / Approval No.
+                  {!wbesStatus?.live && <><br/><br/><strong>Note:</strong> WBES is not connected yet, so this returns a sample schedule, not real data.</>}
                 </p>
                 <Field label="Delivery Date" required>
-                  <input type="date" className="input" value={syncForm.date} onChange={(e) => setSyncForm({ ...syncForm, date: e.target.value })} required />
+                  <input type="date" className="input" name="delivery_date" value={syncForm.date} onChange={(e) => setSyncForm({ ...syncForm, date: e.target.value })} required />
                 </Field>
                 <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
                   <button type="button" className="btn btn-outline" onClick={() => setSyncModalOpen(false)}>Cancel</button>
                   <button type="submit" className="btn btn-primary" disabled={syncBusy}>
-                    {syncBusy ? 'Syncing...' : 'Sync Schedules'}
+                    {syncBusy ? 'Syncing…' : 'Sync Schedules'}
                   </button>
                 </div>
               </form>
             ) : (
               <div>
-                <p style={{ color: 'var(--green-strong)', fontWeight: 600, marginBottom: 15 }}> Sync Complete</p>
+                <p style={{ color: 'var(--on-green)', fontWeight: 600, marginBottom: 15, display: 'flex', alignItems: 'center', gap: 6 }}><CheckCircle2 size={18} aria-hidden="true" /> Sync Complete</p>
                 <ul style={{ marginBottom: 20, lineHeight: 1.6, color: 'var(--slate-700)' }}>
                   <li><strong>Schedules Received:</strong> {syncResult.lines_received}</li>
                   <li><strong>Matched to Contracts:</strong> {syncResult.matched?.length || 0}</li>
@@ -1285,7 +1375,7 @@ export default function Bilateral() {
                   <li><strong>Blocks Written:</strong> {syncResult.blocks_written}</li>
                 </ul>
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                  <button className="btn btn-primary" onClick={() => setSyncModalOpen(false)}>Close</button>
+                  <button type="button" className="btn btn-primary" onClick={() => setSyncModalOpen(false)}>Close</button>
                 </div>
               </div>
             )}
@@ -1294,7 +1384,7 @@ export default function Bilateral() {
       )}
 
       {actualsFor && (
-        <Modal open={true} onClose={() => setActualsFor(null)} title={`Record Actuals — ${actualsFor.schedule_date} ${actualsFor.time_block}`}>
+        <Modal open={true} onClose={() => setActualsFor(null)} title={`Record Actuals — ${actualsFor.schedule_date} ${actualsFor.time_block}`} width="form">
           <form onSubmit={handleRecordActuals}>
             <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
               Deviation charges are frequency-linked. Without the block's grid frequency the
@@ -1302,12 +1392,12 @@ export default function Bilateral() {
             </p>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
               <Field label="Actual MW flow" required>
-                <input type="number" step="0.01" className="input" value={actualsForm.actual_mw}
+                <input type="number" step="0.01" inputMode="decimal" autoComplete="off" name="actual_mw" className="input" value={actualsForm.actual_mw}
                   onChange={e => setActualsForm({ ...actualsForm, actual_mw: e.target.value })} required />
               </Field>
               <Field label="Grid frequency (Hz)">
-                <input type="number" step="0.01" className="input" value={actualsForm.grid_frequency_hz}
-                  onChange={e => setActualsForm({ ...actualsForm, grid_frequency_hz: e.target.value })} placeholder="49.90" />
+                <input type="number" step="0.01" inputMode="decimal" autoComplete="off" name="grid_frequency_hz" className="input" value={actualsForm.grid_frequency_hz}
+                  onChange={e => setActualsForm({ ...actualsForm, grid_frequency_hz: e.target.value })} placeholder="e.g. 49.90…" />
               </Field>
             </div>
             <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 6 }}>
@@ -1317,21 +1407,21 @@ export default function Bilateral() {
             {actualsResult && (
               <div style={{
                 marginTop: 14, padding: '10px 12px', borderRadius: 8,
-                background: actualsResult.basis === 'CERC_SLAB' ? 'var(--slate-50)' : 'var(--amber-50, var(--t-amber-50))',
-                border: `1px solid ${actualsResult.basis === 'CERC_SLAB' ? 'var(--slate-200)' : 'var(--warning, #b45309)'}`,
+                background: actualsResult.basis === 'CERC_SLAB' ? 'var(--slate-50)' : 'var(--t-amber-50)',
+                border: `1px solid ${actualsResult.basis === 'CERC_SLAB' ? 'var(--slate-200)' : 'var(--t-amber-line)'}`,
                 fontSize: 14.5,
               }}>
                 {actualsResult.basis === 'CERC_SLAB' && (
                   <span><strong>₹{fmtNumber(actualsResult.amount, 0)}</strong> at {fmtNumber(actualsResult.rate_paise_per_kwh, 2)} p/kWh · {actualsResult.slab_name}</span>
                 )}
                 {actualsResult.basis === 'NO_DEVIATION' && <span>Block met its schedule — no deviation charge.</span>}
-                {actualsResult.warning && <span style={{ color: 'var(--warning, #b45309)' }}>{actualsResult.warning}</span>}
+                {actualsResult.warning && <span style={{ color: 'var(--on-amber)' }}>{actualsResult.warning}</span>}
               </div>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
               <button type="button" className="btn btn-ghost" onClick={() => setActualsFor(null)}>Close</button>
-              <button type="submit" className="btn btn-primary">Record</button>
+              <button type="submit" className="btn btn-primary">Record Actuals</button>
             </div>
           </form>
         </Modal>

@@ -121,7 +121,7 @@ export default function HydroReceivables({ vertical = 'HYDRO' }) {
                 { key: 'last', header: 'Last payment', render: (r) => (r.last_payment_date ? `${fmtDate(r.last_payment_date)} · ${fmtCurrency(r.last_payment_amount)}` : 'none') },
               ]}
               rows={filtered.map((r) => ({ ...r, id: r.beneficiary_name }))}
-              emptyMessage={data ? (onlyOverdue ? 'No beneficiary is overdue on this station.' : 'No bill has been issued on this station yet.') : 'Loading...'}
+              emptyMessage={data ? (onlyOverdue ? 'No beneficiary is overdue on this station.' : 'No bill has been issued on this station yet.') : 'Loading…'}
             />
           </Card>
         </>

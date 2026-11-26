@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import {
   BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
@@ -8,6 +10,7 @@ import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { askText } from '../../lib/dialogs.js';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 const CATEGORIES = ['ISTS', 'RLDC', 'APPLICATION', 'OTHER'];
 const CATEGORY_LABEL = {
@@ -17,6 +20,8 @@ const CATEGORY_LABEL = {
   OTHER: 'Other Grid India / NLDC charges',
 };
 const PAYEES = ['Grid India', 'CTUIL', 'NLDC', 'RLDC'];
+// Numeric columns of the shared Table: right-aligned, figures in even widths.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
 
 // Today in India: the UTC date is still yesterday until 05:30 IST.
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
@@ -43,7 +48,9 @@ const EMPTY = {
 function SignedAmount({ type, amount }) {
   const credit = type === 'RECHARGE';
   return (
-    <span style={{ color: credit ? 'var(--green)' : 'var(--red)', fontWeight: 600 }}>
+    // A charge is money paid as planned, not a fault: the sign says debit, and
+    // only the credit is tinted.
+    <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: credit ? 'var(--on-green)' : 'var(--text)', fontWeight: 600 }}>
       {credit ? '+' : '−'}{fmtCurrency(amount)}
     </span>
   );
@@ -57,7 +64,21 @@ export default function NOARWallet() {
   const [summary, setSummary] = useState(null);
   const [trend, setTrend] = useState([]);
   const [bilaterals, setBilaterals] = useState([]);
-  const [filters, setFilters] = useState({ txn_type: '', category: '', start_date: '', end_date: '' });
+  // The ledger filters live in the address, so a reload or a shared link keeps
+  // the same selection.
+  const [txnType, setTxnType] = useUrlState('type', '');
+  const [category, setCategory] = useUrlState('category', '');
+  const [startDate, setStartDate] = useUrlState('from', '');
+  const [endDate, setEndDate] = useUrlState('to', '');
+  const filters = useMemo(() => ({ txn_type: txnType, category, start_date: startDate, end_date: endDate }), [txnType, category, startDate, endDate]);
+  // One write for all four: separate setter calls in the same tick would each
+  // start from the same address and only the last would stick.
+  const [, setParams] = useSearchParams();
+  const clearFilters = () => setParams((prev) => {
+    const out = new URLSearchParams(prev);
+    ['type', 'category', 'from', 'to'].forEach((k) => out.delete(k));
+    return out;
+  }, { replace: true });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -174,16 +195,16 @@ export default function NOARWallet() {
     {
       key: 'reference',
       header: 'Reference',
-      render: (r) => <span style={{ fontSize: 14.5 }}>{r.reference || '—'}</span>,
+      render: (r) => <span style={{ fontSize: 14 }}>{r.reference || '—'}</span>,
     },
-    { key: 'amount', header: 'Amount', render: (r) => <SignedAmount type={r.txn_type} amount={r.amount} /> },
-    { key: 'balance_after', header: 'Balance', render: (r) => fmtCurrency(r.balance_after) },
+    { key: 'amount', header: <span style={NUM}>Amount</span>, render: (r) => <SignedAmount type={r.txn_type} amount={r.amount} /> },
+    { key: 'balance_after', header: <span style={NUM}>Balance</span>, render: (r) => <span style={NUM}>{fmtCurrency(r.balance_after)}</span> },
     ...(canWrite ? [{
       key: 'actions',
       header: '',
       render: (r) => (
         (r.reverses_txn_id || r.reversed_by) ? null : (
-          <button className="btn btn-xs btn-ghost" title="Post an opposing entry" onClick={(e) => { e.stopPropagation(); reverse(r); }}>Reverse</button>
+          <button type="button" className="btn btn-xs btn-ghost" title="Post an opposing entry" aria-label={`Reverse ${r.txn_no}`} onClick={(e) => { e.stopPropagation(); reverse(r); }}>Reverse</button>
         )
       ),
     }] : []),
@@ -200,8 +221,8 @@ export default function NOARWallet() {
         subtitle="Recharge the NOAR wallet and pay Open Access charges (ISTS / RLDC / application) to Grid India & CTUIL"
         actions={canWrite && (
           <div style={{ display: 'flex', gap: 8 }}>
-            <button className="btn btn-outline" onClick={() => open('CHARGE')}>+ Pay OA Charge</button>
-            <button className="btn btn-primary" onClick={() => open('RECHARGE')}>+ Recharge Wallet</button>
+            <button type="button" className="btn btn-outline" onClick={() => open('CHARGE')}><Plus size={16} aria-hidden="true" /> Pay OA Charge</button>
+            <button type="button" className="btn btn-primary" onClick={() => open('RECHARGE')}><Plus size={16} aria-hidden="true" /> Recharge Wallet</button>
           </div>
         )}
       />
@@ -227,7 +248,6 @@ export default function NOARWallet() {
         <StatCard
           label="Total Charges Paid"
           value={fmtCurrency(summary?.total_charges || 0)}
-          tone="amber"
           hint={`${fmtNumber(summary?.charge_count || 0, 0)} open-access charges`}
         />
         <StatCard
@@ -238,26 +258,26 @@ export default function NOARWallet() {
       </div>
 
       {isLow && (
-        <div className="audit-alert audit-alert-warn" style={{ marginBottom: 16 }}>
+        <div className="audit-alert audit-alert-warn" role="status" style={{ marginBottom: 16 }}>
           Wallet balance is below the {fmtCurrency(summary.low_balance_threshold)} working threshold.
           Recharge before the next scheduling window — Grid India rejects open-access requests against an overdrawn wallet.
         </div>
       )}
 
       <div className="filters-bar">
-        <select value={filters.txn_type} onChange={(e) => setFilters({ ...filters, txn_type: e.target.value })}>
+        <select name="txn_type" aria-label="Transaction type" value={filters.txn_type} onChange={(e) => setTxnType(e.target.value)}>
           <option value="">All transactions</option>
           <option value="RECHARGE">Recharges only</option>
           <option value="CHARGE">Charges only</option>
         </select>
-        <select value={filters.category} onChange={(e) => setFilters({ ...filters, category: e.target.value })}>
+        <select name="category" aria-label="Charge category" value={filters.category} onChange={(e) => setCategory(e.target.value)}>
           <option value="">All categories</option>
           {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <input type="date" value={filters.start_date} onChange={(e) => setFilters({ ...filters, start_date: e.target.value })} />
-        <input type="date" value={filters.end_date} onChange={(e) => setFilters({ ...filters, end_date: e.target.value })} />
+        <input type="date" name="start_date" aria-label="From date" value={filters.start_date} onChange={(e) => setStartDate(e.target.value)} />
+        <input type="date" name="end_date" aria-label="To date" value={filters.end_date} onChange={(e) => setEndDate(e.target.value)} />
         {(filters.txn_type || filters.category || filters.start_date || filters.end_date) && (
-          <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ txn_type: '', category: '', start_date: '', end_date: '' })}>Clear</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>Clear filters</button>
         )}
       </div>
 
@@ -277,7 +297,7 @@ export default function NOARWallet() {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-          ) : <div className="empty-cell">No wallet activity yet.</div>}
+          ) : <div className="empty-cell">No wallet activity yet. Book a recharge or a charge and the months appear here.</div>}
         </Card>
 
         <Card title="Closing Balance Trend">
@@ -293,7 +313,7 @@ export default function NOARWallet() {
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          ) : <div className="empty-cell">No wallet activity yet.</div>}
+          ) : <div className="empty-cell">No wallet activity yet. Book a recharge or a charge and the months appear here.</div>}
           <p className="inline-note">Month-end balance carried forward across the ledger.</p>
         </Card>
       </div>
@@ -322,7 +342,7 @@ export default function NOARWallet() {
         <Table
           columns={columns}
           rows={loading ? [] : rows}
-          emptyMessage={loading ? 'Loading...' : 'No wallet transactions for these filters.'}
+          emptyMessage={loading ? 'Loading…' : 'No wallet transactions for these filters.'}
         />
       </Card>
 
@@ -330,18 +350,18 @@ export default function NOARWallet() {
         open={show}
         onClose={() => setShow(false)}
         title={form.txn_type === 'RECHARGE' ? 'Recharge NOAR Wallet' : 'Pay Open Access Charge'}
-        width={520}
+        width="form"
       >
         <form onSubmit={save} noValidate>
           <div className="form-grid">
             <Field label="Type">
-              <select value={form.txn_type} onChange={(e) => setForm({ ...form, txn_type: e.target.value })}>
+              <select name="txn_type" value={form.txn_type} onChange={(e) => setForm({ ...form, txn_type: e.target.value })}>
                 <option value="RECHARGE">Recharge (credit)</option>
                 <option value="CHARGE">Charge (debit)</option>
               </select>
             </Field>
             <Field label="Amount (₹)" required>
-              <input required type="number" step="0.01" min="0.01" inputMode="decimal" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+              <input required type="number" name="amount" autoComplete="off" step="0.01" min="0.01" inputMode="decimal" placeholder="e.g. 150000…" value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} />
             </Field>
           </div>
 
@@ -349,12 +369,12 @@ export default function NOARWallet() {
             <>
               <div className="form-grid">
                 <Field label="Charge Category" required>
-                  <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
+                  <select name="category" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
                     {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </Field>
                 <Field label="Paid to" required>
-                  <select value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
+                  <select name="payee" value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
                     <option value="">Select…</option>
                     {PAYEES.map((pp) => <option key={pp} value={pp}>{pp}</option>)}
                   </select>
@@ -363,7 +383,7 @@ export default function NOARWallet() {
               <p className="inline-note">{CATEGORY_LABEL[form.category]}</p>
               {bilaterals.length > 0 && (
                 <Field label="Link to Open Access deal (optional)">
-                  <select value={form.bilateral_id} onChange={(e) => setForm({ ...form, bilateral_id: e.target.value })}>
+                  <select name="bilateral_id" value={form.bilateral_id} onChange={(e) => setForm({ ...form, bilateral_id: e.target.value })}>
                     <option value="">Not linked to a specific deal</option>
                     {bilaterals.map((bt) => (
                       <option key={bt.id} value={bt.id}>
@@ -378,7 +398,7 @@ export default function NOARWallet() {
 
           {form.txn_type === 'RECHARGE' && (
             <Field label="Wallet paid into" required>
-              <select value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
+              <select name="payee" value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })}>
                 <option value="">Select…</option>
                 {PAYEES.map((pp) => <option key={pp} value={pp}>{pp}</option>)}
               </select>
@@ -387,15 +407,15 @@ export default function NOARWallet() {
 
           <div className="form-grid">
             <Field label="Date" required>
-              <input required type="date" max={today()} value={form.txn_date} onChange={(e) => setForm({ ...form, txn_date: e.target.value })} />
+              <input required type="date" name="txn_date" max={today()} value={form.txn_date} onChange={(e) => setForm({ ...form, txn_date: e.target.value })} />
             </Field>
             <Field label={form.txn_type === 'RECHARGE' ? 'UTR of the transfer' : 'Bill / application no.'} required={form.txn_type === 'RECHARGE'}>
-              <input value={form.reference} maxLength={60} placeholder={form.txn_type === 'RECHARGE' ? 'e.g. SBIN526301234567' : 'optional'} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+              <input name="reference" autoComplete="off" spellCheck={false} value={form.reference} maxLength={60} placeholder={form.txn_type === 'RECHARGE' ? 'e.g. SBIN526301234567…' : 'Optional'} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
             </Field>
           </div>
 
           <Field label="Notes">
-            <input value={form.notes} maxLength={500} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <input name="notes" autoComplete="off" value={form.notes} maxLength={500} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
           </Field>
 
           {form.txn_type === 'CHARGE' && summary && Number(form.amount) > 0 && (
@@ -406,7 +426,7 @@ export default function NOARWallet() {
 
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShow(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving…' : form.txn_type === 'RECHARGE' ? 'Book Recharge' : 'Book Charge'}</button>
           </div>
         </form>
       </Modal>

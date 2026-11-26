@@ -67,7 +67,7 @@ export default function HydroThermalDashboard() {
     return (
       <div style={{ padding: '60px 20px', textAlign: 'center', color: 'var(--slate-500)' }}>
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 16 }}>
-          <RefreshCw size={20} className="spinning" /> Loading Hydro Billing Dashboard...
+          <RefreshCw size={20} className="spinning" /> Loading Hydro Billing Dashboard…
         </div>
       </div>
     );
@@ -105,7 +105,7 @@ export default function HydroThermalDashboard() {
               disabled={refreshing}
               style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
             >
-              <RefreshCw size={14} className={refreshing ? 'spinning' : ''} /> {refreshing ? 'Refreshing...' : 'Refresh'}
+              <RefreshCw size={14} className={refreshing ? 'spinning' : ''} /> {refreshing ? 'Refreshing…' : 'Refresh'}
             </button>
             <button
               type="button"
@@ -262,7 +262,7 @@ export default function HydroThermalDashboard() {
                 borderRadius: 12,
                 padding: '16px 18px',
                 cursor: 'pointer',
-                transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+                transition: 'color 0.2s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), filter 0.2s cubic-bezier(0.4, 0, 0.2, 1), outline-color 0.2s cubic-bezier(0.4, 0, 0.2, 1), fill 0.2s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
                 boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
                 position: 'relative',
                 display: 'flex',

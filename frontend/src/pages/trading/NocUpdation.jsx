@@ -5,6 +5,7 @@ import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
 import { askText } from '../../lib/dialogs.js';
+import { Plus, X } from 'lucide-react';
 
 // NOC Updation (ERP).
 //
@@ -29,6 +30,10 @@ const emptyLine = () => ({
   direction: 'INJECTION', energy_source: 'CONVENTIONAL',
   valid_from: '', valid_to: '', hour_from: '00:00', hour_to: '00:15', quantum_mw: '',
 });
+
+// Figures sit right-aligned in tabular digits so a column of MW reads down cleanly.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
 
 const title = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '');
 const MW = /^\d+(\.\d{1,2})?$/;
@@ -156,17 +161,27 @@ export default function NocUpdation() {
     }
   }
 
+  const openDetail = (r) => api.nocUpdation.get(r.id).then(setDetail).catch((err) => refused('Could not open this NOC', err));
+
   const authorityName = (code) => meta?.authority_names?.[code] || code;
 
   const columns = useMemo(() => [
-    { key: 'noc_reference_no', label: 'NOC Reference No.' },
+    {
+      key: 'noc_reference_no', label: 'NOC Reference No.',
+      // The reference is the row's name, so it is also the button that opens it.
+      render: (r) => (
+        <button type="button" className="btn-link" aria-label={`Open NOC ${r.noc_reference_no}`} onClick={(e) => { e.stopPropagation(); openDetail(r); }} onKeyDown={(e) => e.stopPropagation()}>
+          {r.noc_reference_no}
+        </button>
+      ),
+    },
     { key: 'client_name', label: 'Client Name' },
     { key: 'noar_id', label: 'NOAR Id' },
     { key: 'issuing_authority', label: 'Issuing RLDC / SLDC', render: (r) => authorityName(r.issuing_authority) },
     { key: 'noc_valid_from', label: 'Valid From', render: (r) => fmtDate(r.noc_valid_from) },
     { key: 'noc_valid_to', label: 'Valid To', render: (r) => fmtDate(r.noc_valid_to) },
-    { key: 'order_count', label: 'Orders' },
-    { key: 'total_quantum_mw', label: 'Total MW', render: (r) => fmtNumber(r.total_quantum_mw, 2) },
+    { key: 'order_count', label: 'Orders', header: numHead('Orders'), render: (r) => <span style={NUM}>{r.order_count}</span> },
+    { key: 'total_quantum_mw', label: 'Total MW', header: numHead('Total MW'), render: (r) => <span style={NUM}>{fmtNumber(r.total_quantum_mw, 2)}</span> },
     { key: 'status', label: 'Status', render: (r) => <Badge status={r.status} /> },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   ], [meta]);
@@ -191,8 +206,9 @@ export default function NocUpdation() {
           columns={columns}
           rows={rows}
           loading={loading}
-          emptyMessage="No NOC has been entered yet."
-          onRowClick={(r) => api.nocUpdation.get(r.id).then(setDetail).catch((err) => refused('Could not open this NOC', err))}
+          emptyMessage={canWrite ? 'No NOC has been entered yet. Use New NOC to record the first standing clearance.' : 'No NOC has been entered yet. The trading desk records them here.'}
+          caption="NOC register"
+          onRowClick={openDetail}
         />
       </Card>
 
@@ -201,20 +217,20 @@ export default function NocUpdation() {
           <h4 style={{ margin: '0 0 12px' }}>Standing Clearance</h4>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 12 }}>
             <Field label="Client Name" required>
-              <select className="input" required value={header.client_id} onChange={(e) => pickClient(e.target.value)}>
+              <select className="input" name="client_id" required value={header.client_id} onChange={(e) => pickClient(e.target.value)}>
                 <option value="">-- select a client --</option>
                 {(meta?.clients || []).map((c) => <option key={c.id} value={c.id}>{c.client_name}</option>)}
               </select>
             </Field>
             <Field label="Client Id">
-              <input className="input" readOnly value={header.client_id} placeholder="from the client master" />
+              <input className="input" name="client_id_display" readOnly autoComplete="off" spellCheck={false} value={header.client_id} placeholder="from the client master" />
             </Field>
             <Field label="NOAR Id" required>
-              <input className="input" required maxLength={40} value={header.noar_id} onChange={(e) => setH('noar_id', e.target.value)} />
+              <input className="input" name="noar_id" required maxLength={40} autoComplete="off" spellCheck={false} value={header.noar_id} onChange={(e) => setH('noar_id', e.target.value)} />
             </Field>
             <Field label="Name of the RLDC / SLDC issuing NOC" required>
               <select
-                className="input" required
+                className="input" name="issuing_authority" required
                 value={header.issuing_authority}
                 onChange={(e) => setH('issuing_authority', e.target.value)}
               >
@@ -223,13 +239,13 @@ export default function NocUpdation() {
               </select>
             </Field>
             <Field label="NOC Reference Number" required>
-              <input className="input" required maxLength={60} value={header.noc_reference_no} onChange={(e) => setH('noc_reference_no', e.target.value)} />
+              <input className="input" name="noc_reference_no" required maxLength={60} autoComplete="off" spellCheck={false} value={header.noc_reference_no} onChange={(e) => setH('noc_reference_no', e.target.value)} />
             </Field>
             <Field label="NOC Validity From Date" required>
-              <input type="date" className="input" required value={header.noc_valid_from} onChange={(e) => setValidity('noc_valid_from', e.target.value)} />
+              <input type="date" className="input" name="noc_valid_from" required value={header.noc_valid_from} onChange={(e) => setValidity('noc_valid_from', e.target.value)} />
             </Field>
             <Field label="NOC Validity To Date" required>
-              <input type="date" className="input" required min={header.noc_valid_from || undefined} value={header.noc_valid_to} onChange={(e) => setValidity('noc_valid_to', e.target.value)} />
+              <input type="date" className="input" name="noc_valid_to" required min={header.noc_valid_from || undefined} value={header.noc_valid_to} onChange={(e) => setValidity('noc_valid_to', e.target.value)} />
             </Field>
           </div>
 
@@ -244,7 +260,7 @@ export default function NocUpdation() {
                   <th colSpan={2} style={{ textAlign: 'center' }}>Hours</th>
                   <th style={{ textAlign: 'center' }}>Quantum</th>
                   <th rowSpan={2}>
-                    <button type="button" className="btn btn-sm" onClick={addLine} aria-label="Add order line">+</button>
+                    <button type="button" className="btn btn-sm" onClick={addLine} aria-label="Add order line"><Plus size={16} aria-hidden="true" /></button>
                   </th>
                 </tr>
                 <tr>
@@ -259,41 +275,41 @@ export default function NocUpdation() {
                 {lines.map((l, i) => (
                   <tr key={i}>
                     <td>
-                      <select className="input" value={l.direction} onChange={(e) => setL(i, 'direction', e.target.value)}>
+                      <select className="input" name={`orders[${i}].direction`} aria-label={`Order line ${i + 1} injection or drawal`} value={l.direction} onChange={(e) => setL(i, 'direction', e.target.value)}>
                         {(meta?.directions || ['INJECTION', 'DRAWAL']).map((d) => <option key={d} value={d}>{title(d)}</option>)}
                       </select>
                     </td>
                     <td>
-                      <select className="input" value={l.energy_source} onChange={(e) => setL(i, 'energy_source', e.target.value)}>
+                      <select className="input" name={`orders[${i}].energy_source`} aria-label={`Order line ${i + 1} energy source`} value={l.energy_source} onChange={(e) => setL(i, 'energy_source', e.target.value)}>
                         {(meta?.energy_sources || ['CONVENTIONAL', 'RENEWABLE']).map((s) => <option key={s} value={s}>{title(s)}</option>)}
                       </select>
                     </td>
-                    <td><input type="date" className="input" required aria-label={`Order line ${i + 1} valid from`} min={header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_from} onChange={(e) => setL(i, 'valid_from', e.target.value)} /></td>
-                    <td><input type="date" className="input" required aria-label={`Order line ${i + 1} valid to`} min={l.valid_from || header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_to} onChange={(e) => setL(i, 'valid_to', e.target.value)} /></td>
+                    <td><input type="date" className="input" name={`orders[${i}].valid_from`} required aria-label={`Order line ${i + 1} valid from`} min={header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_from} onChange={(e) => setL(i, 'valid_from', e.target.value)} /></td>
+                    <td><input type="date" className="input" name={`orders[${i}].valid_to`} required aria-label={`Order line ${i + 1} valid to`} min={l.valid_from || header.noc_valid_from || undefined} max={header.noc_valid_to || undefined} value={l.valid_to} onChange={(e) => setL(i, 'valid_to', e.target.value)} /></td>
                     <td>
-                      <select className="input" value={l.hour_from} onChange={(e) => setL(i, 'hour_from', e.target.value)}>
+                      <select className="input" name={`orders[${i}].hour_from`} aria-label={`Order line ${i + 1} from hour`} value={l.hour_from} onChange={(e) => setL(i, 'hour_from', e.target.value)}>
                         {BLOCKS.map((b) => <option key={b} value={b}>{b}</option>)}
                       </select>
                     </td>
                     <td>
-                      <select className="input" value={l.hour_to} onChange={(e) => setL(i, 'hour_to', e.target.value)}>
+                      <select className="input" name={`orders[${i}].hour_to`} aria-label={`Order line ${i + 1} to hour`} value={l.hour_to} onChange={(e) => setL(i, 'hour_to', e.target.value)}>
                         {HOUR_OPTIONS.map((b) => <option key={b} value={b}>{b}</option>)}
                       </select>
                     </td>
                     <td>
                       <input
-                        type="number" step="0.01" min="0.01" className="input" required aria-label={`Order line ${i + 1} quantum in MW`}
+                        type="number" inputMode="decimal" step="0.01" min="0.01" className="input" name={`orders[${i}].quantum_mw`} autoComplete="off" required aria-label={`Order line ${i + 1} quantum in MW`}
                         value={l.quantum_mw} onChange={(e) => setL(i, 'quantum_mw', e.target.value)}
                       />
                     </td>
                     <td style={{ whiteSpace: 'nowrap' }}>
-                      <button type="button" className="btn btn-sm" onClick={addLine} aria-label="Add order line">+</button>
+                      <button type="button" className="btn btn-sm" onClick={addLine} aria-label="Add order line"><Plus size={16} aria-hidden="true" /></button>
                       <button
                         type="button" className="btn btn-sm btn-danger" style={{ marginLeft: 6 }}
                         onClick={() => removeLine(i)} disabled={lines.length === 1}
-                        aria-label="Remove order line"
+                        aria-label={`Remove order line ${i + 1}`}
                       >
-                        ✕
+                        <X size={16} aria-hidden="true" />
                       </button>
                     </td>
                   </tr>
@@ -304,7 +320,7 @@ export default function NocUpdation() {
 
           <div style={{ display: 'flex', justifyContent: 'center', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn" onClick={() => setShowForm(false)}>Close</button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Submitting…' : 'Submit'}</button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Recording…' : 'Record NOC'}</button>
           </div>
         </form>
       </Modal>
@@ -328,14 +344,14 @@ export default function NocUpdation() {
                 { key: 'valid_from', label: 'From', render: (r) => fmtDate(r.valid_from) },
                 { key: 'valid_to', label: 'To', render: (r) => fmtDate(r.valid_to) },
                 { key: 'hours', label: 'Hours', render: (r) => `${r.hour_from} – ${r.hour_to}` },
-                { key: 'quantum_mw', label: 'MW', render: (r) => fmtNumber(r.quantum_mw, 2) },
+                { key: 'quantum_mw', label: 'MW', header: numHead('MW'), render: (r) => <span style={NUM}>{fmtNumber(r.quantum_mw, 2)}</span> },
               ]}
               rows={detail.orders || []}
               emptyMessage="No order lines on this NOC."
             />
             {detail.status === 'ACTIVE' && canWrite && (
               <div style={{ marginTop: 16, textAlign: 'right' }}>
-                <button className="btn btn-danger" onClick={() => cancelNoc(detail)}>Cancel this NOC</button>
+                <button type="button" className="btn btn-danger" onClick={() => cancelNoc(detail)}>Cancel this NOC</button>
               </div>
             )}
           </>

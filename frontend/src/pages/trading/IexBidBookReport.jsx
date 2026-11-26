@@ -4,6 +4,11 @@ import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
 import { Card } from '../../components/ui.jsx';
 import { BID_BOOK_REPORTS } from './iexBidBookColumns.js';
+import { useUrlState } from '../../lib/useUrlState.js';
+
+// Values from the order book go into a new window's HTML: escape them so a
+// stray '<' in a reference or remark cannot turn into markup or script.
+const escapeHtml = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function downloadBlob(filename, blob) {
   const url = URL.createObjectURL(blob);
@@ -25,7 +30,8 @@ export default function IexBidBookReport({ kind }) {
   const columns = config.columns;
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
+  // The search box lives in the URL, so a reload or a shared link keeps it.
+  const [search, setSearch] = useUrlState('q', '');
 
   useEffect(() => {
     setLoading(true);
@@ -76,9 +82,9 @@ export default function IexBidBookReport({ kind }) {
     const data = exportRows(filtered);
     const w = window.open('', '_blank');
     if (!w) return;
-    const head = columns.map((c) => `<th>${c.label}</th>`).join('');
-    const body = data.map((r) => `<tr>${columns.map((c) => `<td>${r[c.label] ?? ''}</td>`).join('')}</tr>`).join('');
-    w.document.write(`<!doctype html><html><head><title>${config.title}</title>
+    const head = columns.map((c) => `<th>${escapeHtml(c.label)}</th>`).join('');
+    const body = data.map((r) => `<tr>${columns.map((c) => `<td>${escapeHtml(r[c.label])}</td>`).join('')}</tr>`).join('');
+    w.document.write(`<!doctype html><html><head><title>${escapeHtml(config.title)}</title>
       <style>
         body{font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;padding:16px;font-size:13px}
         h1{font-size:15px}
@@ -86,7 +92,7 @@ export default function IexBidBookReport({ kind }) {
         th,td{border:1px solid #ccc;padding:3px;white-space:nowrap}
         th{background:#101a2e;color:#fff}
       </style></head><body>
-      <h1>${config.title}</h1>
+      <h1>${escapeHtml(config.title)}</h1>
       <table><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${columns.length}">No data available in table</td></tr>`}</tbody></table>
       </body></html>`);
     w.document.close();
@@ -95,10 +101,12 @@ export default function IexBidBookReport({ kind }) {
   }
 
   const thStyle = {
-    background: '#101a2e',
-    color: '#fff',
+    background: 'var(--slate-100)',
+    color: 'var(--slate-800)',
+    borderBottom: '1px solid var(--slate-300)',
+    textAlign: 'left',
     padding: '8px 10px',
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: 600,
     whiteSpace: 'nowrap',
     position: 'sticky',
@@ -112,13 +120,23 @@ export default function IexBidBookReport({ kind }) {
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtn} onClick={exportPdf}>PDF</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={exportCsv} aria-label="Export as CSV">CSV</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={exportExcel} aria-label="Export as Excel">Excel</button>
+            <button type="button" className="btn btn-outline btn-sm" onClick={exportPdf} aria-label="Print or save as PDF">PDF</button>
           </div>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
-            Search:
-            <input className="input" style={{ width: 240 }} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15 }}>
+            Search
+            <input
+              className="input"
+              type="search"
+              name="bid-book-search"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Order ID, portfolio…"
+              style={{ width: 240, maxWidth: '100%' }}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </label>
         </div>
 
@@ -126,18 +144,25 @@ export default function IexBidBookReport({ kind }) {
           <div className="page-loading">Loading…</div>
         ) : (
           <>
-            <div style={{ overflow: 'auto', maxHeight: '70vh', border: '1px solid var(--slate-200)' }}>
+            <div
+              tabIndex={0}
+              role="region"
+              aria-label={config.title}
+              style={{ overflow: 'auto', maxHeight: 'var(--table-max-h)', border: '1px solid var(--slate-200)' }}
+            >
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
                 <thead>
                   <tr>
-                    {columns.map((c) => <th key={c.key} style={thStyle}>{c.label}</th>)}
+                    {columns.map((c) => <th key={c.key} scope="col" style={thStyle}>{c.label}</th>)}
                   </tr>
                 </thead>
                 <tbody>
                   {filtered.length === 0 ? (
                     <tr>
                       <td colSpan={columns.length} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No data available in table
+                        {search.trim()
+                          ? `No orders match "${search.trim()}". Clear the search to see every row.`
+                          : 'No orders in this bid book yet.'}
                       </td>
                     </tr>
                   ) : filtered.map((r) => (
@@ -151,8 +176,18 @@ export default function IexBidBookReport({ kind }) {
                             </td>
                           );
                         }
+                        const numeric = typeof r[c.key] === 'number';
                         return (
-                          <td key={c.key} style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{r[c.key] ?? ''}</td>
+                          <td
+                            key={c.key}
+                            style={{
+                              padding: '8px 10px',
+                              whiteSpace: 'nowrap',
+                              ...(numeric ? { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } : {}),
+                            }}
+                          >
+                            {r[c.key] ?? ''}
+                          </td>
                         );
                       })}
                     </tr>
@@ -162,8 +197,8 @@ export default function IexBidBookReport({ kind }) {
             </div>
             <div style={{ marginTop: 10, fontSize: 15, color: 'var(--slate-500)' }}>
               {filtered.length === 0
-                ? 'No data available in table'
-                : `Showing 1 to ${filtered.length} of ${filtered.length} entries`}
+                ? null
+                : `Showing ${filtered.length} of ${rows.length} entries`}
             </div>
           </>
         )}
@@ -171,12 +206,3 @@ export default function IexBidBookReport({ kind }) {
     </div>
   );
 }
-
-const exportBtn = {
-  background: '#3b82f6',
-  color: '#fff',
-  border: 'none',
-  borderRadius: 999,
-  padding: '6px 14px',
-  fontWeight: 600,
-};

@@ -37,7 +37,7 @@ export default function ERPVendorMasterTable() {
       <Card title="Selection Criteria">
         <div className="report-criteria">
           <Field label="Vendor Type">
-            <select className="input" value={type} onChange={(e) => setType(e.target.value)}>
+            <select className="input" name="vendor_type" value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">All types</option>
               {types.map((t) => <option key={t} value={t}>{t}</option>)}
             </select>

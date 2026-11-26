@@ -216,7 +216,7 @@ export default function SellerInvoiceUpload({ open, onClose, onRaised }) {
           padding: '18px 24px',
           textAlign: 'center',
           cursor: 'pointer',
-          transition: 'all 0.2s ease',
+          transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
           marginBottom: 16,
           display: 'flex',
           flexDirection: 'column',

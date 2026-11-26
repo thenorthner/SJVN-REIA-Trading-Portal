@@ -82,6 +82,10 @@ export function findSystemCounterpart(invoice) {
       AND (? = 0 OR invoice_type IN ('PROVISIONAL', 'FINAL'))
       -- a supplementary-type bill only has a counterpart of its own series
       AND (? = 1 OR (invoice_type = ? AND substr(invoice_no, 1, instr(invoice_no, '/')) = ?))
+      -- ...and raised on the same bill: two LPS bills of one month on two
+      -- different late payments are not each other's figure (E2E 23-Nov:
+      -- 6,02,370 on one bill "vs" 1,29,718 on another).
+      AND (? = 1 OR ? IS NULL OR parent_invoice_id = ?)
     ORDER BY
       CASE WHEN invoice_type = ? THEN 0 ELSE 1 END,
       CASE WHEN invoice_breakdown_json IS NOT NULL AND TRIM(invoice_breakdown_json) != '' THEN 0 ELSE 1 END,
@@ -93,6 +97,7 @@ export function findSystemCounterpart(invoice) {
       created_at DESC
     LIMIT 1
   `).get(invoice.contract_id, invoice.billing_period, invoice.id, monthly ? 1 : 0, monthly ? 1 : 0, invoice.invoice_type || '', series,
+    monthly ? 1 : 0, invoice.parent_invoice_id || null, invoice.parent_invoice_id || null,
     invoice.invoice_type || '') || null;
 }
 

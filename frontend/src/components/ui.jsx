@@ -166,7 +166,7 @@ export function Table({
           {list.length === 0 && (
             <tr>
               <td colSpan={columns.length} className="empty-cell">
-                {loading ? 'Loading...' : (
+                {loading ? 'Loading…' : (
                   React.isValidElement(emptyMessage) ? emptyMessage : <UrjaEmptyState message={emptyMessage} />
                 )}
               </td>
@@ -234,19 +234,35 @@ export function Modal({ open, onClose, title, children, width, style, className 
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  // Modal sizing: every window opens at 90% of the viewport (5% margin on
-  // each side). Only explicit 'compact'/'small' confirm dialogs stay narrow.
+  // Once the user has typed or picked something inside the dialog, a stray
+  // click on the backdrop must not throw it away: only the close button,
+  // Cancel or Escape close it then. Reset each time the dialog opens.
+  const dirtyRef = React.useRef(false);
+  React.useEffect(() => { if (open) dirtyRef.current = false; }, [open]);
+  const markDirty = (e) => {
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) {
+      dirtyRef.current = true;
+    }
+  };
+  const onBackdrop = () => { if (!dirtyRef.current) onClose?.(); };
+
+  // Modal sizing: by default a window opens at 90% of the viewport (5% margin
+  // on each side), for viewers and wide tables. 'form' sizes to its content up
+  // to 760px, for short entry forms that looked empty at 90%. Explicit
+  // 'compact'/'small' confirm dialogs stay narrow.
   const isCompact = width === 'compact' || width === 'small';
-  const isLarge = !isCompact;
-  const computedWidth = isCompact ? 'min(520px, 94vw)' : '90vw';
-  const computedHeight = isCompact ? 'auto' : '90vh';
+  const isForm = width === 'form';
+  const isLarge = !isCompact && !isForm;
+  const computedWidth = isCompact ? 'min(520px, 94vw)' : isForm ? 'min(760px, 94vw)' : '90vw';
+  const computedHeight = isLarge ? '90vh' : 'auto';
 
   if (!open) return null;
 
   return (
     <div
       className="modal-backdrop"
-      onClick={onClose}
+      onClick={onBackdrop}
       style={{
         padding: isLarge ? '5vh 5vw' : '24px 18px',
         alignItems: 'center',
@@ -263,6 +279,8 @@ export function Modal({ open, onClose, title, children, width, style, className 
           ...style,
         }}
         onClick={(e) => e.stopPropagation()}
+        onInput={markDirty}
+        onChange={markDirty}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -595,11 +613,32 @@ export function DemandLetterViewer({ letterStr, status = 'NOTICE_ISSUED', invoca
     </div>
   );
 }
-export function Tabs({ children, style }) {
+/**
+ * Left/Right (and Home/End) move between tabs and open the one reached, as
+ * the WAI-ARIA tabs pattern expects; Tab then leaves the strip.
+ */
+function onTablistKey(e) {
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  const tabs = Array.from(e.currentTarget.querySelectorAll('[role="tab"]:not([disabled])'));
+  if (!tabs.length) return;
+  const i = tabs.indexOf(document.activeElement);
+  let next;
+  if (e.key === 'Home') next = 0;
+  else if (e.key === 'End') next = tabs.length - 1;
+  else if (e.key === 'ArrowRight') next = i < 0 ? 0 : (i + 1) % tabs.length;
+  else next = i < 0 ? tabs.length - 1 : (i - 1 + tabs.length) % tabs.length;
+  e.preventDefault();
+  tabs[next].focus();
+  tabs[next].click();
+}
+
+export function Tabs({ children, style, label }) {
   return (
     <div
       className="tabs-container"
       role="tablist"
+      aria-label={label}
+      onKeyDown={onTablistKey}
       style={{ display: 'flex', borderBottom: '1px solid var(--border)', ...style }}
     >
       {children}

@@ -4,7 +4,7 @@ import { api } from '../../api/client.js';
 import { PageHeader, Card } from '../../components/ui.jsx';
 import SourceNote from '../../components/SourceNote.jsx';
 import IntradayMarketTab from './IntradayMarketTab.jsx';
-import { NotHeld, periodLabel, mu } from './cercMonth.jsx';
+import { periodLabel, mu } from './cercMonth.jsx';
 
 const inLakhCrore = (n) => Number(n).toLocaleString('en-IN');
 
@@ -38,7 +38,7 @@ export const DashboardKPIs = () => {
     {
       title: "Total Energy Traded",
       value: show(figures?.energy?.delivered_mu, (v) => inLakhCrore(v)),
-      unit: "MU", tone: "tone-green",
+      unit: "MU",
       exact: figures ? `${inLakhCrore(figures.energy.delivered_mwh)} MWh locked` : undefined,
     },
     {
@@ -47,17 +47,17 @@ export const DashboardKPIs = () => {
         ? `Energy Traded in FY ${figures.financial_year_from.slice(0, 4)}-${String(Number(figures.financial_year_from.slice(0, 4)) + 1).slice(2)}`
         : 'Energy Traded this FY',
       value: show(figures?.energy?.fy_delivered_mu, (v) => inLakhCrore(v)),
-      unit: "MU", tone: "tone-red",
+      unit: "MU",
     },
     {
-      title: "No of REC Sold (#till date)",
+      title: "RECs sold to date",
       value: show(figures?.rec?.sold, (v) => inLakhCrore(v)),
-      unit: "Nos.", tone: "tone-blue",
+      unit: "Nos.",
     },
     {
       title: "Total Earnings from REC",
       value: show(figures?.rec?.revenue_crore, (v) => v.toFixed(2)),
-      unit: "₹ Cr.", tone: "tone-amber",
+      unit: "₹ Cr.",
       exact: figures ? `₹${inLakhCrore(figures.rec.revenue_rupees)}` : undefined,
     },
   ];
@@ -65,14 +65,16 @@ export const DashboardKPIs = () => {
   return (
     <div className="animate-fade-in-up stagger-2">
       {failed && (
-        <div style={{ background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', color: 'var(--on-red)',
+        <div role="alert" style={{ background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', color: 'var(--on-red)',
                       borderRadius: 6, padding: '8px 12px', marginBottom: 12, fontSize: 14.5 }}>
-          Could not load live figures — the cards below are showing no value rather than a stale one.
+          Could not load the trading figures. The cards below show a dash rather than a stale value; reload the page to try again.
         </div>
       )}
       <div className="kpi-grid">
         {kpiData.map((kpi, index) => (
-          <div key={index} className={`stat-card ${kpi.tone}`} title={kpi.exact || undefined}>
+          // The four figures are neutral counts, so they share one colour: a red
+          // or amber card would read as "needs action" when nothing does.
+          <div key={index} className="stat-card" title={kpi.exact || undefined}>
             <div className="stat-label">{kpi.title}</div>
             <div className="stat-value">{kpi.value}</div>
             <div className="stat-hint">{kpi.unit}</div>
@@ -90,6 +92,14 @@ export const DashboardKPIs = () => {
 // source on this platform and says so; the other two read the CERC report and
 // the observed block prices.
 
+// SVG gradient stops are presentation attributes, where var() is not reliably
+// resolved, so the DSM stop reads the theme's amber token at render time.
+function cssToken(name, fallback) {
+  if (typeof document === 'undefined') return fallback;
+  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  return v || fallback;
+}
+
 const MIX = [
   { key: 'bilateral_mu', label: 'Bilateral', colour: 'url(#eliteBlue)' },
   { key: 'exchanges_mu', label: 'Power exchanges', colour: 'url(#eliteGreen)' },
@@ -105,15 +115,11 @@ export default function MainDashboard() {
 
   return (
     <div className="page animate-fade-in-up stagger-1">
-      <PageHeader title="Main Dashboard" subtitle="Platform-level trading and revenue analytics" />
+      <PageHeader title="Main Dashboard" subtitle="Energy traded, REC sales and the CERC monthly market volumes" />
 
       <DashboardKPIs />
 
       <div className="animate-fade-in-up stagger-3" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 16, marginTop: 20 }}>
-        <NotHeld title="All-India generation mix">
-          The platform does not hold CEA generation data — no feed or upload brings it in — so there is no mix to draw.
-          The thermal, hydro, RE and nuclear shares that used to be here were typed in.
-        </NotHeld>
 
         <Card title="Short-term transactions and DSM — last six report months (MU)">
           {!history ? <div className="audit-placeholder">Loading…</div> : history.length === 0 ? (
@@ -133,8 +139,8 @@ export default function MainDashboard() {
                         <stop offset="95%" stopColor="var(--green)" stopOpacity={0.6}/>
                       </linearGradient>
                       <linearGradient id="dsmGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#c2410c" stopOpacity={0.9}/>
-                        <stop offset="95%" stopColor="#c2410c" stopOpacity={0.6}/>
+                        <stop offset="5%" stopColor={cssToken('--amber-strong', 'darkorange')} stopOpacity={0.9}/>
+                        <stop offset="95%" stopColor={cssToken('--amber-strong', 'darkorange')} stopOpacity={0.6}/>
                       </linearGradient>
                     </defs>
                     <XAxis dataKey="period" tickFormatter={periodLabel} tick={{ fontSize: 14.5, fill: 'var(--text-muted)' }} axisLine={false} tickLine={false} />
@@ -150,6 +156,10 @@ export default function MainDashboard() {
               <SourceNote source="CERC Market Monitoring Report" />
             </>
           )}
+          {/* A caveat, not content: a footnote under the chart. */}
+          <p data-testid="generation-mix-footnote" style={{ margin: '10px 0 0', fontSize: 14, color: 'var(--text-muted)' }}>
+            All-India generation mix: the platform does not hold CEA generation data — no feed or upload brings it in — so there is no mix to draw.
+          </p>
         </Card>
       </div>
 

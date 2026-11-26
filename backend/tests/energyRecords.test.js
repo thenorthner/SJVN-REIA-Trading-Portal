@@ -73,6 +73,17 @@ describe('one record', () => {
     expect((await get(otherSeller, `/${id}`)).status).toBe(404);
   });
 
+  it('says which side the viewer is on, so SJVN read-only roles get the desk’s view, not the counterparty’s', async () => {
+    const id = energy('2026-05', 9450);
+    for (const role of ['MANAGEMENT', 'SJVN_ADMIN', 'FINANCE_USER']) {
+      const d = await get(makeUser(role), `/${id}`);
+      expect(d.status).toBe(200);
+      expect(d.body).toMatchObject({ side: 'SJVN', can_manage: false, can_respond: false });
+    }
+    expect((await get(reia, `/${id}`)).body).toMatchObject({ side: 'SJVN', can_manage: true, can_respond: false });
+    expect((await get(seller, `/${id}`)).body).toMatchObject({ side: 'SELLER', can_manage: false, can_respond: true });
+  });
+
   it('carries the source document SJVN attaches, which must be the contract’s own', async () => {
     const id = energy('2026-05', 9450);
     db.prepare(`INSERT INTO documents (id, contract_id, document_type, category, title) VALUES ('DJ', ?, 'JMR_SIGNED', 'RECORD', 'JMR May')`).run(contract.id);

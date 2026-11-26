@@ -44,8 +44,8 @@ const STAGES = [
     description: 'Connecting to Regional Power Committee web portal (nrpc.gov.in) & establishing TLS session',
     techDetail: 'Protocol: TLS 1.3 | HTTP 200 OK | Gateway latency: ~124ms',
     logTemplates: [
-      'Initiating TLS 1.3 handshake with RPC gateway endpoint...',
-      'Verifying SSL/TLS certificates and regional endpoint routing...',
+      'Initiating TLS 1.3 handshake with RPC gateway endpoint…',
+      'Verifying SSL/TLS certificates and regional endpoint routing…',
       'Gateway session established (HTTP 200 OK, latency: 124ms).',
     ],
   },
@@ -57,8 +57,8 @@ const STAGES = [
     description: 'Scanning published monthly REA archives, bulletin revision index (Provisional vs Final)',
     techDetail: 'Selector: select[name="reanew"] | Parsed 48 monthly periods from gazette index',
     logTemplates: [
-      'Querying RPC listing directory & gazette bulletin index...',
-      'Scanning dropdown revision matrices and publication timestamps...',
+      'Querying RPC listing directory & gazette bulletin index…',
+      'Scanning dropdown revision matrices and publication timestamps…',
       'Target billing period located in publication manifest.',
     ],
   },
@@ -70,8 +70,8 @@ const STAGES = [
     description: 'Downloading certified account sheets (.pdf / .xlsx) into secure compliance audit vault',
     techDetail: 'Payload: Multi-page binary PDF stream | CRC-32 & SHA-256 integrity check verified',
     logTemplates: [
-      'Requesting binary stream for certified REA bulletin PDF...',
-      'Transferring encrypted PDF payload (approx 4.8 MB)...',
+      'Requesting binary stream for certified REA bulletin PDF…',
+      'Transferring encrypted PDF payload (approx 4.8 MB)…',
       'Download complete. Archived to vault with immutable Document ID.',
     ],
   },
@@ -83,8 +83,8 @@ const STAGES = [
     description: 'Extracting generator tables, scheduled energy units (MWh), PAF %, CUF % & station allocations',
     techDetail: 'Engines: PyPDF2/Regex Tabular Matcher | Parsed: Nathpa Jhakri & Rampur HEP data tables',
     logTemplates: [
-      'Initializing Python OCR & regex tabular parser...',
-      'Scanning generator tables: locating Plant Availability Factor (PAF) & Scheduled Energy...',
+      'Initializing Python OCR & regex tabular parser…',
+      'Scanning generator tables: locating Plant Availability Factor (PAF) & Scheduled Energy…',
       'Extracted generation data for Nathpa Jhakri HEP (1,024,500 MWh) and Rampur HEP (412,800 MWh).',
     ],
   },
@@ -96,8 +96,8 @@ const STAGES = [
     description: 'Matching metered telemetry against active PPA/PSA contract capacity and generating BFR keys',
     techDetail: 'Rules: 100% Station IDs mapped to active REIA contracts | Direction: BUY/SELL tagged',
     logTemplates: [
-      'Cross-referencing extracted station IDs with active PPA/PSA contract database...',
-      'Validating tenure validity, capacity share, and CUF minimum thresholds...',
+      'Cross-referencing extracted station IDs with active PPA/PSA contract database…',
+      'Validating tenure validity, capacity share, and CUF minimum thresholds…',
       'Generated unique Billing Family Reference (BFR) keys for energy ledger.',
     ],
   },
@@ -109,8 +109,8 @@ const STAGES = [
     description: 'Committing energy data rows to immutable ledger, tagging timestamps & broadcasting audit alerts',
     techDetail: 'Database: SQLite energy_data | Ingestion status: PROCESSED | Notification: Dispatched',
     logTemplates: [
-      'Opening database transaction for energy ledger commit...',
-      'Ingesting verified monthly energy records with PROVISIONAL/FINAL status tags...',
+      'Opening database transaction for energy ledger commit…',
+      'Ingesting verified monthly energy records with PROVISIONAL/FINAL status tags…',
       'Audit log recorded (REA_TRIGGER) & push notification dispatched to REIA operators.',
     ],
   },
@@ -167,7 +167,7 @@ export default function ReaAutomationPipeline({
           if (prev.some(l => l.includes('✅ REA Automation Workflow completed'))) return prev;
           const allStageLogs = STAGES.flatMap(s => s.logTemplates.map(l => `[${getTimestampStr()}] [${s.shortName.toUpperCase()}] ${l}`));
           return [
-            `[${getTimestampStr()}] [REA Pipeline] Initializing automated REA workflow for ${rpcSource} (${periodMonth || 'All Periods'}, ${dataType})...`,
+            `[${getTimestampStr()}] [REA Pipeline] Initializing automated REA workflow for ${rpcSource} (${periodMonth || 'All Periods'}, ${dataType})…`,
             ...allStageLogs,
             `[${getTimestampStr()}] [PIPELINE] ✅ REA Automation Workflow completed successfully.`,
             `[${getTimestampStr()}] [SUMMARY] Target: ${rpcSource} | Period: ${periodMonth || 'Auto'} | Status: PROCESSED | Ledger Ingested (${result.records ?? 0} record(s), ${result.parsedStations ?? 0} station(s)).`,
@@ -181,7 +181,7 @@ export default function ReaAutomationPipeline({
     setCurrentStepIdx(0);
     setStepStatuses(['IN_PROGRESS', 'PENDING', 'PENDING', 'PENDING', 'PENDING', 'PENDING']);
     setLogs([
-      `[${getTimestampStr()}] [REA Pipeline] Initializing automated REA workflow for ${rpcSource} (${periodMonth || 'All Periods'}, ${dataType})...`,
+      `[${getTimestampStr()}] [REA Pipeline] Initializing automated REA workflow for ${rpcSource} (${periodMonth || 'All Periods'}, ${dataType})…`,
     ]);
     setElapsedSeconds(0);
     setIsCompleted(false);
@@ -439,7 +439,7 @@ export default function ReaAutomationPipeline({
                   borderRadius: 10,
                   padding: '14px 16px',
                   position: 'relative',
-                  transition: 'all 0.3s ease',
+                  transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
                   boxShadow: isActive ? '0 4px 15px rgba(33, 74, 171, 0.12)' : 'none',
                   transform: isActive ? 'translateY(-2px)' : 'none',
                 }}
@@ -491,7 +491,7 @@ export default function ReaAutomationPipeline({
                   {isErr && <span>⚠️</span>}
                   {!isActive && !isDone && !isErr && <span>⏳</span>}
                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {isActive ? 'Executing task...' : isDone ? 'Verified & Complete' : isErr ? 'Failed' : 'Queued'}
+                    {isActive ? 'Executing task…' : isDone ? 'Verified & Complete' : isErr ? 'Failed' : 'Queued'}
                   </span>
                 </div>
               </div>
@@ -691,7 +691,7 @@ export default function ReaAutomationPipeline({
               {!isCompleted && !hasError && (
                 <div style={{ color: '#38bdf8', display: 'flex', alignItems: 'center', gap: 6, marginTop: 4 }}>
                   <span className="rea-pulse-orb" style={{ width: 8, height: 8 }}></span>
-                  <span style={{ opacity: 0.8 }}>Streaming execution events from regional power cluster...</span>
+                  <span style={{ opacity: 0.8 }}>Streaming execution events from regional power cluster…</span>
                 </div>
               )}
             </div>

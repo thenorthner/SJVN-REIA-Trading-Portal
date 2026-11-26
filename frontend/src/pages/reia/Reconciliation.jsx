@@ -11,6 +11,7 @@ import { getGuide } from '../../content/guides/index.js';
 import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { fmtDateTime } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
+import { useSimpleView } from '../../lib/simpleView.js';
 
 // Who the API lets do what. Management was offered Override, Dispute and
 // Sign-off, each of which it is refused; REIA Admin, who may do all of it, was
@@ -74,6 +75,7 @@ function MatchCell({ status }) {
 export default function Reconciliation() {
   const [view, setView] = useState('main');
   const { user } = useAuth();
+  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState(null);
   const [contracts, setContracts] = useState([]);
@@ -346,7 +348,6 @@ export default function Reconciliation() {
     { key: 'recon_no', header: 'Recon #' },
     { key: 'contract_no', header: 'Entity', render: (r) => r.contract_no || r.trading_client_name || '-' },
     { key: 'period', header: 'Period', render: (r) => `${r.period} (${r.period_type})` },
-    { key: 'data_basis', header: 'Basis' },
     { key: 'auto_match_pct', header: 'Auto-match', render: (r) => `${r.auto_match_pct ?? 0}%` },
     { key: 'unreconciled_amount', header: 'Exposure', render: (r) => fmtCurrency(r.unreconciled_amount || 0) },
     { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
@@ -360,11 +361,11 @@ export default function Reconciliation() {
         subtitle="Three-way trust: Metered ↔ Billed ↔ Paid — with joint digital sign-off and dispute linkage"
         actions={view === 'main' && (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" disabled={pdfLoading} onClick={downloadReconPdf}>
+            <button type="button" className="btn btn-secondary" disabled={pdfLoading} onClick={downloadReconPdf}>
               {pdfLoading ? 'Preparing PDF…' : 'Download PDF Report'}
             </button>
             {actsAs(user, CAN_MAKE) && (
-              <button className="btn btn-secondary" onClick={openRun}>+ Run Reconciliation</button>
+              <button type="button" className="btn btn-primary" onClick={openRun}>+ Run Reconciliation</button>
             )}
           </div>
         )}
@@ -381,29 +382,47 @@ export default function Reconciliation() {
 
       {view === 'main' && (
       <>
-      {stats && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-          <StatPill label="Auto-match avg" value={`${stats.avg_auto_match_pct}%`} />
-          <StatPill label="Needs review" value={stats.needs_review} />
-          <StatPill label="Pending sign-off" value={stats.pending_signoff} />
-          <StatPill label="Disputed" value={stats.disputed} />
-          <StatPill label="Unreconciled ₹" value={fmtCurrency(stats.financial_exposure)} />
-          <StatPill label="Aging 0–7" value={stats.aging?.['0_7'] ?? 0} />
-          <StatPill label="30+" value={stats.aging?.['30_plus'] ?? 0} />
-        </div>
-      )}
-
-      {stats?.trend?.length > 0 && (
-        <Card title="Auto-match trend (monthly)">
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 14.5 }}>
-            {stats.trend.map((t) => (
-              <span key={t.period} style={{ padding: '6px 10px', background: 'var(--bg-main, var(--slate-100))', borderRadius: 6 }}>
-                {t.period}: <strong>{Number(t.auto_match_pct || 0).toFixed(0)}%</strong>
-              </span>
-            ))}
-          </div>
-        </Card>
-      )}
+      {stats && (() => {
+        const more = (
+          <>
+            <StatPill label="Unreconciled ₹" value={fmtCurrency(stats.financial_exposure)} />
+            <StatPill label="Aging 0–7" value={stats.aging?.['0_7'] ?? 0} />
+            <StatPill label="30+" value={stats.aging?.['30_plus'] ?? 0} />
+          </>
+        );
+        const trend = stats.trend?.length > 0 && (
+          <Card title="Auto-match trend (monthly)">
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: 15 }}>
+              {stats.trend.map((t) => (
+                <span key={t.period} style={{ padding: '6px 10px', background: 'var(--bg-main, var(--slate-100))', borderRadius: 6 }}>
+                  {t.period}: <strong>{Number(t.auto_match_pct || 0).toFixed(0)}%</strong>
+                </span>
+              ))}
+            </div>
+          </Card>
+        );
+        return (
+          <>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: simple ? 8 : 14 }}>
+              <StatPill label="Auto-match avg" value={`${stats.avg_auto_match_pct}%`} />
+              <StatPill label="Needs review" value={stats.needs_review} />
+              <StatPill label="Pending sign-off" value={stats.pending_signoff} />
+              <StatPill label="Disputed" value={stats.disputed} />
+              {!simple && more}
+            </div>
+            {/* Simple view: the rest of the figures and the trend, one click away. */}
+            {simple ? (
+              <details className="calm-more">
+                <summary>All figures</summary>
+                <div className="calm-more-body">
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: trend ? 12 : 0 }}>{more}</div>
+                  {trend}
+                </div>
+              </details>
+            ) : trend}
+          </>
+        );
+      })()}
 
       {reopenQueue.length > 0 && (
         <Card title="Reopen requests (approval required)">
@@ -449,7 +468,7 @@ export default function Reconciliation() {
       </div>
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : 'No reconciliations.'} />
+        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : 'No reconciliations.'} />
       </Card>
 
       {/* Modal: Run Reconciliation */}
@@ -467,14 +486,14 @@ export default function Reconciliation() {
           {runForm.scope === 'REIA_CONTRACT' ? (
             <Field label="Contract">
               <select required value={runForm.contract_id} onChange={(e) => setRunForm({ ...runForm, contract_id: e.target.value })}>
-                <option value="">Select...</option>
+                <option value="">Select…</option>
                 {contracts.map((c) => <option key={c.id} value={c.id}>{c.contract_no}</option>)}
               </select>
             </Field>
           ) : (
             <Field label="Trading client">
               <select required value={runForm.trading_client_id} onChange={(e) => setRunForm({ ...runForm, trading_client_id: e.target.value })}>
-                <option value="">Select...</option>
+                <option value="">Select…</option>
                 {tradingClients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
@@ -509,7 +528,7 @@ export default function Reconciliation() {
                 borderRadius: 8,
                 marginBottom: 16,
                 background: ackFeedback.type === 'success' ? 'var(--t-green-50)' : ackFeedback.type === 'danger' ? 'var(--t-red-50)' : 'var(--t-blue-50)',
-                border: `1px solid ${ackFeedback.type === 'success' ? '#10b981' : ackFeedback.type === 'danger' ? '#ef4444' : '#3b82f6'}`,
+                border: `1px solid ${ackFeedback.type === 'success' ? 'var(--t-green-line)' : ackFeedback.type === 'danger' ? 'var(--t-red-line)' : 'var(--t-blue-line)'}`,
                 color: ackFeedback.type === 'success' ? 'var(--on-green)' : ackFeedback.type === 'danger' ? 'var(--on-red)' : 'var(--on-blue)',
                 fontSize: 14.5,
                 lineHeight: 1.5,
@@ -530,6 +549,97 @@ export default function Reconciliation() {
               <div className="detail-item"><span className="detail-label">Contract / Client</span><span className="detail-value">{detail.contract_no || detail.trading_client_name || '—'}</span></div>
             </div>
 
+            {/* Action Bar */}
+            <div className="form-actions" style={{ flexWrap: 'wrap', gap: 10, marginTop: 16, justifyContent: 'flex-start' }}>
+              {actsAs(user, CAN_MAKE) && detail.items_exception === 0 && detail.status === 'NEEDS_REVIEW' && (
+                <button type="button" className="btn btn-secondary" onClick={handleSignoffRequest}>
+                  Request Sign-off
+                </button>
+              )}
+
+              {actsAs(user, CAN_CHECK) && ['PENDING_SIGN_OFF', 'AUTO_MATCHED', 'NEEDS_REVIEW'].includes(detail.status) && (
+                <>
+                  {!detail.sjvn_ack_at && (
+                  <button type="button" className="btn btn-success" onClick={() => triggerAckModal('AGREE')}>
+                    ✓ SJVN Agree & Sign-Off
+                  </button>
+                  )}
+                  <button type="button" className="btn btn-danger" onClick={() => triggerAckModal('DISAGREE')}>
+                    ✗ Disagree & Flag Dispute
+                  </button>
+                </>
+              )}
+
+              {actsAs(user, CAN_REGENERATE) && !['CLOSED', 'AGREED'].includes(detail.status) && !detail.sjvn_ack_at && !detail.counterparty_ack_at && (
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  disabled={regenerateLoading}
+                  onClick={handleRegenerate}
+                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+                >
+                  {regenerateLoading ? 'Recalculating & Regenerating…' : 'Regenerate statement (Re-sync)'}
+                </button>
+              )}
+
+              {['CLOSED', 'AGREED'].includes(detail.status) && actsAs(user, [...ROLE_GROUPS.REIA_WRITE, 'FINANCE_USER']) && (
+                <div style={{ display: 'flex', gap: 8, flex: 1, minWidth: 280 }}>
+                  <input placeholder="Reopen reason…" value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} style={{ flex: 1 }} />
+                  <button type="button" className="btn btn-secondary" onClick={handleReopenRequest}>Request Reopen</button>
+                </div>
+              )}
+            </div>
+
+            <div className="section-title" style={{ marginTop: 16 }}>Three-way / check items</div>
+            <div className="table-wrap">
+            <table className="data-table" style={{ width: '100%', fontSize: 14.5 }}>
+              <thead>
+                <tr>
+                  <th scope="col">Type</th><th scope="col">Metered</th><th scope="col">Billed</th><th scope="col">Paid/SAP</th><th scope="col">Var</th><th scope="col">Match</th><th scope="col"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {(detail.items || []).map((it) => (
+                  <tr key={it.id}>
+                    <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
+                      {it.label}
+                      {!!it.pattern_flag && <div style={{ color: 'var(--error)', fontSize: 14.5 }}>Pattern flag — systemic?</div>}
+                      {it.notes && <div style={{ opacity: 0.6, fontSize: 14.5 }}>{it.notes}</div>}
+                    </td>
+                    <td>{figure(it.metered_value, it.unit)}</td>
+                    <td>{figure(it.billed_value, it.unit)}</td>
+                    <td>{figure(it.paid_value ?? it.sap_reference_amount, it.unit)}</td>
+                    <td>{figure(it.variance, it.unit)}</td>
+                    <td><MatchCell status={it.match_status} /></td>
+                    <td>
+                      {actsAs(user, CAN_CHECK) && ['EXCEPTION', 'CARRIED'].includes(it.match_status) && !it.dispute_id && !['CLOSED', 'AGREED', 'DISPUTED'].includes(detail.status) && (
+                        <div className="cell-actions">
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleOverride(it.id)}>Override</button>
+                          <button type="button" className="btn btn-danger btn-sm" onClick={() => handleRaiseDispute(it.id)}>→ Dispute</button>
+                        </div>
+                      )}
+                      {it.dispute_id && <div style={{ fontSize: 14.5, color: 'var(--on-red)', fontWeight: 600 }}>Linked dispute</div>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            </div>
+            {actsAs(user, CAN_CHECK) && (detail.items || []).some((it) => ['EXCEPTION', 'CARRIED'].includes(it.match_status) && !it.dispute_id) && !['CLOSED', 'AGREED', 'DISPUTED'].includes(detail.status) && (
+              <Field label="Override reason (required before Override)">
+                <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Why accepting variance…" />
+              </Field>
+            )}
+
+            {detail.dispute_ref?.disputed_count > 0 && (
+              <div className="inline-note" style={{ marginTop: 10 }}>
+                Period disputes: {detail.dispute_ref.disputed_count} (pending {detail.dispute_ref.pending_count}, ₹{Number(detail.dispute_ref.pending_amount || 0).toLocaleString('en-IN')})
+              </div>
+            )}
+
+            <div className="section-title" style={{ marginTop: 16 }}>Reconciliation statement</div>
+            <StatementViewer statement={detail.statement} />
+
             {/* Dual Joint Sign-off Status Card */}
             <div style={{
               marginTop: 16,
@@ -541,15 +651,15 @@ export default function Reconciliation() {
               <div style={{ fontWeight: 700, fontSize: 14.5, marginBottom: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <span>Dual Sign-off &amp; Acknowledgment Status</span>
                 {detail.sjvn_ack_at && detail.counterparty_ack_at ? (
-                  <span style={{ fontSize: 15, background: '#10b981', color: '#fff', padding: '2px 8px', borderRadius: 12 }}>
+                  <span style={{ fontSize: 15, background: 'var(--t-green-100)', color: 'var(--on-green)', border: '1px solid var(--t-green-line)', padding: '2px 8px', borderRadius: 12 }}>
                     ✓ 2/2 Complete (Closed &amp; Legally Agreed)
                   </span>
                 ) : (detail.sjvn_ack_at || detail.counterparty_ack_at) ? (
-                  <span style={{ fontSize: 15, background: '#f59e0b', color: '#fff', padding: '2px 8px', borderRadius: 12 }}>
+                  <span style={{ fontSize: 15, background: 'var(--t-amber-100)', color: 'var(--on-amber)', border: '1px solid var(--t-amber-line)', padding: '2px 8px', borderRadius: 12 }}>
                     1/2 Acknowledged (Awaiting Dual Signature)
                   </span>
                 ) : (
-                  <span style={{ fontSize: 15, background: 'var(--text-muted)', color: '#fff', padding: '2px 8px', borderRadius: 12 }}>
+                  <span style={{ fontSize: 15, background: 'var(--surface)', color: 'var(--text-muted)', border: '1px solid var(--border)', padding: '2px 8px', borderRadius: 12 }}>
                     0/2 Signed Off
                   </span>
                 )}
@@ -608,99 +718,8 @@ export default function Reconciliation() {
               )}
             </div>
 
-            <div className="section-title" style={{ marginTop: 16 }}>Three-way / check items</div>
-            <div className="table-wrap">
-            <table className="data-table" style={{ width: '100%', fontSize: 14.5 }}>
-              <thead>
-                <tr>
-                  <th scope="col">Type</th><th scope="col">Metered</th><th scope="col">Billed</th><th scope="col">Paid/SAP</th><th scope="col">Var</th><th scope="col">Match</th><th scope="col"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {(detail.items || []).map((it) => (
-                  <tr key={it.id}>
-                    <td style={{ whiteSpace: 'normal', minWidth: 200 }}>
-                      {it.label}
-                      {!!it.pattern_flag && <div style={{ color: 'var(--error)', fontSize: 14.5 }}>Pattern flag — systemic?</div>}
-                      {it.notes && <div style={{ opacity: 0.6, fontSize: 14.5 }}>{it.notes}</div>}
-                    </td>
-                    <td>{figure(it.metered_value, it.unit)}</td>
-                    <td>{figure(it.billed_value, it.unit)}</td>
-                    <td>{figure(it.paid_value ?? it.sap_reference_amount, it.unit)}</td>
-                    <td>{figure(it.variance, it.unit)}</td>
-                    <td><MatchCell status={it.match_status} /></td>
-                    <td>
-                      {actsAs(user, CAN_CHECK) && ['EXCEPTION', 'CARRIED'].includes(it.match_status) && !it.dispute_id && !['CLOSED', 'AGREED', 'DISPUTED'].includes(detail.status) && (
-                        <div className="cell-actions">
-                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => handleOverride(it.id)}>Override</button>
-                          <button type="button" className="btn btn-danger btn-sm" onClick={() => handleRaiseDispute(it.id)}>→ Dispute</button>
-                        </div>
-                      )}
-                      {it.dispute_id && <div style={{ fontSize: 14.5, color: 'var(--on-red)', fontWeight: 600 }}>Linked dispute</div>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            </div>
-            {actsAs(user, CAN_CHECK) && (detail.items || []).some((it) => ['EXCEPTION', 'CARRIED'].includes(it.match_status) && !it.dispute_id) && !['CLOSED', 'AGREED', 'DISPUTED'].includes(detail.status) && (
-              <Field label="Override reason (required before Override)">
-                <input value={overrideReason} onChange={(e) => setOverrideReason(e.target.value)} placeholder="Why accepting variance..." />
-              </Field>
-            )}
-
-            {detail.dispute_ref?.disputed_count > 0 && (
-              <div className="inline-note" style={{ marginTop: 10 }}>
-                Period disputes: {detail.dispute_ref.disputed_count} (pending {detail.dispute_ref.pending_count}, ₹{Number(detail.dispute_ref.pending_amount || 0).toLocaleString('en-IN')})
-              </div>
-            )}
-
-            <div className="section-title" style={{ marginTop: 16 }}>Reconciliation statement</div>
-            <StatementViewer statement={detail.statement} />
-
             {/* The balance rolled forward, the counterparty's exceptions, the signatures and the signed statement. */}
             <ReconSignoffPanel key={`${detail.id}-${detail.updated_at}`} reconId={detail.id} onChanged={refreshDetail} />
-
-            {/* Action Bar */}
-            <div className="form-actions" style={{ flexWrap: 'wrap', gap: 10, marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 14 }}>
-              {actsAs(user, CAN_MAKE) && detail.items_exception === 0 && detail.status === 'NEEDS_REVIEW' && (
-                <button type="button" className="btn btn-secondary" onClick={handleSignoffRequest}>
-                  Request Sign-off
-                </button>
-              )}
-
-              {actsAs(user, CAN_CHECK) && ['PENDING_SIGN_OFF', 'AUTO_MATCHED', 'NEEDS_REVIEW'].includes(detail.status) && (
-                <>
-                  {!detail.sjvn_ack_at && (
-                  <button type="button" className="btn btn-success" onClick={() => triggerAckModal('AGREE')}>
-                    ✓ SJVN Agree & Sign-Off
-                  </button>
-                  )}
-                  <button type="button" className="btn btn-danger" onClick={() => triggerAckModal('DISAGREE')}>
-                    ✗ Disagree & Flag Dispute
-                  </button>
-                </>
-              )}
-
-              {actsAs(user, CAN_REGENERATE) && !['CLOSED', 'AGREED'].includes(detail.status) && !detail.sjvn_ack_at && !detail.counterparty_ack_at && (
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  disabled={regenerateLoading}
-                  onClick={handleRegenerate}
-                  style={{ display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                  {regenerateLoading ? 'Recalculating & Regenerating…' : 'Regenerate statement (Re-sync)'}
-                </button>
-              )}
-
-              {['CLOSED', 'AGREED'].includes(detail.status) && actsAs(user, [...ROLE_GROUPS.REIA_WRITE, 'FINANCE_USER']) && (
-                <div style={{ display: 'flex', gap: 8, flex: 1, minWidth: 280 }}>
-                  <input placeholder="Reopen reason..." value={reopenReason} onChange={(e) => setReopenReason(e.target.value)} style={{ flex: 1 }} />
-                  <button type="button" className="btn btn-secondary" onClick={handleReopenRequest}>Request Reopen</button>
-                </div>
-              )}
-            </div>
 
             <div style={{ marginTop: 24, marginBottom: 24 }}>
               <DocumentManager 
@@ -816,7 +835,7 @@ export default function Reconciliation() {
                   required
                   value={ackModal.remarks}
                   onChange={(e) => setAckModal({ ...ackModal, remarks: e.target.value })}
-                  placeholder="Describe the discrepancy in meter units, tariff rate, or billing amount..."
+                  placeholder="Describe the discrepancy in meter units, tariff rate, or billing amount…"
                   style={{ width: '100%' }}
                 />
               </Field>

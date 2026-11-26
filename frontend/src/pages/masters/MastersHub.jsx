@@ -695,7 +695,7 @@ export default function MastersHub() {
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
             <input
               type="text"
-              placeholder="Search plants, states, river basins, capacities (e.g. Nathpa, Assam, 1500 MW)..."
+              placeholder="Search plants, states, river basins, capacities (e.g. Nathpa, Assam, 1500 MW)…"
               value={genAssetSearch}
               onChange={(e) => setGenAssetSearch(e.target.value)}
               style={{
@@ -1536,7 +1536,7 @@ export default function MastersHub() {
               value={betaForm.contract_id}
               onChange={(e) => setBetaForm({ ...betaForm, contract_id: e.target.value })}
             >
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts
                 .filter((c) => ['Hydro', 'PSP'].includes(c.project_type) || c.contract_type === 'PPA')
                 .map((c) => (
@@ -1600,7 +1600,7 @@ export default function MastersHub() {
         <form onSubmit={saveProject}>
           <Field label="Parent Entity">
             <select required value={projectForm.parent_entity_id} onChange={(e) => setProjectForm({ ...projectForm, parent_entity_id: e.target.value })}>
-              <option value="">Select parent...</option>
+              <option value="">Select parent…</option>
               {parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
           </Field>
@@ -1944,7 +1944,7 @@ export default function MastersHub() {
           <Field label="Technical Description & Operational Highlights">
             <textarea
               rows={3}
-              placeholder="Detailed technical specifications, equipment make, desilting chambers, commercial milestones..."
+              placeholder="Detailed technical specifications, equipment make, desilting chambers, commercial milestones…"
               value={genAssetForm.description}
               onChange={(e) => setGenAssetForm({ ...genAssetForm, description: e.target.value })}
               style={{

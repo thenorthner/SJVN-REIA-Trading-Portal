@@ -6,6 +6,17 @@ import { secureLogAudit } from '../auditEngine.js';
 import { getParam } from '../mastersService.js';
 import { inventoryPosition, sellableInventory, executeRecBid } from '../services/recTrading.js';
 
+// The desk's registry snapshot from Masters → System Parameters. A configured 0
+// is a real balance; the old `|| 85000` turned it back into 85000. When the
+// parameter is missing the balance is unknown (null) and a sell is refused.
+function registryBalance() {
+  const raw = getParam('rec_registry_available', null);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+
 const router = Router();
 router.use(requireAuth);
 
@@ -165,7 +176,7 @@ router.get('/bids/meta', requireRole(...ROLE_GROUPS.TRADING_ALL), (_req, res) =>
     exchanges: EXCHANGES,
     rec_types: REC_TYPES,
     price_band: bands?.REC || null,
-    registry_available: Number(getParam('rec_registry_available', 85000)) || 85000,
+    registry_available: registryBalance(),
   });
 });
 
@@ -235,8 +246,10 @@ router.post('/bids', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
     }
     // The registry balance is a separate ceiling — the Central Agency's own view
     // of the account — so it is still checked, just no longer as the only one.
-    const registry = Number(getParam('rec_registry_available', 85000)) || 85000;
-    if (quantity > registry) {
+    const registry = registryBalance();
+    if (registry === null) {
+      errors.push('The REC registry balance is not set (Masters → System Parameters → rec_registry_available), so a sell cannot be checked');
+    } else if (quantity > registry) {
       errors.push(`Insufficient registry balance: selling ${quantity} but only ${registry} RECs available`);
     }
   }

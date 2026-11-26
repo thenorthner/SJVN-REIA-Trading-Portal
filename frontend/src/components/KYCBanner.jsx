@@ -146,7 +146,7 @@ export default function KYCBanner() {
                 background: isRejected ? 'var(--t-red-100)' : 'var(--t-amber-100)',
                 color: isRejected ? 'var(--on-red)' : 'var(--on-amber)',
                 border: isRejected ? '1px solid #fca5a5' : '1px solid var(--t-amber-line)',
-                transition: 'all 0.15s ease',
+                transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
                 whiteSpace: 'nowrap',
               }}
               onMouseEnter={(e) => {
@@ -197,7 +197,7 @@ export default function KYCBanner() {
                 background: expired.length || sentBack.length ? 'var(--t-red-100)' : 'var(--t-amber-100)',
                 color: expired.length || sentBack.length ? 'var(--on-red)' : 'var(--on-amber)',
                 border: expired.length || sentBack.length ? '1px solid #fca5a5' : '1px solid var(--t-amber-line)',
-                transition: 'all 0.15s ease',
+                transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
                 whiteSpace: 'nowrap',
               }}
               onMouseEnter={(e) => {

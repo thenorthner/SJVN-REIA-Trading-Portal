@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // The same lists the API accepts (GET /masters/rates/meta); these are the
 // fallback until it answers.
@@ -31,7 +32,8 @@ export default function RateMaster() {
   const [popup, setPopup] = useState(null);
   const [lists, setLists] = useState({ categories: CATEGORIES, units: UNITS });
   const [rates, setRates] = useState([]);
-  const [category, setCategory] = useState('');
+  // The register's category filter lives in the address, so a reload or a shared link keeps it.
+  const [category, setCategory] = useUrlState('category', '');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -117,7 +119,7 @@ export default function RateMaster() {
     { key: 'rate_category', label: 'Category', render: r => <Badge type="primary">{r.rate_category}</Badge> },
     { key: 'charge_name', label: 'Charge' },
     { key: 'region', label: 'Region', render: r => (r.region ? r.region.replace(/_/g, ' ') : '—') },
-    { key: 'rate_value', label: 'Rate', render: r => `₹${fmtNumber(r.rate_value, 2)}` },
+    { key: 'rate_value', label: 'Rate', render: r => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>₹{fmtNumber(r.rate_value, 2)}</span> },
     { key: 'unit', label: 'Basis' },
     { key: 'effective_from', label: 'Effective from', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effective_from)}</span> },
     {
@@ -140,7 +142,7 @@ export default function RateMaster() {
       key: 'note',
       label: 'Basis of the rate',
       render: r => (
-        <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>
+        <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>
           {r.note || '—'}
           {r.created_by && <div style={{ fontSize: 14 }}>{r.created_by === 'SYSTEM_SEED' ? 'Baseline seed' : r.created_by}</div>}
         </span>
@@ -155,8 +157,8 @@ export default function RateMaster() {
         subtitle="Effective-dated ISTS, STU, RLDC/SLDC and NOAR charges used to price open-access applications"
         actions={canEdit && (
           <>
-            <button className="btn btn-secondary" onClick={() => setShowRevise(true)}>Revise a rate</button>
-            <button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New charge</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setShowRevise(true)}>Revise a rate</button>
+            <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>+ New charge</button>
           </>
         )}
       />
@@ -166,13 +168,13 @@ export default function RateMaster() {
       <Card title="What rate applied on a date?">
         <form onSubmit={runLookup} noValidate style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <Field label="Charge" required>
-            <select className="input" value={lookup.charge} onChange={e => setLookup({ ...lookup, charge: e.target.value })}>
+            <select className="input" name="lookup_charge" value={lookup.charge} onChange={e => setLookup({ ...lookup, charge: e.target.value })}>
               <option value="">Select charge</option>
               {charges.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
           </Field>
           <Field label="On date">
-            <input type="date" className="input" value={lookup.date} onChange={e => setLookup({ ...lookup, date: e.target.value })} />
+            <input type="date" name="lookup_date" autoComplete="off" className="input" value={lookup.date} onChange={e => setLookup({ ...lookup, date: e.target.value })} />
           </Field>
           <button className="btn btn-secondary" type="submit">Look up</button>
           {lookupResult && (
@@ -188,7 +190,7 @@ export default function RateMaster() {
       <Card
         title="Rate register"
         actions={(
-          <select className="input" value={category} onChange={e => setCategory(e.target.value)} style={{ width: 180 }}>
+          <select className="input" name="category" aria-label="Category" value={category} onChange={e => setCategory(e.target.value)} style={{ width: 180 }}>
             <option value="">All categories</option>
             {lists.categories.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
@@ -196,57 +198,57 @@ export default function RateMaster() {
       >
         {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Rates are kept by the trading desk.</div>}
         {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
-        <Table columns={columns} rows={rates} loading={loading} emptyMessage="No rates configured." />
+        <Table columns={columns} rows={rates} loading={loading} emptyMessage={category ? `No ${category} rates on record. Choose All categories to see the rest.` : 'No rates on record yet. The trading desk adds them with New charge.'} />
       </Card>
 
-      <Modal open={showNew} onClose={() => setShowNew(false)} title="New charge">
+      <Modal open={showNew} onClose={() => setShowNew(false)} title="New charge" width="form">
         <form onSubmit={submitNew} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
+          <p style={{ fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 14 }}>
             For a charge not in the register yet. To change the rate of one that is, use Revise a rate.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 16 }}>
             <Field label="Category" required>
-              <select className="input" value={newRate.rate_category} onChange={e => setNewRate({ ...newRate, rate_category: e.target.value })}>
+              <select className="input" name="rate_category" value={newRate.rate_category} onChange={e => setNewRate({ ...newRate, rate_category: e.target.value })}>
                 {lists.categories.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </Field>
             <Field label="Charge name" required>
-              <input className="input" maxLength={80} value={newRate.charge_name} onChange={e => setNewRate({ ...newRate, charge_name: e.target.value })} placeholder="e.g. Rajasthan STU" />
+              <input className="input" name="charge_name" autoComplete="off" maxLength={80} value={newRate.charge_name} onChange={e => setNewRate({ ...newRate, charge_name: e.target.value })} placeholder="e.g. Rajasthan STU…" />
             </Field>
             <Field label="Region / corridor">
-              <input className="input" maxLength={40} value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value.toUpperCase() })} placeholder="e.g. RAJASTHAN, or ER for an ISTS corridor" />
+              <input className="input" name="region" autoComplete="off" spellCheck={false} maxLength={40} value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value.toUpperCase() })} placeholder="e.g. RAJASTHAN, or ER for an ISTS corridor…" />
             </Field>
             <Field label="Basis" required>
-              <select className="input" value={newRate.unit} onChange={e => setNewRate({ ...newRate, unit: e.target.value })}>
+              <select className="input" name="unit" value={newRate.unit} onChange={e => setNewRate({ ...newRate, unit: e.target.value })}>
                 {lists.units.map(u => <option key={u} value={u}>{u}</option>)}
               </select>
             </Field>
             <Field label="Rate (₹)" required>
-              <input type="number" step="0.01" min="0" className="input" value={newRate.rate_value} onChange={e => setNewRate({ ...newRate, rate_value: e.target.value })} />
+              <input type="number" name="rate_value" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={newRate.rate_value} onChange={e => setNewRate({ ...newRate, rate_value: e.target.value })} />
             </Field>
             <Field label="Effective from" required>
-              <input type="date" className="input" value={newRate.effective_from} onChange={e => setNewRate({ ...newRate, effective_from: e.target.value })} />
+              <input type="date" name="effective_from" autoComplete="off" className="input" value={newRate.effective_from} onChange={e => setNewRate({ ...newRate, effective_from: e.target.value })} />
             </Field>
           </div>
           <Field label="Note">
-            <input className="input" maxLength={300} value={newRate.note} onChange={e => setNewRate({ ...newRate, note: e.target.value })} placeholder="e.g. SERC order reference" />
+            <input className="input" name="note" autoComplete="off" maxLength={300} value={newRate.note} onChange={e => setNewRate({ ...newRate, note: e.target.value })} placeholder="e.g. SERC order reference…" />
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowNew(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Create</button>
+            <button type="submit" className="btn btn-primary">Add Charge</button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={showRevise} onClose={() => setShowRevise(false)} title="Revise a rate">
+      <Modal open={showRevise} onClose={() => setShowRevise(false)} title="Revise a rate" width="form">
         <form onSubmit={submitRevision} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
+          <p style={{ fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 14 }}>
             The rate in force on that date is closed the day before, and the new one runs up to the next
             revision already on record, so the history stays one unbroken line. A revision dated the same
             day as an existing one corrects that rate; the old figure is kept in the audit trail.
           </p>
           <Field label="Charge" required>
-            <select className="input" value={revision.charge_name} onChange={e => setRevision({ ...revision, charge_name: e.target.value, region: '' })}>
+            <select className="input" name="charge_name" value={revision.charge_name} onChange={e => setRevision({ ...revision, charge_name: e.target.value, region: '' })}>
               <option value="">Select charge</option>
               {charges.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
@@ -254,7 +256,7 @@ export default function RateMaster() {
           {regionsOf(revision.charge_name).length > 1 && (
             <div style={{ marginTop: 12 }}>
               <Field label="Corridor" required>
-                <select className="input" value={revision.region} onChange={e => setRevision({ ...revision, region: e.target.value })}>
+                <select className="input" name="region" value={revision.region} onChange={e => setRevision({ ...revision, region: e.target.value })}>
                   <option value="">Select corridor</option>
                   {regionsOf(revision.charge_name).map(rg => <option key={rg} value={rg}>{rg === 'ALL' ? 'All-India rate' : CORRIDOR_LABEL[rg] ? `${rg} — ${CORRIDOR_LABEL[rg]}` : rg ? rg.replace(/_/g, ' ') : 'No region'}</option>)}
                 </select>
@@ -263,14 +265,14 @@ export default function RateMaster() {
           )}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginTop: 12 }}>
             <Field label="New rate (₹)" required>
-              <input type="number" step="0.01" min="0" className="input" value={revision.rate_value} onChange={e => setRevision({ ...revision, rate_value: e.target.value })} />
+              <input type="number" name="rate_value" inputMode="decimal" autoComplete="off" step="0.01" min="0" className="input" value={revision.rate_value} onChange={e => setRevision({ ...revision, rate_value: e.target.value })} />
             </Field>
             <Field label="Effective from" required>
-              <input type="date" className="input" value={revision.effective_from} onChange={e => setRevision({ ...revision, effective_from: e.target.value })} />
+              <input type="date" name="effective_from" autoComplete="off" className="input" value={revision.effective_from} onChange={e => setRevision({ ...revision, effective_from: e.target.value })} />
             </Field>
           </div>
           <Field label="Order / circular" required>
-            <input className="input" maxLength={300} value={revision.note} onChange={e => setRevision({ ...revision, note: e.target.value })} placeholder="e.g. CERC order reference" />
+            <input className="input" name="note" autoComplete="off" maxLength={300} value={revision.note} onChange={e => setRevision({ ...revision, note: e.target.value })} placeholder="e.g. CERC order reference…" />
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowRevise(false)}>Cancel</button>

@@ -7,6 +7,7 @@ import { actsAs } from '../../lib/rolePages.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { showAlert, askConfirm } from '../../lib/dialogs.js';
 import { REIA_BETA, reiaTerm } from '../../reiaBeta.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // The REIA beta's return holds the REIA desk's PPA/PSA sales (the API leaves the
 // other trades out), so it is worded for them.
@@ -16,7 +17,7 @@ const WORDS = REIA_BETA
     prefill: 'Pre-fill transactions from the month’s PPA/PSA bills',
     regenerate: 'Regenerate from bills',
     manual: 'Manual entry',
-    exemptHint: 'e.g. Long-term PPA/PSA sale — outside the margin cap',
+    exemptHint: 'e.g. Long-term PPA/PSA sale — outside the margin cap…',
     capNote: 'CERC caps the margin on a short-term sale at 4 paise/kWh where the sale price is at or below ₹3/kWh, '
       + 'and 7 paise/kWh above it. PPA/PSA sales are long-term, so they fall outside the cap and are marked exempt; '
       + 'a line added by hand is tested against it unless its exemption reason is recorded.',
@@ -26,7 +27,7 @@ const WORDS = REIA_BETA
     prefill: 'Pre-fill transactions from bilateral trade data',
     regenerate: 'Regenerate from bills and trades',
     manual: 'Bilateral (manual entry)',
-    exemptHint: 'e.g. Cleared on IEX — outside the trading margin cap',
+    exemptHint: 'e.g. Cleared on IEX — outside the trading margin cap…',
     capNote: 'CERC (Fixation of Trading Margin) Regulations: margin is capped at 4 paise/kWh where the sale price '
       + 'is at or below ₹3/kWh, and 7 paise/kWh above it. Exchange-cleared and long-term trades fall outside '
       + 'the cap — record the reason on the line to mark it exempt.',
@@ -45,6 +46,11 @@ const COMPLIANCE_TONE = { COMPLIANT: 'success', BREACH: 'danger', EXEMPT: 'prima
 const rate = (v) => (v == null ? '—' : `₹${Number(v).toFixed(2)}`);
 const paise = (v) => (v == null ? '—' : `${(Number(v) * 100).toFixed(2)}p`);
 
+// Figures in a column line up on the decimal point.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const num = (text) => <span style={NUM}>{text}</span>;
+const numHead = (text) => <span style={{ display: 'block', textAlign: 'right' }}>{text}</span>;
+
 const currentFy = () => {
   const d = new Date();
   const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
@@ -53,38 +59,41 @@ const currentFy = () => {
 
 /** CERC4: the annual return, rolled up from the twelve filed monthlies. */
 function AnnualRollUp({ canWrite, onDone }) {
-  const [fy, setFy] = useState(currentFy());
+  // The year shown is kept in the address, so a reload or a shared link opens the same year.
+  const [fy, setFy] = useUrlState('fy', currentFy());
   const [pos, setPos] = useState(null);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const fetchPos = useCallback(() => {
     setMsg('');
-    api.formIv.annual(fy).then(setPos).catch((err) => { setPos(null); setMsg(err?.response?.data?.error || 'Could not load the year.'); });
+    api.formIv.annual(fy).then(setPos).catch((err) => { setPos(null); setMsg(err?.response?.data?.error || 'Could not load this year’s returns. Reload the page to try again.'); });
   }, [fy]);
   useEffect(() => { fetchPos(); }, [fetchPos]);
   const years = Array.from({ length: 4 }, (_, i) => { const y = Number(currentFy().slice(0, 4)) - i; return `${y}-${String((y + 1) % 100).padStart(2, '0')}`; });
+  // A year opened from a shared link may be older than the four listed; show it rather than a wrong year.
+  if (!years.includes(fy)) years.push(fy);
   return (
     <Card title="Annual return (roll-up of the monthlies)">
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-        <select value={fy} onChange={(e) => setFy(e.target.value)} aria-label="Financial year">{years.map((y) => <option key={y} value={y}>FY {y}</option>)}</select>
-        {pos && <span style={{ fontSize: 14.5 }}>
+        <select name="fy" value={fy} onChange={(e) => setFy(e.target.value)} aria-label="Financial year">{years.map((y) => <option key={y} value={y}>FY {y}</option>)}</select>
+        {pos && <span style={{ fontSize: 15 }}>
           {12 - pos.not_filed.length}/12 monthlies filed · {fmtNumber(pos.sum.total_volume_mu, 4)} MU · margin ₹{fmtNumber(pos.sum.trading_margin, 0)}
           {pos.annual ? <> · Annual {pos.annual.form_no} <Badge status={pos.annual.status} /></> : ' · no annual return yet'}
-          {pos.differences?.length > 0 && <span style={{ color: 'var(--red-strong, #b91c1c)' }}> · {pos.differences.length} figure(s) differ from the monthlies</span>}
+          {pos.differences?.length > 0 && <span style={{ color: 'var(--red-strong)' }}> · {pos.differences.length} figure(s) differ from the monthlies</span>}
         </span>}
         {canWrite && pos && pos.annual?.status !== 'SUBMITTED' && (
-          <button className="btn btn-primary btn-sm" disabled={busy || !pos.ready}
+          <button type="button" className="btn btn-primary btn-sm" disabled={busy || !pos.ready}
             title={pos.ready ? '' : `Not yet filed: ${pos.not_filed.join(', ')}`}
             onClick={async () => {
               setBusy(true); setMsg('');
               try { await api.formIv.rollUpAnnual(fy); fetchPos(); onDone?.(); setMsg('Annual return built from the twelve filed monthlies.'); }
-              catch (err) { setMsg(err?.response?.data?.error || 'Roll-up failed.'); }
+              catch (err) { setMsg(err?.response?.data?.error || 'The annual roll-up did not go through. Try again; if it fails again, check that all twelve monthlies are filed.'); }
               finally { setBusy(false); }
             }}>{pos.annual ? 'Rebuild annual' : 'Roll up annual'}</button>
         )}
       </div>
       {pos && !pos.ready && <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>Waiting on: {pos.not_filed.join(', ')}</div>}
-      {msg && <div style={{ fontSize: 14.5, marginTop: 6 }}>{msg}</div>}
+      {msg && <div role="status" style={{ fontSize: 15, marginTop: 6 }}>{msg}</div>}
     </Card>
   );
 }
@@ -263,11 +272,11 @@ export default function CERCFormIV() {
   const columns = [
     { key: 'form_no', header: 'Form No.' },
     { key: 'period', header: 'Period', render: (r) => `${r.period}${r.period_type === 'ANNUAL' ? ' (FY)' : ''}` },
-    { key: 'line_count', header: 'Txns', render: (r) => fmtNumber(r.line_count, 0) },
-    { key: 'total_volume_mu', header: 'Volume (MU)', render: (r) => fmtNumber(r.total_volume_mu, 2) },
-    { key: 'total_revenue', header: 'Sale Revenue', render: (r) => fmtCurrency(r.total_revenue) },
-    { key: 'trading_margin', header: 'Margin', render: (r) => fmtCurrency(r.trading_margin) },
-    { key: 'avg_margin_per_unit', header: 'Avg Margin', render: (r) => paise(r.avg_margin_per_unit) },
+    { key: 'line_count', header: numHead('Txns'), render: (r) => num(fmtNumber(r.line_count, 0)) },
+    { key: 'total_volume_mu', header: numHead('Volume (MU)'), render: (r) => num(fmtNumber(r.total_volume_mu, 2)) },
+    { key: 'total_revenue', header: numHead('Sale Revenue'), render: (r) => num(fmtCurrency(r.total_revenue)) },
+    { key: 'trading_margin', header: numHead('Margin'), render: (r) => num(fmtCurrency(r.trading_margin)) },
+    { key: 'avg_margin_per_unit', header: numHead('Avg Margin'), render: (r) => num(paise(r.avg_margin_per_unit)) },
     {
       key: 'breach_count',
       header: 'Cap Breaches',
@@ -298,12 +307,12 @@ export default function CERCFormIV() {
       ),
     },
     { key: 'buyer_name', header: 'Buyer' },
-    { key: 'period', header: 'Period', render: (l) => <span style={{ fontSize: 14.5 }}>{l.period_from} → {l.period_to}</span> },
-    { key: 'quantum_mu', header: 'MU', render: (l) => fmtNumber(l.quantum_mu, 2) },
-    { key: 'purchase_rate', header: 'Purchase', render: (l) => (l.purchase_rate > 0 ? rate(l.purchase_rate) : <span style={{ color: 'var(--red)' }}>missing</span>) },
-    { key: 'sale_rate', header: 'Sale', render: (l) => rate(l.sale_rate) },
-    { key: 'trading_margin_per_unit', header: 'Margin', render: (l) => <strong>{paise(l.trading_margin_per_unit)}</strong> },
-    { key: 'margin_cap', header: 'Cap', render: (l) => (l.margin_cap == null ? '—' : paise(l.margin_cap)) },
+    { key: 'period', header: 'Period', render: (l) => <span style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{l.period_from} → {l.period_to}</span> },
+    { key: 'quantum_mu', header: numHead('MU'), render: (l) => num(fmtNumber(l.quantum_mu, 2)) },
+    { key: 'purchase_rate', header: numHead('Purchase'), render: (l) => (l.purchase_rate > 0 ? num(rate(l.purchase_rate)) : <span style={{ ...NUM, color: 'var(--red)' }}>missing</span>) },
+    { key: 'sale_rate', header: numHead('Sale'), render: (l) => num(rate(l.sale_rate)) },
+    { key: 'trading_margin_per_unit', header: numHead('Margin'), render: (l) => <strong style={NUM}>{paise(l.trading_margin_per_unit)}</strong> },
+    { key: 'margin_cap', header: numHead('Cap'), render: (l) => num(l.margin_cap == null ? '—' : paise(l.margin_cap)) },
     {
       key: 'compliance_status',
       header: 'CERC Cap',
@@ -318,8 +327,8 @@ export default function CERCFormIV() {
       header: '',
       render: (l) => (
         <div style={{ display: 'flex', gap: 6 }}>
-          <button className="btn btn-xs btn-outline" onClick={() => openLine(l)}>Edit</button>
-          <button className="btn btn-xs btn-ghost" onClick={() => deleteLine(l)}>Remove</button>
+          <button type="button" className="btn btn-xs btn-outline" aria-label={`Edit line ${l.line_no}`} onClick={() => openLine(l)}>Edit</button>
+          <button type="button" className="btn btn-xs btn-ghost" aria-label={`Remove line ${l.line_no}`} onClick={() => deleteLine(l)}>Remove</button>
         </div>
       ),
     }] : []),
@@ -334,11 +343,11 @@ export default function CERCFormIV() {
           <div style={{ display: 'flex', gap: 8 }}>
             {/* The regulatory report covers every desk's trades; the beta leaves it out. */}
             {!REIA_BETA && (
-              <button className="btn btn-outline" disabled={reportBusy} onClick={downloadRegulatoryReport}>
+              <button type="button" className="btn btn-outline" disabled={reportBusy} onClick={downloadRegulatoryReport}>
                 {reportBusy ? 'Preparing…' : 'Regulatory Report (PDF)'}
               </button>
             )}
-            {canPrepare && <button className="btn btn-primary" onClick={() => { setForm(EMPTY_FORM); setFormError(''); setShowNew(true); }}>+ New Filing</button>}
+            {canPrepare && <button type="button" className="btn btn-primary" onClick={() => { setForm(EMPTY_FORM); setFormError(''); setShowNew(true); }}>+ New Filing</button>}
           </div>
         }
       />
@@ -375,35 +384,36 @@ export default function CERCFormIV() {
           columns={columns}
           rows={loading ? [] : rows}
           onRowClick={openDetail}
-          emptyMessage={loading ? 'Loading...' : 'No Form-IV filings yet.'}
+          emptyMessage={loading ? 'Loading…' : (canPrepare ? 'No Form-IV filings yet. Start the month’s return with New Filing.' : 'No Form-IV filings yet. The return appears here once it has been started.')}
         />
       </Card>
 
-      <Modal open={showNew} onClose={() => setShowNew(false)} title="New Form-IV Filing" width={520}>
+      <Modal open={showNew} onClose={() => setShowNew(false)} title="New Form-IV Filing" width="form">
         {formError && <div className="form-error">{formError}</div>}
         <form onSubmit={createForm}>
           <div className="form-grid">
             <Field label="Period Type">
-              <select value={form.period_type} onChange={(e) => setForm({ ...form, period_type: e.target.value, period: '' })}>
+              <select name="period_type" value={form.period_type} onChange={(e) => setForm({ ...form, period_type: e.target.value, period: '' })}>
                 <option value="MONTHLY">Monthly</option>
                 <option value="ANNUAL">Annual (FY)</option>
               </select>
             </Field>
             <Field label={form.period_type === 'ANNUAL' ? 'Financial Year' : 'Month'}>
               {form.period_type === 'ANNUAL'
-                ? <input required value={form.period} placeholder="2026-27" onChange={(e) => setForm({ ...form, period: e.target.value })} />
-                : <input required type="month" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />}
+                ? <input required name="period" autoComplete="off" spellCheck={false} value={form.period} placeholder="e.g. 2026-27…" onChange={(e) => setForm({ ...form, period: e.target.value })} />
+                : <input required name="period" type="month" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} />}
             </Field>
           </div>
 
           <Field label="CERC Reference No. (on filing)">
-            <input value={form.reference_no} placeholder="Added when the return is filed" onChange={(e) => setForm({ ...form, reference_no: e.target.value })} />
+            <input name="reference_no" autoComplete="off" spellCheck={false} value={form.reference_no} placeholder="Added when the return is filed" onChange={(e) => setForm({ ...form, reference_no: e.target.value })} />
           </Field>
-          <Field label="Notes"><input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
+          <Field label="Notes"><input name="notes" autoComplete="off" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} /></Field>
 
           <label className="checkbox-field">
             <input
               type="checkbox"
+              name="auto_generate"
               checked={form.auto_generate}
               onChange={(e) => setForm({ ...form, auto_generate: e.target.checked })}
             />
@@ -457,20 +467,21 @@ export default function CERCFormIV() {
 
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
               {editable && (
-                <button className="btn btn-outline" disabled={busy} onClick={() => runOnDetail(() => api.formIv.generate(detail.id), 'Failed to regenerate the lines.')}>
+                <button type="button" className="btn btn-outline" disabled={busy} onClick={() => runOnDetail(() => api.formIv.generate(detail.id), 'Failed to regenerate the lines.')}>
                   {WORDS.regenerate}
                 </button>
               )}
-              {editable && <button className="btn btn-outline" onClick={() => openLine(null)}>+ Add transaction</button>}
-              <button className="btn btn-ghost" onClick={() => api.formIv.exportCsv(detail.id, detail.form_no)}>Export CSV</button>
+              {editable && <button type="button" className="btn btn-outline" onClick={() => openLine(null)}>+ Add transaction</button>}
+              <button type="button" className="btn btn-ghost" onClick={() => api.formIv.exportCsv(detail.id, detail.form_no)}>Export CSV</button>
               <button
+                type="button"
                 className="btn btn-outline"
                 title="One sheet per form (IV-A, IV-B, …) in the layout filed with the Commission"
                 onClick={() => api.reports.cercAnnexuresXlsx(detail.period_type, detail.period).catch((err) => showAlert(err.message || 'Could not build the Form-IV workbook.'))}
               >
                 CERC Excel (annexures)
               </button>
-              <button className="btn btn-outline" onClick={() => api.formIv.downloadPdf(detail.id, detail.form_no).catch((err) => showAlert(err.message || 'Could not generate the Form-IV PDF.'))}>Download PDF</button>
+              <button type="button" className="btn btn-outline" onClick={() => api.formIv.downloadPdf(detail.id, detail.form_no).catch((err) => showAlert(err.message || 'Could not generate the Form-IV PDF.'))}>Download PDF</button>
             </div>
 
             {/* A return filed with CERC before the platform held it (17-Oct-2026):
@@ -483,10 +494,10 @@ export default function CERCFormIV() {
             {filable && outside && (
               <form className="cw-form" style={{ marginBottom: 12 }} onSubmit={(e) => { e.preventDefault(); runOnDetail(async () => { const r = await api.formIv.markFiledOutside({ id: detail.id, ...outside }); setOutside(null); load(); return r; }, 'Could not record the filing.'); }}>
                 <div className="form-grid">
-                  <Field label="CERC acknowledgement / reference" required><input required value={outside.reference_no} onChange={(e) => setOutside({ ...outside, reference_no: e.target.value })} /></Field>
-                  <Field label="Filed on" required><input required type="date" max={new Date().toISOString().slice(0, 10)} value={outside.submission_date} onChange={(e) => setOutside({ ...outside, submission_date: e.target.value })} /></Field>
+                  <Field label="CERC acknowledgement / reference" required><input required name="cerc_ack_reference" autoComplete="off" spellCheck={false} value={outside.reference_no} onChange={(e) => setOutside({ ...outside, reference_no: e.target.value })} /></Field>
+                  <Field label="Filed on" required><input required name="submission_date" type="date" max={new Date().toISOString().slice(0, 10)} value={outside.submission_date} onChange={(e) => setOutside({ ...outside, submission_date: e.target.value })} /></Field>
                 </div>
-                <Field label="Note"><input value={outside.note} onChange={(e) => setOutside({ ...outside, note: e.target.value })} placeholder="e.g. filed by post before the platform went live" /></Field>
+                <Field label="Note"><input name="note" autoComplete="off" value={outside.note} onChange={(e) => setOutside({ ...outside, note: e.target.value })} placeholder="e.g. filed by post before the platform went live…" /></Field>
                 <div className="form-actions"><button type="button" className="btn btn-ghost" onClick={() => setOutside(null)}>Cancel</button><button type="submit" className="btn btn-primary" disabled={busy}>Record as filed</button></div>
               </form>
             )}
@@ -497,11 +508,15 @@ export default function CERCFormIV() {
               <Field label="CERC Filing Reference No." required>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <input
+                    name="cerc_reference_no"
+                    autoComplete="off"
+                    spellCheck={false}
                     value={reference}
                     placeholder="Enter the CERC acknowledgement reference"
                     onChange={(e) => setReference(e.target.value)}
                   />
                   <button
+                    type="button"
                     className="btn btn-primary"
                     disabled={busy || reference.trim().length < 3}
                     onClick={() => runOnDetail(() => api.formIv.submit(detail.id, { reference_no: reference.trim() }), 'Failed to submit the filing.')}
@@ -516,7 +531,7 @@ export default function CERCFormIV() {
               title="Reported Transactions"
               actions={detail.generated_at && <span className="inline-note" style={{ marginTop: 0 }}>Last generated {detail.generated_at}</span>}
             >
-              <Table columns={lineColumns} rows={detail.lines || []} emptyMessage="No transactions on this return yet." />
+              <Table columns={lineColumns} rows={detail.lines || []} emptyMessage={editable ? 'No transactions on this return yet. Regenerate it from the bills or add a transaction.' : 'No transactions on this return yet.'} />
               <p className="inline-note">{WORDS.capNote}</p>
             </Card>
           </>
@@ -527,26 +542,26 @@ export default function CERCFormIV() {
         open={!!lineEdit}
         onClose={() => setLineEdit(null)}
         title={lineEdit?.id ? `Edit transaction ${lineEdit.line_no}` : 'Add transaction'}
-        width={620}
+        width="form"
       >
         {lineError && <div className="form-error">{lineError}</div>}
         <form onSubmit={saveLine}>
           <div className="form-grid">
             <Field label="Seller (purchased from)">
-              <input required disabled={!!lineEdit?.id} value={lineForm.seller_name} onChange={(e) => setLineForm({ ...lineForm, seller_name: e.target.value })} />
+              <input required name="seller_name" autoComplete="off" disabled={!!lineEdit?.id} value={lineForm.seller_name} onChange={(e) => setLineForm({ ...lineForm, seller_name: e.target.value })} />
             </Field>
             <Field label="Buyer (sold to)">
-              <input required disabled={!!lineEdit?.id} value={lineForm.buyer_name} onChange={(e) => setLineForm({ ...lineForm, buyer_name: e.target.value })} />
+              <input required name="buyer_name" autoComplete="off" disabled={!!lineEdit?.id} value={lineForm.buyer_name} onChange={(e) => setLineForm({ ...lineForm, buyer_name: e.target.value })} />
             </Field>
           </div>
 
           {!lineEdit?.id && (
             <div className="form-grid">
               <Field label="Contract Reference">
-                <input value={lineForm.contract_ref} onChange={(e) => setLineForm({ ...lineForm, contract_ref: e.target.value })} />
+                <input name="contract_ref" autoComplete="off" spellCheck={false} value={lineForm.contract_ref} onChange={(e) => setLineForm({ ...lineForm, contract_ref: e.target.value })} />
               </Field>
               <Field label="Source">
-                <select value={lineForm.source} onChange={(e) => setLineForm({ ...lineForm, source: e.target.value })}>
+                <select name="source" value={lineForm.source} onChange={(e) => setLineForm({ ...lineForm, source: e.target.value })}>
                   <option value="MANUAL">{WORDS.manual}</option>
                   {!REIA_BETA && <option value="EXCHANGE">Power exchange</option>}
                 </select>
@@ -556,41 +571,44 @@ export default function CERCFormIV() {
 
           {!lineEdit?.id && (
             <div className="form-grid">
-              <Field label="Period From"><input required type="date" value={lineForm.period_from} onChange={(e) => setLineForm({ ...lineForm, period_from: e.target.value })} /></Field>
-              <Field label="Period To"><input required type="date" value={lineForm.period_to} onChange={(e) => setLineForm({ ...lineForm, period_to: e.target.value })} /></Field>
+              <Field label="Period From"><input required name="period_from" type="date" value={lineForm.period_from} onChange={(e) => setLineForm({ ...lineForm, period_from: e.target.value })} /></Field>
+              <Field label="Period To"><input required name="period_to" type="date" value={lineForm.period_to} onChange={(e) => setLineForm({ ...lineForm, period_to: e.target.value })} /></Field>
             </div>
           )}
 
           <div className="form-grid">
             <Field label="Quantum (MU)">
-              <input required type="number" step="0.0001" min="0" value={lineForm.quantum_mu} onChange={(e) => setLineForm({ ...lineForm, quantum_mu: e.target.value })} />
+              <input required name="quantum_mu" type="number" inputMode="decimal" autoComplete="off" step="0.0001" min="0" value={lineForm.quantum_mu} onChange={(e) => setLineForm({ ...lineForm, quantum_mu: e.target.value })} />
             </Field>
             <Field label="Purchase Price (₹/kWh)">
-              <input required type="number" step="0.0001" min="0" value={lineForm.purchase_rate} onChange={(e) => setLineForm({ ...lineForm, purchase_rate: e.target.value })} />
+              <input required name="purchase_rate" type="number" inputMode="decimal" autoComplete="off" step="0.0001" min="0" value={lineForm.purchase_rate} onChange={(e) => setLineForm({ ...lineForm, purchase_rate: e.target.value })} />
             </Field>
           </div>
 
           <div className="form-grid">
             <Field label="Sale Price (₹/kWh)">
-              <input required type="number" step="0.0001" min="0" value={lineForm.sale_rate} onChange={(e) => setLineForm({ ...lineForm, sale_rate: e.target.value })} />
+              <input required name="sale_rate" type="number" inputMode="decimal" autoComplete="off" step="0.0001" min="0" value={lineForm.sale_rate} onChange={(e) => setLineForm({ ...lineForm, sale_rate: e.target.value })} />
             </Field>
             <Field label="Resulting Margin">
               <input
                 readOnly
+                name="resulting_margin"
                 value={paise((Number(lineForm.sale_rate) || 0) - (Number(lineForm.purchase_rate) || 0))}
-                style={{ background: 'var(--bg-subtle, var(--slate-50))' }}
+                style={{ background: 'var(--slate-50)' }}
               />
             </Field>
           </div>
 
           <Field label="Exemption Reason (leave blank to apply the CERC cap)">
             <input
+              name="exempt_reason"
+              autoComplete="off"
               value={lineForm.exempt_reason}
               placeholder={WORDS.exemptHint}
               onChange={(e) => setLineForm({ ...lineForm, exempt_reason: e.target.value })}
             />
           </Field>
-          <Field label="Remarks"><input value={lineForm.remarks} onChange={(e) => setLineForm({ ...lineForm, remarks: e.target.value })} /></Field>
+          <Field label="Remarks"><input name="remarks" autoComplete="off" value={lineForm.remarks} onChange={(e) => setLineForm({ ...lineForm, remarks: e.target.value })} /></Field>
 
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setLineEdit(null)}>Cancel</button>

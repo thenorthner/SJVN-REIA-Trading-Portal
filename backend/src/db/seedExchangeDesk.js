@@ -660,13 +660,16 @@ export function seedExchangeDesk() {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     insPxil.run('PXL-SEED-001', 'PXIL-TAM-W33', 'SJVA1', 'NOR/ADANI/001', 'TM-SJVN-01',
-      'PXIL/TAM/2026/0811', 'TAC-AGE-204', 'Weekly', 'TAM-W', 75, 4.4,
+      'PXIL/TAM/2026/0811', 'TAC-AGE-204', 'Weekly', 'TAM', 75, 4.4,
       iso(-7), iso(-1), '00:00', '24:00', 'Seller', 'BID_PLACED', `${iso(-7)} 16:05:00`,
       trader, fmtCreated(-7, 15, 40));
     insPxil.run('PXL-SEED-002', 'PXIL-TAM-W34', 'SJVA1', 'NOR/ADANI/001', 'TM-SJVN-01',
-      'PXIL/TAM/2026/0818', 'TAC-AGE-204', 'Weekly', 'TAM-W', 75, 4.35,
+      'PXIL/TAM/2026/0818', 'TAC-AGE-204', 'Weekly', 'TAM', 75, 4.35,
       iso(0), iso(6), '00:00', '24:00', 'Seller', 'CREATED', null,
       trader, fmtCreated(0, 11, 20));
+    // INSERT OR IGNORE keeps a row an earlier seed wrote with 'TAM-W', a code
+    // productFor does not know (it would book the bid as DAM). Idempotent.
+    db.prepare("UPDATE pxil_orders SET product_code = 'TAM' WHERE id IN ('PXL-SEED-001', 'PXL-SEED-002') AND product_code = 'TAM-W'").run();
 
     ['EXC-SEED-NDMC-DAM', 'EXC-SEED-HPPC-RTM', 'EXC-SEED-PSPCL-GDAM',
       'EXC-SEED-TEESTA-DAM', 'EXC-SEED-ADANI-TAM', 'EXC-SEED-TEESTA-GTAM',

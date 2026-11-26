@@ -36,6 +36,9 @@ export function isOwnNote(note, user) {
 export default function NotesPanel({ invoice, user, canWrite, canMake = canWrite, canCheck = canWrite, onChanged }) {
   const [notes, setNotes] = useState([]);
   const [form, setForm] = useState(null);
+  // Stays open once opened (by hand or because a tax field has a value), so
+  // clearing a field to retype it does not snap the fold shut mid-edit.
+  const [taxOpen, setTaxOpen] = useState(false);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [applying, setApplying] = useState(null);
@@ -96,7 +99,7 @@ export default function NotesPanel({ invoice, user, canWrite, canMake = canWrite
       <div className="section-title" style={{ marginTop: 18, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span>Debit / Credit Notes</span>
         {canMake && (
-          <button type="button" className="btn btn-xs btn-outline" onClick={() => { setForm(form ? null : { ...EMPTY }); setErr(''); }}>
+          <button type="button" className="btn btn-xs btn-outline" onClick={() => { setForm(form ? null : { ...EMPTY }); setTaxOpen(false); setErr(''); }}>
             {form ? 'Close' : '+ Raise Note'}
           </button>
         )}
@@ -216,17 +219,24 @@ export default function NotesPanel({ invoice, user, canWrite, canMake = canWrite
               <input required type="number" step="0.01" min="0.01" value={form.taxable_amount}
                 onChange={(e) => setForm({ ...form, taxable_amount: e.target.value })} />
             </Field>
-            <Field label="Tax on the note (₹)">
-              <input type="number" step="0.01" min="0" value={form.tax_amount} placeholder="0 if none"
-                onChange={(e) => setForm({ ...form, tax_amount: e.target.value })} />
-            </Field>
-            <Field label="Tax label">
-              <input value={form.tax_label} placeholder="e.g. IGST 18%" onChange={(e) => setForm({ ...form, tax_label: e.target.value })} />
-            </Field>
             <Field label="What the note is for (printed on it)">
               <input required minLength={5} value={form.reason} onChange={(e) => setForm({ ...form, reason: e.target.value })} />
             </Field>
           </div>
+          {/* Tax is optional on a note, so it waits behind a fold that opens by
+              itself once either field holds something. */}
+          <details className="calm-more" open={taxOpen || form.tax_amount !== '' || form.tax_label !== ''} onToggle={(e) => setTaxOpen(e.currentTarget.open)}>
+            <summary>Tax on the note <small>only if the note carries tax</small></summary>
+            <div className="calm-more-body form-grid">
+              <Field label="Tax on the note (₹)">
+                <input type="number" step="0.01" min="0" value={form.tax_amount} placeholder="0 if none"
+                  onChange={(e) => setForm({ ...form, tax_amount: e.target.value })} />
+              </Field>
+              <Field label="Tax label">
+                <input value={form.tax_label} placeholder="e.g. IGST 18%" onChange={(e) => setForm({ ...form, tax_label: e.target.value })} />
+              </Field>
+            </div>
+          </details>
           <p className="inline-note">
             Total {fmtCurrency(total)}. Saved as a draft; it takes effect only when someone else approves it.
             {form.note_type === 'DEBIT'

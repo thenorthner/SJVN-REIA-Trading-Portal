@@ -2,15 +2,31 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { PageHeader, Table, Badge, Card, Modal, Field } from '../../components/ui.jsx';
+import { PageHeader, Table, Badge, Card, Modal, Field, AlertPopup } from '../../components/ui.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
+import { CONTACT_RULES, contactProblems } from '../../lib/kycValidation.js';
 
 const CLIENT_TYPES = ['GENERATOR', 'DISCOM', 'TRADER', 'C&I', 'OTHER'];
 const RISK_RATINGS = ['LOW', 'MEDIUM', 'HIGH'];
+// Amount columns read down a right edge so the digits line up.
+const right = (v) => <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{v}</div>;
+const rightHead = (t) => <span style={{ display: 'block', textAlign: 'right' }}>{t}</span>;
 const EMPTY_FORM = {
   name: '', client_type: 'GENERATOR', risk_rating: 'MEDIUM',
   exposure_limit: '', credit_limit: '', virtual_account_no: '', noc_valid_till: '', ppa_ref: '',
+  contact_person: '', address: '', pin_code: '', mobile: '', email: '',
 };
+
+// The same rules the server applies (routes/tradingClients.js), so every
+// problem shows in one popup before anything is sent.
+function onboardProblems(form) {
+  const out = [];
+  if (!form.name.trim()) out.push('Client / Counterparty Name is required.');
+  out.push(...contactProblems(form));
+  if (Number(form.exposure_limit) < 0) out.push('Exposure Limit cannot be negative.');
+  if (Number(form.credit_limit) < 0) out.push('Credit Limit cannot be negative.');
+  return out;
+}
 
 export default function TradingClients() {
   const { user } = useAuth();
@@ -20,7 +36,7 @@ export default function TradingClients() {
   const [showOnboard, setShowOnboard] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
+  const [popup, setPopup] = useState(null);
 
   useEffect(() => {
     fetchClients();
@@ -31,18 +47,22 @@ export default function TradingClients() {
     api.tradingClients.list({ include_demo: 'true' }).then(res => {
       setClients(res);
       setLoading(false);
-    }).catch(console.error);
+    }).catch((err) => { console.error(err); setLoading(false); });
   };
 
   function openOnboard() {
     setForm(EMPTY_FORM);
-    setError('');
+    setPopup(null);
     setShowOnboard(true);
   }
 
   async function handleOnboard(e) {
     e.preventDefault();
-    setError('');
+    const problems = onboardProblems(form);
+    if (problems.length) {
+      setPopup({ title: 'Fix these before onboarding', message: 'The client was not onboarded.', items: problems });
+      return;
+    }
     setSaving(true);
     try {
       await api.tradingClients.create({
@@ -54,11 +74,21 @@ export default function TradingClients() {
         virtual_account_no: form.virtual_account_no.trim() || null,
         noc_valid_till: form.noc_valid_till || null,
         ppa_ref: form.ppa_ref || null,
+        contact_person: form.contact_person.trim() || null,
+        address: form.address.trim() || null,
+        pin_code: form.pin_code.trim() || null,
+        mobile: form.mobile.trim() || null,
+        email: form.email.trim() || null,
       });
       setShowOnboard(false);
       fetchClients();
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to onboard the client.');
+      const data = err.response?.data || {};
+      setPopup({
+        title: 'Could not onboard the client',
+        message: data.errors?.length ? 'Fix these and try again.' : (data.error || 'Check the fields and try again.'),
+        items: data.errors?.length ? data.errors : undefined,
+      });
     } finally {
       setSaving(false);
     }
@@ -77,15 +107,17 @@ export default function TradingClients() {
     { key: 'name', label: 'Client Name', render: r => <Link to={`/trading/clients/${r.id}`} style={{color: 'var(--on-blue)', fontWeight: 'bold'}}>{r.name}</Link> },
     { key: 'client_type', label: 'Type', render: r => <Badge>{r.client_type}</Badge> },
     { key: 'risk_rating', label: 'Risk Rating', render: r => <Badge type={getRiskColor(r.risk_rating)}>{r.risk_rating}</Badge> },
-    { key: 'exposure_limit', label: 'Exposure Limit (₹)', render: r => r.exposure_limit.toLocaleString('en-IN') },
-    { key: 'credit_limit', label: 'Credit Limit (₹)', render: r => (r.credit_limit || 0).toLocaleString('en-IN') },
+    { key: 'exposure_limit', label: 'Exposure Limit (₹)', header: rightHead('Exposure Limit (₹)'), render: r => right(Number(r.exposure_limit || 0).toLocaleString('en-IN')) },
+    { key: 'credit_limit', label: 'Credit Limit (₹)', header: rightHead('Credit Limit (₹)'), render: r => right((r.credit_limit || 0).toLocaleString('en-IN')) },
     {
       key: 'noc_valid_till',
       label: 'NOC Validity',
       render: r => {
         if (!r.noc_valid_till) return 'N/A';
+        const isExpired = new Date(r.noc_valid_till) < new Date();
         const isExpiring = new Date(r.noc_valid_till) < new Date(Date.now() + 30*24*60*60*1000);
-        return <span style={{ color: isExpiring ? 'var(--on-red)' : 'var(--on-green)' }}>{r.noc_valid_till} {isExpiring && '(Expiring Soon)'}</span>;
+        // Expired needs action now (red); expiring within 30 days needs it soon (amber).
+        return <span style={{ color: isExpired ? 'var(--on-red)' : isExpiring ? 'var(--on-amber)' : 'var(--on-green)' }}>{r.noc_valid_till} {isExpired ? '(Expired)' : isExpiring ? '(Expiring Soon)' : ''}</span>;
       }
     },
     { key: 'status', label: 'Status', render: r => <Badge type={r.status === 'ACTIVE' ? 'success' : 'danger'}>{r.status}</Badge> },
@@ -93,8 +125,8 @@ export default function TradingClients() {
       key: 'actions',
       label: 'Actions',
       render: r => (
-        <Link to={`/trading/clients/${r.id}`}>
-          <button className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }}>View Profile</button>
+        <Link to={`/trading/clients/${r.id}`} className="btn btn-outline" style={{ padding: '4px 8px', fontSize: 15 }} aria-label={`View profile of ${r.name}`}>
+          View Profile
         </Link>
       )
     }
@@ -108,65 +140,97 @@ export default function TradingClients() {
         addLabel="Onboard Client"
       />
       <Card>
-        {loading ? <p>Loading clients...</p> : (
+        {loading ? <p>Loading clients…</p> : (
           <Table columns={columns} data={clients} emptyMessage="No clients onboarded yet. Use Onboard Client to add the first counterparty." />
         )}
       </Card>
 
       {showOnboard && (
-        <Modal open={true} onClose={() => setShowOnboard(false)} title="Onboard Trading Client / Counterparty" width={640}>
+        <Modal open={true} onClose={() => setShowOnboard(false)} title="Onboard Trading Client / Counterparty" width="form">
           <form onSubmit={handleOnboard}>
-            {error && <div className="form-error" style={{ marginBottom: 12 }}>{error}</div>}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="Client / Counterparty Name" required>
-                  <input type="text" className="input" required autoFocus
+                  <input type="text" className="input" name="name" autoComplete="off" autoFocus
                     value={form.name}
                     onChange={(e) => setForm({ ...form, name: e.target.value })}
-                    placeholder="e.g. Rajasthan Urja Vikas Nigam Ltd" />
+                    placeholder="e.g. Rajasthan Urja Vikas Nigam Ltd…" />
                 </Field>
               </div>
               <Field label="Type" required>
-                <select className="input" value={form.client_type}
+                <select className="input" name="client_type" value={form.client_type}
                   onChange={(e) => setForm({ ...form, client_type: e.target.value })}>
                   {CLIENT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </Field>
               <Field label="Risk Rating">
-                <select className="input" value={form.risk_rating}
+                <select className="input" name="risk_rating" value={form.risk_rating}
                   onChange={(e) => setForm({ ...form, risk_rating: e.target.value })}>
                   {RISK_RATINGS.map((t) => <option key={t} value={t}>{t}</option>)}
                 </select>
               </Field>
               <Field label="Exposure Limit (₹)">
-                <input type="number" min="0" step="1" className="input"
+                <input type="number" min="0" step="1" inputMode="decimal" name="exposure_limit" autoComplete="off" className="input"
                   value={form.exposure_limit}
                   onChange={(e) => setForm({ ...form, exposure_limit: e.target.value })}
-                  placeholder="e.g. 50000000" />
+                  placeholder="e.g. 50000000…" />
               </Field>
               <Field label="Credit Limit (₹)">
-                <input type="number" min="0" step="1" className="input"
+                <input type="number" min="0" step="1" inputMode="decimal" name="credit_limit" autoComplete="off" className="input"
                   value={form.credit_limit}
                   onChange={(e) => setForm({ ...form, credit_limit: e.target.value })}
-                  placeholder="Bids allowed beyond pre-payment, e.g. 2000000" />
+                  placeholder="Bids allowed beyond pre-payment, e.g. 2000000…" />
               </Field>
               <Field label="Virtual Account No.">
-                <input type="text" className="input"
+                <input type="text" className="input" name="virtual_account_no" autoComplete="off" spellCheck={false}
                   value={form.virtual_account_no}
                   onChange={(e) => setForm({ ...form, virtual_account_no: e.target.value })}
-                  placeholder="As the bank names it on a receipt" />
+                  placeholder="As the bank names it on a receipt…" />
               </Field>
               <Field label="NOC Valid Till">
-                <input type="date" className="input"
+                <input type="date" className="input" name="noc_valid_till" autoComplete="off"
                   value={form.noc_valid_till}
                   onChange={(e) => setForm({ ...form, noc_valid_till: e.target.value })} />
               </Field>
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="PPA / Contract Reference">
-                  <input type="text" className="input"
+                  <input type="text" className="input" name="ppa_ref" autoComplete="off" spellCheck={false}
                     value={form.ppa_ref}
                     onChange={(e) => setForm({ ...form, ppa_ref: e.target.value })}
-                    placeholder="Optional — e.g. PPA/SJVN/2026/014" />
+                    placeholder="Optional — e.g. PPA/SJVN/2026/014…" />
+                </Field>
+              </div>
+              <div style={{ gridColumn: '1 / -1', fontWeight: 600, color: 'var(--slate-600)', marginTop: 4 }}>Contact details</div>
+              <Field label="Contact Person">
+                <input type="text" className="input" name="contact_person" autoComplete="off" maxLength={120}
+                  value={form.contact_person}
+                  onChange={(e) => setForm({ ...form, contact_person: e.target.value })}
+                  placeholder="e.g. R. K. Sharma, Chief Engineer…" />
+              </Field>
+              <Field label="Mobile No.">
+                <input type="tel" className="input" name="mobile" autoComplete="off" inputMode="numeric" maxLength={10} pattern={CONTACT_RULES.mobile.html} title={CONTACT_RULES.mobile.rule}
+                  value={form.mobile}
+                  onChange={(e) => setForm({ ...form, mobile: e.target.value.replace(/\D+/g, '') })}
+                  placeholder="10 digits, e.g. 9876543210…" />
+              </Field>
+              <Field label="Email">
+                <input type="email" className="input" name="email" autoComplete="off" spellCheck={false}
+                  value={form.email}
+                  onChange={(e) => setForm({ ...form, email: e.target.value })}
+                  placeholder="e.g. commercial@discom.in…" />
+              </Field>
+              <Field label="PIN Code">
+                <input type="text" className="input" name="pin_code" autoComplete="off" inputMode="numeric" maxLength={6} pattern={CONTACT_RULES.pin_code.html} title={CONTACT_RULES.pin_code.rule}
+                  value={form.pin_code}
+                  onChange={(e) => setForm({ ...form, pin_code: e.target.value.replace(/\D+/g, '') })}
+                  placeholder="6 digits, e.g. 171009…" />
+              </Field>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <Field label="Full Address">
+                  <textarea className="input" name="address" autoComplete="off" rows={2} maxLength={500}
+                    value={form.address}
+                    onChange={(e) => setForm({ ...form, address: e.target.value })}
+                    placeholder="Office address for letters and bills…" />
                 </Field>
               </div>
             </div>
@@ -182,6 +246,7 @@ export default function TradingClients() {
           </form>
         </Modal>
       )}
+      <AlertPopup open={!!popup} {...(popup || {})} onClose={() => setPopup(null)} />
     </div>
   );
 }

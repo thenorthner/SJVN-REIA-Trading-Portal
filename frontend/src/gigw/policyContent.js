@@ -209,8 +209,8 @@ export const POLICIES = {
         h: b('2. Power Market & Scheduling Feeds', '2. विद्युत बाज़ार एवं शेड्यूलिंग फ़ीड्स'),
         p: [
           b(
-            'Market clearing prices, traded volumes, and day-ahead / real-time schedules reflect automated electronic data feeds from synchronized power exchanges (IEX, PXIL, HPX) and Grid-India (NLDC / RLDC). Transmission curtailments, schedule revisions, and deviation charges are subject to statutory settlement and reconciliation as per the applicable CERC Deviation Settlement Mechanism (DSM) Regulations.',
-            'बाज़ार समाशोधन मूल्य, व्यापारिक मात्रा एवं दिन-आगे / वास्तविक समय की समय-सारणी सिंक्रनाइज़्ड पावर एक्सचेंजों (IEX, PXIL, HPX) एवं ग्रिड-इंडिया (NLDC / RLDC) से स्वचालित इलेक्ट्रॉनिक डेटा फ़ीड को दर्शाती हैं। ट्रांसमिशन कटौती, शेड्यूल संशोधन एवं विचलन प्रभार लागू CERC विचलन निपटान तंत्र (DSM) विनियमों के अनुसार वैधानिक निपटान एवं समाधान के अधीन हैं।'
+            'Market clearing prices, traded volumes and schedules are taken from the reports of the power exchanges (IEX, PXIL, HPX) and Grid-India (NLDC / RLDC) where a source is connected. Not every source is connected: a screen whose figures are not read from a live source says so. Transmission curtailments, schedule revisions and deviation charges are subject to statutory settlement and reconciliation as per the applicable CERC Deviation Settlement Mechanism (DSM) Regulations.',
+            'बाज़ार समाशोधन मूल्य, व्यापारिक मात्रा एवं शेड्यूल, जहाँ स्रोत जुड़ा है, पावर एक्सचेंजों (IEX, PXIL, HPX) एवं ग्रिड-इंडिया (NLDC / RLDC) की रिपोर्टों से लिए जाते हैं। प्रत्येक स्रोत जुड़ा नहीं है: जिस स्क्रीन के आँकड़े किसी लाइव स्रोत से नहीं पढ़े जाते, वह यह स्पष्ट बताती है। ट्रांसमिशन कटौती, शेड्यूल संशोधन एवं विचलन प्रभार लागू CERC विचलन निपटान तंत्र (DSM) विनियमों के अनुसार वैधानिक निपटान एवं समाधान के अधीन हैं।'
           ),
         ],
       },
@@ -324,7 +324,7 @@ export const POLICIES = {
           b('Role-based access with maker–checker–approver separation; the officer who prepares a record cannot approve it.', 'मेकर–चेकर–अनुमोदक पृथक्करण सहित भूमिका-आधारित पहुँच; अभिलेख तैयार करने वाला अधिकारी उसे अनुमोदित नहीं कर सकता।'),
           b('Account lock-out after repeated failed sign-ins, and automatic sign-out after inactivity.', 'बार-बार असफल साइन-इन पर खाता लॉक, एवं निष्क्रियता पर स्वतः साइन-आउट।'),
           b('An append-only, hash-chained audit log of sign-ins, sign-outs, failed attempts and every submission, check and approval, with server timestamps — retained beyond the 180 days CERT-In directs.', 'साइन-इन, साइन-आउट, असफल प्रयासों एवं प्रत्येक प्रस्तुति, जाँच व अनुमोदन का सर्वर समय-मुहर सहित केवल-जोड़ने योग्य, हैश-श्रृंखलित ऑडिट लॉग — सीईआरटी-इन द्वारा निर्देशित 180 दिनों से अधिक अवधि तक संरक्षित।'),
-          b('Server clocks synchronised to the national time reference (NPL / NIC NTP servers).', 'सर्वर घड़ियाँ राष्ट्रीय समय संदर्भ (एनपीएल / एनआईसी एनटीपी सर्वर) से समकालिक।'),
+          b('Every record carries a server timestamp, so the order of events in the audit trail does not depend on a user’s own clock.', 'प्रत्येक अभिलेख पर सर्वर समय-मुहर होती है, अतः ऑडिट ट्रेल में घटनाओं का क्रम उपयोगकर्ता की अपनी घड़ी पर निर्भर नहीं करता।'),
           b('HTTP security headers (Content-Security-Policy, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy) on every response.', 'प्रत्येक प्रतिक्रिया पर एचटीटीपी सुरक्षा हेडर (कंटेंट-सिक्योरिटी-पॉलिसी, एचएसटीएस, एक्स-फ़्रेम-ऑप्शंस, एक्स-कंटेंट-टाइप-ऑप्शंस, रेफ़रर-पॉलिसी)।'),
         ],
       },
@@ -537,8 +537,8 @@ export const POLICIES = {
             'आरईआईए डेस्क (नवीकरणीय ऊर्जा कार्यान्वयन एजेंसी): सौर, पवन एवं हाइब्रिड पीपीए/पीएसए का संपूर्ण प्रशासन; मासिक आरईए/एसईए ऊर्जा अपलोड; स्वचालित बिलिंग निर्माण; साख पत्र (LC) / बैंक गारंटी (BG) भुगतान-सुरक्षा निगरानी; विवाद समाधान; एवं समाधान/मिलान।'
           ),
           b(
-            'Power Trading Hub: Direct interface with power exchanges (IEX, PXIL, HPX) for Day-Ahead Market (DAM), Real-Time Market (RTM), and Green Day-Ahead Market (G-DAM); bilateral contract execution; NOAR (National Open Access Registry) application tracking; and CERC Form-IV statutory filing.',
-            'विद्युत व्यापार केंद्र: डे-अहेड मार्केट (DAM), रियल-टाइम मार्केट (RTM), एवं ग्रीन डे-अहेड मार्केट (G-DAM) हेतु पावर एक्सचेंजों (IEX, PXIL, HPX) के साथ सीधा इंटरफ़ेस; द्विपक्षीय अनुबंध निष्पादन; NOAR (राष्ट्रीय खुली पहुँच रजिस्ट्री) आवेदन ट्रैकिंग; एवं CERC फॉर्म-IV वैधानिक विवरणी।'
+            'Power Trading Hub: bid preparation and records for the power exchanges (IEX, PXIL, HPX) in the Day-Ahead Market (DAM), Real-Time Market (RTM), and Green Day-Ahead Market (G-DAM); bilateral contract execution; NOAR (National Open Access Registry) application tracking; and CERC Form-IV statutory filing.',
+            'विद्युत व्यापार केंद्र: डे-अहेड मार्केट (DAM), रियल-टाइम मार्केट (RTM), एवं ग्रीन डे-अहेड मार्केट (G-DAM) में पावर एक्सचेंजों (IEX, PXIL, HPX) हेतु बोली तैयारी एवं अभिलेख; द्विपक्षीय अनुबंध निष्पादन; NOAR (राष्ट्रीय खुली पहुँच रजिस्ट्री) आवेदन ट्रैकिंग; एवं CERC फॉर्म-IV वैधानिक विवरणी।'
           ),
           b(
             'Hydro Commercial Desk: Billing for SJVN’s mega hydro stations (Nathpa Jhakri 1500 MW & Rampur 412 MW) based on RPC Regional Energy Accounts; PAF-linked Capacity Charges (AFC); Energy Charges; Beneficiary State Allocations; Supplementary Bills; and Late Payment Surcharges (LPS).',

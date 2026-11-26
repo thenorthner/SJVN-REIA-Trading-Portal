@@ -159,3 +159,18 @@ export function validateKyc(body, context = {}) {
 
   return errors;
 }
+
+// Contact details on a client master. Kept apart from KYC_RULES (statutory
+// identifiers). Mirrors frontend/src/lib/kycValidation.js CONTACT_RULES.
+export const CONTACT_RULES = {
+  pin_code: { label: 'PIN code', pattern: /^[1-9][0-9]{5}$/, rule: 'must be exactly 6 digits and cannot start with 0' },
+  mobile: { label: 'Mobile number', pattern: /^[6-9][0-9]{9}$/, rule: 'must be 10 digits starting with 6, 7, 8 or 9' },
+  email: { label: 'Email', pattern: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, rule: 'is not a valid email address' },
+};
+
+export function contactProblem(field, value) {
+  const rule = CONTACT_RULES[field];
+  const v = String(value ?? '').trim();
+  if (!rule || !v) return null;
+  return rule.pattern.test(v) ? null : `${rule.label} "${v}" ${rule.rule}`;
+}

@@ -1,7 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Table, Badge, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { showAlert } from '../../lib/dialogs.js';
+import { useSearchParams } from 'react-router-dom';
+import { useUrlState } from '../../lib/useUrlState.js';
+
+// Amount and rate columns line up on the decimal point; the shared Table has no
+// per-column alignment, so the cell and its header carry it.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const num = (v) => <span style={NUM}>{v}</span>;
+const numHead = (label) => <span style={NUM}>{label}</span>;
 
 // Purchase and sale rate over time. The point of the chart is the gap between the
 // two lines: the purchase rate swings widely while the margin stays flat, so the
@@ -46,9 +54,9 @@ function RateTrend({ points }) {
         ))}
       </svg>
       <div style={{ display: 'flex', gap: 18, fontSize: 15, color: 'var(--slate-500)', marginTop: 4 }}>
-        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: '#dc2626', marginRight: 5, verticalAlign: 'middle' }} />Purchase rate (paid to seller)</span>
-        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: '#16a34a', marginRight: 5, verticalAlign: 'middle' }} />Sale rate (billed to buyer)</span>
-        <span><span style={{ display: 'inline-block', width: 10, height: 10, background: '#2563eb', opacity: 0.3, marginRight: 5 }} />Trading margin</span>
+        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: 'var(--red)', marginRight: 5, verticalAlign: 'middle' }} />Purchase rate (paid to seller)</span>
+        <span><span style={{ display: 'inline-block', width: 14, height: 2, background: 'var(--green)', marginRight: 5, verticalAlign: 'middle' }} />Sale rate (billed to buyer)</span>
+        <span><span style={{ display: 'inline-block', width: 10, height: 10, background: 'var(--blue)', opacity: 0.3, marginRight: 5 }} />Trading margin</span>
       </div>
     </div>
   );
@@ -58,7 +66,18 @@ export default function MarginAssurance() {
   const [check, setCheck] = useState(null);
   const [trend, setTrend] = useState([]);
   const [exceptions, setExceptions] = useState([]);
-  const [range, setRange] = useState({ from: '', to: '' });
+  // The period sits in the address, so a reload or a shared link opens the same days.
+  const [from, setFrom] = useUrlState('from', '');
+  const [to, setTo] = useUrlState('to', '');
+  const range = useMemo(() => ({ from, to }), [from, to]);
+  // Clearing both dates is one address change: two setters in one click would
+  // each start from the same old address and the second would undo the first.
+  const [, setParams] = useSearchParams();
+  const clearRange = () => setParams((prev) => {
+    const out = new URLSearchParams(prev);
+    out.delete('from'); out.delete('to');
+    return out;
+  }, { replace: true });
   const [loading, setLoading] = useState(true);
 
   async function load() {
@@ -74,7 +93,7 @@ export default function MarginAssurance() {
       ]);
       setCheck(c); setTrend(t); setExceptions(e);
     } catch (err) {
-      showAlert(err.response?.data?.error || err.message || 'Failed to load margin assurance');
+      showAlert(err.response?.data?.error || err.message || 'Could not load the margin check. Check the From and To dates and try again.');
     } finally {
       setLoading(false);
     }
@@ -84,31 +103,33 @@ export default function MarginAssurance() {
 
   const dayColumns = [
     { key: 'settlement_date', label: 'Date' },
-    { key: 'energy_kwh', label: 'Energy (kWh)', render: r => fmtNumber(r.energy_kwh, 0) },
-    { key: 'purchase_rate', label: 'Buy ₹/kWh', render: r => fmtNumber(r.purchase_rate, 3) },
-    { key: 'sale_rate', label: 'Sell ₹/kWh', render: r => fmtNumber(r.sale_rate, 3) },
-    { key: 'margin_rate', label: 'Margin ₹/kWh', render: r => <strong>{fmtNumber(r.margin_rate, 3)}</strong> },
-    { key: 'expected_margin', label: 'Expected', render: r => fmtNumber(r.expected_margin, 3) },
+    { key: 'energy_kwh', label: 'Energy (kWh)', header: numHead('Energy (kWh)'), render: r => num(fmtNumber(r.energy_kwh, 0)) },
+    { key: 'purchase_rate', label: 'Buy ₹/kWh', header: numHead('Buy ₹/kWh'), render: r => num(fmtNumber(r.purchase_rate, 3)) },
+    { key: 'sale_rate', label: 'Sell ₹/kWh', header: numHead('Sell ₹/kWh'), render: r => num(fmtNumber(r.sale_rate, 3)) },
+    { key: 'margin_rate', label: 'Margin ₹/kWh', header: numHead('Margin ₹/kWh'), render: r => num(<strong>{fmtNumber(r.margin_rate, 3)}</strong>) },
+    { key: 'expected_margin', label: 'Expected', header: numHead('Expected'), render: r => num(fmtNumber(r.expected_margin, 3)) },
     {
       key: 'drift',
       label: 'Drift',
-      render: r => (r.drift === 0 ? '—' : <span style={{ color: 'var(--danger, #b91c1c)' }}>{fmtNumber(r.drift, 4)}</span>),
+      header: numHead('Drift'),
+      render: r => num(r.drift === 0 ? '—' : <span style={{ color: 'var(--danger)' }}>{fmtNumber(r.drift, 4)}</span>),
     },
-    { key: 'margin_amount', label: 'Margin earned', render: r => fmtCurrency(r.margin_amount) },
+    { key: 'margin_amount', label: 'Margin earned', header: numHead('Margin earned'), render: r => num(fmtCurrency(r.margin_amount)) },
     { key: 'ok', label: '', render: r => <Badge type={r.ok ? 'success' : 'danger'}>{r.ok ? 'On contract' : 'Off contract'}</Badge> },
   ];
 
   const exceptionColumns = [
     { key: 'settlement_date', label: 'Date' },
-    { key: 'net_receivable', label: 'Billed (net)', render: r => fmtCurrency(r.net_receivable) },
-    { key: 'actual_receipt', label: 'Received', render: r => fmtCurrency(r.actual_receipt) },
+    { key: 'net_receivable', label: 'Billed (net)', header: numHead('Billed (net)'), render: r => num(fmtCurrency(r.net_receivable)) },
+    { key: 'actual_receipt', label: 'Received', header: numHead('Received'), render: r => num(fmtCurrency(r.actual_receipt)) },
     {
       key: 'receipt_difference',
       label: 'Difference',
-      render: r => (
-        <span style={{ color: r.receipt_difference < 0 ? 'var(--danger, #b91c1c)' : 'var(--slate-700)' }}>
+      header: numHead('Difference'),
+      render: r => num(
+        <span style={{ color: r.receipt_difference < 0 ? 'var(--danger)' : 'var(--slate-700)' }}>
           {fmtCurrency(r.receipt_difference)}
-        </span>
+        </span>,
       ),
     },
     { key: 'receipt_date', label: 'Received on', render: r => r.receipt_date || '—' },
@@ -124,14 +145,14 @@ export default function MarginAssurance() {
       <Card title="Period">
         <div style={{ display: 'flex', gap: 15, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
-            <input type="date" className="input" value={range.from} onChange={e => setRange({ ...range, from: e.target.value })} />
+            <label htmlFor="margin-from" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>From</label>
+            <input id="margin-from" name="from" type="date" className="input" autoComplete="off" value={from} onChange={e => setFrom(e.target.value)} />
           </div>
           <div>
-            <label style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
-            <input type="date" className="input" value={range.to} onChange={e => setRange({ ...range, to: e.target.value })} />
+            <label htmlFor="margin-to" style={{ display: 'block', fontSize: 14.5, marginBottom: 4 }}>To</label>
+            <input id="margin-to" name="to" type="date" className="input" autoComplete="off" value={to} onChange={e => setTo(e.target.value)} />
           </div>
-          <button className="btn btn-ghost" onClick={() => setRange({ from: '', to: '' })}>Clear</button>
+          <button type="button" className="btn btn-ghost" onClick={clearRange}>Clear dates</button>
         </div>
       </Card>
 
@@ -151,7 +172,7 @@ export default function MarginAssurance() {
           />
           <StatCard label="Effective margin" value={`₹${fmtNumber(check.effective_margin_rate, 5)}/kWh`} hint="Realised across the period" />
           <StatCard label="Energy settled" value={`${fmtNumber(check.total_energy_kwh / 1000, 1)} MWh`} />
-          <StatCard label="Margin earned" value={fmtCurrency(check.total_margin)} tone="success" />
+          <StatCard label="Margin earned" value={fmtCurrency(check.total_margin)} />
         </div>
       )}
 
@@ -178,7 +199,7 @@ export default function MarginAssurance() {
       </Card>
 
       <Card title="All settled days">
-        <Table columns={dayColumns} rows={check?.days_detail || []} loading={loading} emptyMessage="No settled days." />
+        <Table columns={dayColumns} rows={check?.days_detail || []} loading={loading} emptyMessage="No settled days in this period. Widen the From and To dates, or clear them to see every day." />
       </Card>
     </div>
   );

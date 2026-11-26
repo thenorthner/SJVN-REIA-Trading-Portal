@@ -11,6 +11,7 @@ import {
 } from '../../disputesMeta.js';
 import { ROLE_GROUPS } from '../../roles.js';
 import { actsAs } from '../../lib/rolePages.js';
+import { useSimpleView } from '../../lib/simpleView.js';
 
 // The server's REIA_WRITE group; a shorter copy here hid the buttons from REIA_CHECKER.
 const CAN_WRITE = ROLE_GROUPS.REIA_WRITE;
@@ -47,6 +48,7 @@ function StatPill({ label, value, sub }) {
 
 export default function Disputes() {
   const { user } = useAuth();
+  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -254,60 +256,51 @@ export default function Disputes() {
     { key: 'dispute_no', header: 'Dispute ID' },
     { key: 'invoice_no', header: 'Invoice' },
     { key: 'raised_by_role', header: 'Raised By', render: (r) => r.raised_by_role || r.raised_by },
-    { key: 'reason_code', header: 'Category', render: (r) => reasonLabel(r.reason_code) },
-    { key: 'charge_line', header: 'Line', render: (r) => chargeLabel(r.charge_line) },
     { key: 'disputed_amount', header: 'Amount', render: (r) => fmtCurrency(r.disputed_amount) },
     { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
     { key: 'ageing_days', header: 'Age', render: (r) => `${r.ageing_days ?? 0}d` },
     { key: 'sla', header: 'Clock', render: (r) => (clock[r.id] ? <SlaTag sla={clock[r.id].sla} sjvn /> : (r.sla_breached || r.status === 'ESCALATED' ? <Badge status="ESCALATED" /> : 'OK')) },
+  ];
+  // Simple view keeps the list to what is worked on; the category, charge line,
+  // surcharge at stake and linked group are in the dispute itself (and here in Full view).
+  const fullColumns = [
+    { key: 'reason_code', header: 'Category', render: (r) => reasonLabel(r.reason_code) },
+    { key: 'charge_line', header: 'Line', render: (r) => chargeLabel(r.charge_line) },
     { key: 'lps', header: 'LPS at stake', render: (r) => (clock[r.id]?.lps_estimate?.amount > 0 ? <span style={{ color: clock[r.id].lps_estimate.running ? 'var(--amber-strong)' : 'inherit' }}>{fmtCurrency(clock[r.id].lps_estimate.amount)}</span> : '—') },
     { key: 'group', header: 'Linked', render: (r) => { const g = clock[r.id]?.group || (r.group_ref ? { ref: r.group_ref, title: r.group_title } : null); return g?.ref ? <span title={g.title || ''} style={{ fontSize: 15 }}>{g.ref}</span> : '—'; } },
   ];
+  const shownColumns = simple ? columns : [...columns.slice(0, 3), ...fullColumns.slice(0, 2), ...columns.slice(3), ...fullColumns.slice(2)];
 
-  return (
-    <div>
-      <PageHeader
-        title="Dispute Management"
-        subtitle="Financial control — partial disputes, SLA, settlement & root-cause patterns"
-        actions={
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" disabled={pdfLoading} onClick={downloadDisputePdf}>
-              {pdfLoading ? 'Preparing PDF…' : 'Download PDF Report'}
-            </button>
-            {actsAs(user, CAN_RAISE) && (
-              <button className="btn btn-secondary" onClick={openCreate}>+ Raise Dispute</button>
-            )}
-          </div>
-        }
-      />
-
-      {stats && (
+  // The four figures the desk works from first; the rest are one click away.
+  const waitingPill = desk && (
+    <button type="button" onClick={() => setMineOnly((v) => !v)} style={{ border: mineOnly ? '2px solid var(--primary)' : '2px solid transparent', borderRadius: 10, padding: 0, background: 'none', cursor: 'pointer', textAlign: 'left' }} aria-pressed={mineOnly}>
+      <StatPill label="Waiting on SJVN" value={desk.awaiting_me} sub={mineOnly ? 'Showing only these' : 'Click to show only these'} />
+    </button>
+  );
+  const pendingPill = stats && <StatPill label="60d+ Pending" value={stats.long_pending} />;
+  const moreFigures = (
+    <>
+      {(stats || desk) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-          <StatPill label="Open" value={stats.open_count} />
-          <StatPill label="Exposure" value={fmtCurrency(stats.financial_exposure)} />
-          <StatPill label="SLA Breached" value={stats.sla_breached} />
-          <StatPill label="60d+ Pending" value={stats.long_pending} />
-          <StatPill label="Resolved" value={stats.resolved_count} />
-          <StatPill label="Aging 0–7" value={stats.aging?.['0_7'] ?? 0} />
-          <StatPill label="8–15" value={stats.aging?.['8_15'] ?? 0} />
-          <StatPill label="16–30" value={stats.aging?.['16_30'] ?? 0} />
-          <StatPill label="30+" value={stats.aging?.['30_plus'] ?? 0} />
+          {waitingPill && pendingPill}
+          {stats && (
+            <>
+              <StatPill label="Resolved" value={stats.resolved_count} />
+              <StatPill label="Aging 0–7" value={stats.aging?.['0_7'] ?? 0} />
+              <StatPill label="8–15" value={stats.aging?.['8_15'] ?? 0} />
+              <StatPill label="16–30" value={stats.aging?.['16_30'] ?? 0} />
+              <StatPill label="30+" value={stats.aging?.['30_plus'] ?? 0} />
+            </>
+          )}
+          {desk && (
+            <>
+              <StatPill label="Past the time limit" value={desk.breached} sub="The counterparty sees the overrun" />
+              <StatPill label="Escalated by the counterparty" value={desk.contested} sub="Outcome to be recorded" />
+              <StatPill label="LPS running on open amounts" value={fmtCurrency(desk.lps_running)} sub={desk.lps_per_day > 0 ? `Growing ${fmtCurrency(desk.lps_per_day)} a day` : undefined} />
+            </>
+          )}
         </div>
       )}
-
-      {desk && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
-          <button type="button" onClick={() => setMineOnly((v) => !v)} style={{ border: mineOnly ? '2px solid var(--primary)' : '2px solid transparent', borderRadius: 10, padding: 0, background: 'none', cursor: 'pointer', textAlign: 'left' }} aria-pressed={mineOnly}>
-            <StatPill label="Waiting on SJVN" value={desk.awaiting_me} sub={mineOnly ? 'Showing only these' : 'Click to show only these'} />
-          </button>
-          <StatPill label="Past the time limit" value={desk.breached} sub="The counterparty sees the overrun" />
-          <StatPill label="Escalated by the counterparty" value={desk.contested} sub="Outcome to be recorded" />
-          <StatPill label="LPS running on open amounts" value={fmtCurrency(desk.lps_running)} sub={desk.lps_per_day > 0 ? `Growing ${fmtCurrency(desk.lps_per_day)} a day` : undefined} />
-        </div>
-      )}
-
-      <ForumTrackerPanel canWrite={actsAs(user, ROLE_GROUPS.REIA_MAKE)} />
-
       {stats?.by_reason?.length > 0 && (
         <Card title="Category patterns (root-cause)">
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -325,6 +318,45 @@ export default function Disputes() {
           </div>
         </Card>
       )}
+    </>
+  );
+
+  return (
+    <div>
+      <PageHeader
+        title="Dispute Management"
+        subtitle="Financial control — partial disputes, SLA, settlement & root-cause patterns"
+        actions={
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-secondary" disabled={pdfLoading} onClick={downloadDisputePdf}>
+              {pdfLoading ? 'Preparing PDF…' : 'Download PDF Report'}
+            </button>
+            {actsAs(user, CAN_RAISE) && (
+              <button type="button" className="btn btn-primary" onClick={openCreate}>+ Raise Dispute</button>
+            )}
+          </div>
+        }
+      />
+
+      {(stats || desk) && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
+          {stats && (
+            <>
+              <StatPill label="Open" value={stats.open_count} />
+              <StatPill label="Exposure" value={fmtCurrency(stats.financial_exposure)} />
+              <StatPill label="SLA Breached" value={stats.sla_breached} />
+            </>
+          )}
+          {waitingPill || pendingPill}
+        </div>
+      )}
+
+      {simple ? (
+        <details className="calm-more">
+          <summary>All figures <small>ageing, resolved, surcharge running and category patterns</small></summary>
+          <div className="calm-more-body">{moreFigures}</div>
+        </details>
+      ) : moreFigures}
 
       <div className="filters-bar" style={{ marginTop: 12 }}>
         <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
@@ -360,18 +392,20 @@ export default function Disputes() {
 
       <Card>
         <Table
-          columns={columns}
+          columns={shownColumns}
           rows={loading ? [] : rows.filter((r) => !mineOnly || clock[r.id]?.awaiting_me)}
           onRowClick={openDetail}
-          emptyMessage={loading ? 'Loading...' : mineOnly ? 'Nothing is waiting on SJVN.' : 'No disputes found.'}
+          emptyMessage={loading ? 'Loading…' : mineOnly ? 'Nothing is waiting on SJVN.' : 'No disputes found.'}
         />
       </Card>
+
+      <ForumTrackerPanel canWrite={actsAs(user, ROLE_GROUPS.REIA_MAKE)} />
 
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Raise Dispute" width={620}>
         <form onSubmit={handleCreate}>
           <Field label="Invoice">
             <select required value={form.invoice_id} onChange={(e) => setForm({ ...form, invoice_id: e.target.value })}>
-              <option value="">Select invoice...</option>
+              <option value="">Select invoice…</option>
               {invoices.filter((i) => DISPUTABLE.includes(i.status) && !i.is_dispute_credit && Number(i.total_amount) > 0).map((i) => (
                 <option key={i.id} value={i.id}>
                   {i.invoice_no} — {i.direction === 'SELLER_TO_SJVN' ? 'seller’s bill' : 'bill on the buyer'} — {fmtCurrency(i.total_amount)} (in dispute {fmtCurrency(i.disputed_amount || 0)} | left to pay {fmtCurrency(i.balance_due ?? i.payable_now ?? i.total_amount - (i.disputed_amount || 0))})
@@ -405,7 +439,7 @@ export default function Disputes() {
           </div>
           <Field label="Reason code (mandatory)">
             <select required value={form.reason_code} onChange={(e) => setForm({ ...form, reason_code: e.target.value })}>
-              <option value="">Select category...</option>
+              <option value="">Select category…</option>
               {REASON_CODES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
             </select>
           </Field>
@@ -437,8 +471,6 @@ export default function Disputes() {
               <div className="detail-item"><span className="detail-label">Assignee</span><span className="detail-value">{detail.assignee?.name || 'Unassigned'}</span></div>
             </div>
             <p style={{ marginTop: 12 }}>{detail.issue_description}</p>
-            {/* The clock, the surcharge at stake, the submitter's answer to the resolution, linked disputes and the dossier. */}
-            <DisputeExtrasPanel key={`${detail.id}-${detail.updated_at}`} disputeId={detail.id} onChanged={refreshDetail} />
 
             {detail.resolution_notes && (
               <div className="inline-note"><strong>Resolution ({String(detail.resolution_outcome || '').replace(/_/g, ' ').toLowerCase()}):</strong> {detail.resolution_notes}
@@ -541,13 +573,44 @@ export default function Disputes() {
               );
             })()}
 
+            {/* Figures, after the actions: the clock, the surcharge at stake, the submitter's answer to the resolution, linked disputes and the dossier. */}
+            <DisputeExtrasPanel key={`${detail.id}-${detail.updated_at}`} disputeId={detail.id} onChanged={refreshDetail} />
+
+            <div className="section-title" style={{ marginTop: 18 }}>Communication thread</div>
+            <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border, var(--border))', borderRadius: 8, padding: 10, marginBottom: 10 }}>
+              {(detail.comments || []).map((c) => (
+                <div key={c.id} style={{ marginBottom: 10 }}>
+                  <div style={{ fontSize: 15, opacity: 0.7 }}>
+                    {c.user_name} ({c.role}) · {fmtDateTime(c.created_at)}
+                    {c.is_internal ? ' · INTERNAL' : ''}
+                  </div>
+                  <div>{c.body}</div>
+                </div>
+              ))}
+              {!(detail.comments || []).length && <div style={{ opacity: 0.6 }}>No comments yet</div>}
+            </div>
+            <form onSubmit={handleComment}>
+              <Field label="Add comment">
+                <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2} />
+              </Field>
+              {actsAs(user, CAN_WRITE) && (
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14.5, marginBottom: 8 }}>
+                  <input type="checkbox" checked={internalComment} onChange={(e) => setInternalComment(e.target.checked)} />
+                  Internal only (hidden from buyer/seller)
+                </label>
+              )}
+              {/* Disabled until there is something to post: pressed with an empty
+                  comment it used to do nothing and say nothing. */}
+              <button type="submit" className="btn btn-secondary" disabled={!comment.trim() || busy === 'comment'}>Post</button>
+            </form>
+
             {/* This dispute's own evidence, not the platform document store: the
                 generic manager listed every document on the platform here, and
                 what was uploaded through it was never tied to the dispute. */}
             <div className="card" style={{ marginTop: 24, marginBottom: 24 }}>
               <div className="card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
                 <h3 style={{ margin: 0 }}>Dispute Evidence &amp; Resolution Notes</h3>
-                <label className="btn btn-primary btn-sm" style={{ margin: 0, cursor: evidenceBusy ? 'wait' : 'pointer', flexShrink: 0 }}>
+                <label className="btn btn-secondary btn-sm" style={{ margin: 0, cursor: evidenceBusy ? 'wait' : 'pointer', flexShrink: 0 }}>
                   {evidenceBusy ? 'Uploading…' : 'Upload Document'}
                   <input type="file" onChange={handleEvidence} disabled={evidenceBusy} hidden />
                 </label>
@@ -583,34 +646,6 @@ export default function Disputes() {
                 </table>
               </div>
             </div>
-
-            <div className="section-title" style={{ marginTop: 18 }}>Communication thread</div>
-            <div style={{ maxHeight: 220, overflow: 'auto', border: '1px solid var(--border, var(--border))', borderRadius: 8, padding: 10, marginBottom: 10 }}>
-              {(detail.comments || []).map((c) => (
-                <div key={c.id} style={{ marginBottom: 10 }}>
-                  <div style={{ fontSize: 15, opacity: 0.7 }}>
-                    {c.user_name} ({c.role}) · {fmtDateTime(c.created_at)}
-                    {c.is_internal ? ' · INTERNAL' : ''}
-                  </div>
-                  <div>{c.body}</div>
-                </div>
-              ))}
-              {!(detail.comments || []).length && <div style={{ opacity: 0.6 }}>No comments yet</div>}
-            </div>
-            <form onSubmit={handleComment}>
-              <Field label="Add comment">
-                <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={2} />
-              </Field>
-              {actsAs(user, CAN_WRITE) && (
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14.5, marginBottom: 8 }}>
-                  <input type="checkbox" checked={internalComment} onChange={(e) => setInternalComment(e.target.checked)} />
-                  Internal only (hidden from buyer/seller)
-                </label>
-              )}
-              {/* Disabled until there is something to post: pressed with an empty
-                  comment it used to do nothing and say nothing. */}
-              <button type="submit" className="btn btn-secondary" disabled={!comment.trim() || busy === 'comment'}>Post</button>
-            </form>
 
             <div className="section-title" style={{ marginTop: 18 }}>Audit trail</div>
             <ul style={{ paddingLeft: 18, fontSize: 14.5 }}>

@@ -19,6 +19,9 @@ import LastLoginNotice from '../gigw/LastLoginNotice.jsx';
 import ProjectScopeNote from './ProjectScopeNote.jsx';
 import ActingSwitch, { ActingBanner } from './ActingSwitch.jsx';
 import ReadOnlyNotice from './ReadOnlyNotice.jsx';
+import ScreenGuide from './ScreenGuide.jsx';
+import SimpleViewToggle from './SimpleViewToggle.jsx';
+import { stepOf } from '../reiaFlow.js';
 import { REIA_BETA, REIA_BETA_HOME } from '../reiaBeta.js';
 import { getNotificationAction, formatTimeAgo } from '../lib/notificationRouting.js';
 import { pageOpen } from '../lib/rolePages.js';
@@ -440,7 +443,9 @@ const NavGroup = ({ section, user }) => {
                   }
                 }}
               >
+                {stepOf(l.to) ? <span className="nav-step" aria-hidden>{stepOf(l.to)}</span> : l.to === '/reia' ? <span className="nav-step is-home" aria-hidden /> : null}
                 <span>{tUI(l.label)}</span>
+                {stepOf(l.to) && <span className="sr-only">{` ${tUI(`(step ${stepOf(l.to)} of the monthly cycle)`)}`}</span>}
                 {l.badge && <span className="nav-badge">{tUI(l.badge)}</span>}
                 {isKycLocked && <Lock size={13} style={{ marginLeft: 'auto', opacity: 0.5 }} />}
               </NavLink>
@@ -756,7 +761,7 @@ export default function Layout() {
               aria-label="Search portal or type a command"
             >
               <Search size={14} className="topbar-search-icon" />
-              <span className="topbar-search-text">{tUI('Search desks, stations or commands...')}</span>
+              <span className="topbar-search-text">{tUI('Search desks, stations or commands…')}</span>
               <kbd className="topbar-search-kbd">⌘K</kbd>
             </button>
           </div>
@@ -781,6 +786,7 @@ export default function Layout() {
               <span>{tUI('Portal Home ↗')}</span>
             </NavLink>
             <ActingSwitch />
+            <SimpleViewToggle />
             <ThemeToggle />
 
             <button
@@ -802,7 +808,7 @@ export default function Layout() {
                   <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
                   <path d="M13.73 21a2 2 0 0 1-3.46 0" />
                 </svg>
-                {unread > 0 && <span className="badge-dot">{unread}</span>}
+                {unread > 0 && <span className="badge-dot">{unread > 9 ? '9+' : unread}</span>}
               </button>
               {showNotif && (
                 <div className="notif-dropdown">
@@ -997,6 +1003,7 @@ export default function Layout() {
           <ReadOnlyNotice />
           <LastLoginNotice />
           <ProjectScopeNote />
+          <ScreenGuide />
           <RouteErrorBoundary key={location.pathname}>
             {/* The boundary nearest a suspending child wins, so putting one
                 here keeps the sidebar and top bar mounted while the next

@@ -20,8 +20,8 @@ export default function RtmSessionBanner({ children }) {
 
   const urgent = left !== null && left <= 120;
   const tone = urgent
-    ? { bg: 'var(--t-red-50, #fef2f2)', border: 'var(--t-red-100, #fecaca)', text: 'var(--red-strong, #b91c1c)', dot: '#ef4444' }
-    : { bg: 'var(--t-green-50)', border: 'var(--t-green-100)', text: 'var(--on-green)', dot: '#10b981' };
+    ? { bg: 'var(--t-red-50)', border: 'var(--t-red-100)', text: 'var(--on-red)', dot: 'var(--red)' }
+    : { bg: 'var(--t-green-50)', border: 'var(--t-green-100)', text: 'var(--on-green)', dot: 'var(--green)' };
 
   return (
     <div
@@ -30,10 +30,10 @@ export default function RtmSessionBanner({ children }) {
       style={{ background: tone.bg, border: `1px solid ${tone.border}`, padding: '10px 15px', borderRadius: 6, marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
     >
       <div style={{ color: tone.text, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: tone.dot, boxShadow: `0 0 8px ${tone.dot}` }} />
+        <span aria-hidden="true" style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: tone.dot, flexShrink: 0 }} />
         {session && left !== null ? (
           <span>
-            Active window: RTM session #{session.session_no} ({session.delivery_from}-{session.delivery_to}, {session.delivery_date})
+            Open for bids: RTM session #{session.session_no} ({session.delivery_from}–{session.delivery_to}, {session.delivery_date})
             {' | '}Gate closes in: <strong>{formatCountdown(left)}</strong>
             {urgent && ' — closing soon, place bids now'}
           </span>

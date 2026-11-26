@@ -228,7 +228,7 @@ export default function HydroBeneficiaryWaterfall3D({
                 borderRadius: 10,
                 padding: '14px 16px',
                 cursor: 'pointer',
-                transition: 'all 0.2s ease',
+                transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                 boxShadow: isSelected ? '0 4px 20px rgba(56, 189, 248, 0.18)' : 'none',
               }}
             >

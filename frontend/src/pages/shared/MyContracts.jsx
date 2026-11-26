@@ -121,7 +121,7 @@ export default function MyContracts({ contractType, title, subtitle, sourceLabel
       </div>
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} onRowClick={(r) => open(r)} emptyMessage={loading ? 'Loading...' : 'No contracts found.'} />
+        <Table columns={columns} rows={loading ? [] : rows} onRowClick={(r) => open(r)} emptyMessage={loading ? 'Loading…' : 'No contracts found.'} />
       </Card>
 
       <Modal open={!!selected} onClose={() => setSelected(null)} title={selected?.contract_no} width={980}>

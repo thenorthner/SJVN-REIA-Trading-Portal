@@ -169,7 +169,7 @@ export default function ThermalCoalBlendingInflow3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 1 ? '0 0 20px rgba(245, 158, 11, 0.25)' : 'none',
           }}
         >
@@ -206,7 +206,7 @@ export default function ThermalCoalBlendingInflow3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 2 ? '0 0 20px rgba(56, 189, 248, 0.25)' : 'none',
           }}
         >
@@ -243,7 +243,7 @@ export default function ThermalCoalBlendingInflow3D({
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
-            transition: 'all 0.25s ease',
+            transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
             boxShadow: activeStage === 3 ? `0 0 20px ${modBadgeColor}40` : 'none',
           }}
         >

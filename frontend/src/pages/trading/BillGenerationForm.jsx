@@ -34,6 +34,27 @@ const GST_NOTE = {
   EXCHANGE_ENERGY: 'Charge GST at 18% on the trading margin (the energy itself is exempt)',
 };
 
+// A group of radios or a lone checkbox with its own label sits under a
+// legend; a <label> (what Field renders) may name only one control.
+function Group({ label, required, children }) {
+  return (
+    <fieldset className="field" style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>
+      <legend className="field-label" style={{ padding: 0, marginBottom: 6 }}>
+        {label}
+        {required && (
+          <>
+            <span aria-hidden="true" style={{ color: 'var(--red)' }}> *</span>
+            <span className="sr-only"> (required)</span>
+          </>
+        )}
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
+const NUM = { textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+
 export default function BillGenerationForm() {
   const [meta, setMeta] = useState({ bill_types: [] });
   const [clients, setClients] = useState([]);
@@ -101,7 +122,7 @@ export default function BillGenerationForm() {
       setPreview(await api.billing.preview({ ...body(), ...over }));
     } catch (err) {
       setPreview(null);
-      setError(err.response?.data?.error || 'Could not price this bill.');
+      setError(err.response?.data?.error || 'Could not price this bill. Check the contract and supply period, then preview again.');
     } finally {
       setBusy('');
     }
@@ -118,7 +139,7 @@ export default function BillGenerationForm() {
       setForm((f) => ({ ...f, contract_id: '', from: '', to: '', allow_zero_volume: false }));
     } catch (err) {
       const d = err.response?.data || {};
-      setError(d.error || 'Failed to generate the bill.');
+      setError(d.error || 'The bill was not generated. Preview it to see what stops it, then try again.');
     } finally {
       setBusy('');
     }
@@ -138,21 +159,21 @@ export default function BillGenerationForm() {
         <form onSubmit={onGenerate}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
             <Field label="Bill Type" required>
-              <select className="input" required value={form.bill_type} onChange={(e) => set('bill_type', e.target.value)}>
+              <select className="input" name="bill_type" required value={form.bill_type} onChange={(e) => set('bill_type', e.target.value)}>
                 <option value="">— select an option —</option>
                 {meta.bill_types.map((t) => <option key={t.code} value={t.code}>{t.label}</option>)}
               </select>
             </Field>
 
             <Field label="Client" required>
-              <select className="input" required value={form.client_name} onChange={(e) => set('client_name', e.target.value)}>
+              <select className="input" name="client_name" required value={form.client_name} onChange={(e) => set('client_name', e.target.value)}>
                 <option value="">— select an option —</option>
                 {clients.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
               </select>
             </Field>
 
             <Field label="Contract" required>
-              <select className="input" required value={form.contract_id}
+              <select className="input" name="contract_id" required value={form.contract_id}
                 disabled={!form.bill_type || !form.client_name}
                 onChange={(e) => set('contract_id', e.target.value)}>
                 <option value="">
@@ -168,35 +189,35 @@ export default function BillGenerationForm() {
             </Field>
 
             <Field label="Invoice date">
-              <input type="date" className="input" value={form.invoice_date} onChange={(e) => set('invoice_date', e.target.value)} />
+              <input type="date" className="input" name="invoice_date" value={form.invoice_date} onChange={(e) => set('invoice_date', e.target.value)} />
             </Field>
 
             <Field label="Supply from">
-              <input type="date" className="input" value={form.from} onChange={(e) => set('from', e.target.value)} />
+              <input type="date" className="input" name="supply_from" value={form.from} onChange={(e) => set('from', e.target.value)} />
             </Field>
 
             <Field label="Supply to">
-              <input type="date" className="input" value={form.to} onChange={(e) => set('to', e.target.value)} />
+              <input type="date" className="input" name="supply_to" value={form.to} onChange={(e) => set('to', e.target.value)} />
             </Field>
 
-            <Field label="Whether LPS" required>
-              <div style={{ display: 'flex', gap: 16, alignItems: 'center', height: 36 }}>
+            <Group label="Whether LPS" required>
+              <div style={{ display: 'flex', gap: 16, alignItems: 'center', minHeight: 36 }}>
                 {['Yes', 'No'].map((v) => (
-                  <label key={v} style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+                  <label key={v} style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 15 }}>
                     <input type="radio" name="lps" checked={form.lps === v} onChange={() => set('lps', v)} /> {v}
                   </label>
                 ))}
               </div>
-            </Field>
+            </Group>
 
-            <Field label="GST">
-              <label style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 36, fontSize: 14.5 }}>
-                <input type="checkbox" checked={form.bill_type !== 'BILATERAL_ENERGY' && form.gst_applicable}
+            <Group label="GST">
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 36, fontSize: 15 }}>
+                <input type="checkbox" name="gst_applicable" checked={form.bill_type !== 'BILATERAL_ENERGY' && form.gst_applicable}
                   disabled={form.bill_type === 'BILATERAL_ENERGY'}
                   onChange={(e) => set('gst_applicable', e.target.checked)} />
                 {GST_NOTE[form.bill_type] || 'Charge GST at 18%'}
               </label>
-            </Field>
+            </Group>
           </div>
 
           {selected && (
@@ -208,14 +229,14 @@ export default function BillGenerationForm() {
           )}
 
           {error && (
-            <div style={{ marginTop: 14, padding: '10px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, color: 'var(--on-red)', fontSize: 14.5 }}>
+            <div role="alert" style={{ marginTop: 14, padding: '10px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, color: 'var(--on-red)', fontSize: 15 }}>
               {error}
             </div>
           )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-outline" disabled={!ready || busy === 'preview'} onClick={() => runPreview()}>
-              {busy === 'preview' ? 'Pricing…' : 'Preview'}
+              {busy === 'preview' ? 'Pricing…' : 'Preview Bill'}
             </button>
             <button type="submit" className="btn btn-primary" disabled={!ready || busy === 'generate'}>
               {busy === 'generate' ? 'Generating…' : 'Generate Bill'}
@@ -234,7 +255,7 @@ export default function BillGenerationForm() {
           </div>
 
           {blocked && (
-            <div style={{ marginBottom: 12, padding: '10px 12px', background: 'var(--t-orange-50)', border: '1px solid var(--t-amber-100)', borderRadius: 6, fontSize: 14.5, color: 'var(--on-red)' }}>
+            <div style={{ marginBottom: 12, padding: '10px 12px', background: 'var(--t-orange-50)', border: '1px solid var(--t-amber-100)', borderRadius: 6, fontSize: 15, color: 'var(--on-red)' }}>
               {/* The API's own wording names a request field; the screen says it as a choice. */}
               {blocked.would_bill != null
                 ? 'No energy was settled in this period.'
@@ -242,7 +263,7 @@ export default function BillGenerationForm() {
               {blocked.would_bill != null && <> It would bill ₹{fmtNumber(blocked.would_bill, 0)} of flat and per-day charges alone.</>}
               {blocked.would_bill != null && (
                 <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8, color: 'var(--slate-700)' }}>
-                  <input type="checkbox" checked={form.allow_zero_volume}
+                  <input type="checkbox" name="allow_zero_volume" checked={form.allow_zero_volume}
                     onChange={(e) => {
                       set('allow_zero_volume', e.target.checked);
                       runPreview({ allow_zero_volume: e.target.checked });
@@ -254,7 +275,7 @@ export default function BillGenerationForm() {
           )}
 
           {!blocked && form.allow_zero_volume && (
-            <div style={{ marginBottom: 12, fontSize: 14.5, color: 'var(--slate-600)' }}>
+            <div style={{ marginBottom: 12, fontSize: 15, color: 'var(--slate-600)' }}>
               No energy was settled in this period; this bill carries only the flat and per-day charges.{' '}
               <button type="button" className="link-btn" onClick={() => { set('allow_zero_volume', false); runPreview({ allow_zero_volume: false }); }}>
                 Undo
@@ -262,11 +283,12 @@ export default function BillGenerationForm() {
             </div>
           )}
 
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+          <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
             <thead>
               <tr style={{ background: 'var(--slate-100)' }}>
                 {['Description', 'Basis', 'Quantity', 'Rate', 'Amount (₹)'].map((h) => (
-                  <th key={h} style={{ padding: '8px 10px', textAlign: h === 'Amount (₹)' ? 'right' : 'left' }}>{h}</th>
+                  <th key={h} style={{ padding: '8px 10px', fontSize: 14, whiteSpace: 'nowrap', textAlign: ['Quantity', 'Rate', 'Amount (₹)'].includes(h) ? 'right' : 'left' }}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -275,31 +297,32 @@ export default function BillGenerationForm() {
                 <tr key={i} style={{ borderBottom: '1px solid var(--slate-200)' }}>
                   <td style={{ padding: '8px 10px' }}>{l.description}</td>
                   <td style={{ padding: '8px 10px', color: 'var(--slate-500)' }}>{l.basis}</td>
-                  <td style={{ padding: '8px 10px' }}>{l.quantity == null ? '—' : fmtNumber(l.quantity, 3)}</td>
-                  <td style={{ padding: '8px 10px' }}>{l.rate == null ? '—' : fmtNumber(l.rate, 2)}</td>
-                  <td style={{ padding: '8px 10px', textAlign: 'right' }}>{fmtNumber(l.amount, 0)}</td>
+                  <td style={{ padding: '8px 10px', ...NUM }}>{l.quantity == null ? '—' : fmtNumber(l.quantity, 3)}</td>
+                  <td style={{ padding: '8px 10px', ...NUM }}>{l.rate == null ? '—' : fmtNumber(l.rate, 2)}</td>
+                  <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', ...NUM }}>{fmtNumber(l.amount, 0)}</td>
                 </tr>
               ))}
             </tbody>
             <tfoot>
               {preview.gst_amount > 0 && (
                 <tr><td colSpan={4} style={{ padding: '8px 10px', textAlign: 'right' }}>GST</td>
-                  <td style={{ padding: '8px 10px', textAlign: 'right' }}>{fmtNumber(preview.gst_amount, 0)}</td></tr>
+                  <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', ...NUM }}>{fmtNumber(preview.gst_amount, 0)}</td></tr>
               )}
               <tr style={{ fontWeight: 600 }}>
                 <td colSpan={4} style={{ padding: '8px 10px', textAlign: 'right' }}>Invoice amount</td>
-                <td style={{ padding: '8px 10px', textAlign: 'right' }}>{fmtNumber(preview.invoice_amount, 0)}</td>
+                <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', ...NUM }}>{fmtNumber(preview.invoice_amount, 0)}</td>
               </tr>
               <tr style={{ color: 'var(--slate-500)' }}>
                 <td colSpan={4} style={{ padding: '8px 10px', textAlign: 'right' }}>Less TDS @ {preview.tds_rate}%</td>
-                <td style={{ padding: '8px 10px', textAlign: 'right' }}>{fmtNumber(preview.tds_deducted, 0)}</td>
+                <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', ...NUM }}>{fmtNumber(preview.tds_deducted, 0)}</td>
               </tr>
               <tr style={{ fontWeight: 600 }}>
                 <td colSpan={4} style={{ padding: '8px 10px', textAlign: 'right' }}>Net receivable</td>
-                <td style={{ padding: '8px 10px', textAlign: 'right' }}>{fmtNumber(preview.net_receivable, 0)}</td>
+                <td style={{ padding: '8px 10px', whiteSpace: 'nowrap', ...NUM }}>{fmtNumber(preview.net_receivable, 0)}</td>
               </tr>
             </tfoot>
           </table>
+          </div>
 
           {preview.warnings?.length > 0 && (
             <ul style={{ margin: '10px 0 0 18px', fontSize: 15, color: 'var(--on-red)' }}>
@@ -311,7 +334,7 @@ export default function BillGenerationForm() {
 
       {raised && (
         <Card style={{ marginTop: 16 }}>
-          <div style={{ padding: '10px 12px', background: 'var(--t-green-50)', border: '1px solid var(--t-green-line)', borderRadius: 6, color: 'var(--on-green)', fontSize: 14.5 }}>
+          <div style={{ padding: '10px 12px', background: 'var(--t-green-50)', border: '1px solid var(--t-green-line)', borderRadius: 6, color: 'var(--on-green)', fontSize: 15 }}>
             <strong>{raised.invoice_no}</strong> raised for ₹{fmtNumber(raised.invoice_amount, 0)} ({raised.settlement_basis}).{' '}
             <Link to="/billing/view-bills" style={{ color: 'var(--on-green)', textDecoration: 'underline' }}>Open View Bills</Link>
           </div>

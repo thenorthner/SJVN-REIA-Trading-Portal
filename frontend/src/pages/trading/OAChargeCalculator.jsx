@@ -10,6 +10,13 @@ const EMPTY = {
   ists_rate: '', include_ists: true, bilateral_id: '',
 };
 
+// Figures sit right-aligned in tabular digits so rupee columns read down cleanly.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
+
+// Which side of the deal pays a charge, said in words (not by colour).
+const BEARER_LABEL = { SELLER: 'Seller', BUYER: 'Buyer' };
+
 const REGION_LABEL = { ALL: 'All-India rate', NR: 'Northern', WR: 'Western', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
 
 /** Every problem with the inputs at once — the server applies the same rules. */
@@ -113,18 +120,19 @@ export default function OAChargeCalculator() {
   const lineColumns = [
     { key: 'charge', label: 'Charge' },
     { key: 'category', label: 'Category', render: r => <Badge type="primary">{r.category}</Badge> },
-    { key: 'rate', label: 'Rate', render: r => `₹${fmtNumber(r.rate, 2)}` },
+    { key: 'rate', label: 'Rate', header: numHead('Rate'), render: r => <span style={NUM}>₹{fmtNumber(r.rate, 2)}</span> },
     { key: 'basis', label: 'Basis' },
     {
       key: 'qty',
       label: 'Quantity',
-      render: r => (r.basis === 'Rs/MWh' ? `${fmtNumber(r.quantum_mwh, 3)} MWh` : r.basis === 'Rs/day' ? `${r.days} day(s)` : 'flat'),
+      header: numHead('Quantity'),
+      render: r => <span style={NUM}>{r.basis === 'Rs/MWh' ? `${fmtNumber(r.quantum_mwh, 3)} MWh` : r.basis === 'Rs/day' ? `${r.days} day(s)` : 'flat'}</span>,
     },
-    { key: 'amount', label: 'Amount', render: r => <strong>{fmtCurrency(r.amount)}</strong> },
+    { key: 'amount', label: 'Amount', header: numHead('Amount'), render: r => <strong style={NUM}>{fmtCurrency(r.amount)}</strong> },
     {
       key: 'bearer',
       label: 'Borne by',
-      render: r => <Badge type={r.bearer === 'SELLER' ? 'warning' : 'success'}>{r.bearer}</Badge>,
+      render: r => <Badge type="neutral">{BEARER_LABEL[r.bearer] || r.bearer}</Badge>,
     },
     {
       key: 'rate_source',
@@ -138,10 +146,10 @@ export default function OAChargeCalculator() {
       <span>{fmtDateTime(r.created_at)}{r.created_by ? <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>{r.created_by}</div> : null}</span>
     ) },
     { key: 'on_date', label: 'Priced on', render: r => fmtDate(r.on_date) },
-    { key: 'quantum_mwh', label: 'MWh', render: r => fmtNumber(r.quantum_mwh, 3) },
-    { key: 'seller_total', label: 'Seller', render: r => fmtCurrency(r.seller_total) },
-    { key: 'buyer_total', label: 'Buyer', render: r => fmtCurrency(r.buyer_total) },
-    { key: 'total', label: 'Total', render: r => <strong>{fmtCurrency(r.total)}</strong> },
+    { key: 'quantum_mwh', label: 'MWh', header: numHead('MWh'), render: r => <span style={NUM}>{fmtNumber(r.quantum_mwh, 3)}</span> },
+    { key: 'seller_total', label: 'Seller', header: numHead('Seller'), render: r => <span style={NUM}>{fmtCurrency(r.seller_total)}</span> },
+    { key: 'buyer_total', label: 'Buyer', header: numHead('Buyer'), render: r => <span style={NUM}>{fmtCurrency(r.buyer_total)}</span> },
+    { key: 'total', label: 'Total', header: numHead('Total'), render: r => <strong style={NUM}>{fmtCurrency(r.total)}</strong> },
   ];
 
   return (
@@ -157,42 +165,42 @@ export default function OAChargeCalculator() {
         <form onSubmit={calculate} noValidate>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 15 }}>
             <Field label="Quantum (MWh)" required>
-              <input type="number" step="0.001" min="0.001" className="input" value={form.quantum_mwh} onChange={e => setForm({ ...form, quantum_mwh: e.target.value })} required />
+              <input type="number" inputMode="decimal" name="quantum_mwh" autoComplete="off" step="0.001" min="0.001" className="input" value={form.quantum_mwh} onChange={e => setForm({ ...form, quantum_mwh: e.target.value })} required />
             </Field>
             <Field label="Days" required>
-              <input type="number" min="1" max="366" step="1" className="input" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })} />
+              <input type="number" inputMode="numeric" name="days" autoComplete="off" min="1" max="366" step="1" className="input" value={form.days} onChange={e => setForm({ ...form, days: e.target.value })} />
             </Field>
             <Field label="Priced on">
-              <input type="date" className="input" value={form.on_date} onChange={e => setForm({ ...form, on_date: e.target.value })} />
+              <input type="date" name="on_date" className="input" value={form.on_date} onChange={e => setForm({ ...form, on_date: e.target.value })} />
             </Field>
             <Field label="ISTS corridor">
-              <select className="input" value={form.region} onChange={e => setForm({ ...form, region: e.target.value })}>
+              <select className="input" name="region" value={form.region} onChange={e => setForm({ ...form, region: e.target.value })}>
                 <option value="">All-India rate</option>
                 {corridors.filter(c => c !== 'ALL').map(c => <option key={c} value={c}>{REGION_LABEL[c] ? `${c} — ${REGION_LABEL[c]}` : c}</option>)}
               </select>
             </Field>
             <Field label="Injection state (seller side)">
-              <select className="input" value={form.injection_state} onChange={e => setForm({ ...form, injection_state: e.target.value })}>
+              <select className="input" name="injection_state" value={form.injection_state} onChange={e => setForm({ ...form, injection_state: e.target.value })}>
                 <option value="">None</option>
                 {states.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </Field>
             <Field label="Drawal state (buyer side)">
-              <select className="input" value={form.drawal_state} onChange={e => setForm({ ...form, drawal_state: e.target.value })}>
+              <select className="input" name="drawal_state" value={form.drawal_state} onChange={e => setForm({ ...form, drawal_state: e.target.value })}>
                 <option value="">None</option>
                 {states.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </Field>
             <Field label="ISTS rate override (₹/MWh)">
-              <input type="number" step="0.01" className="input" value={form.ists_rate} onChange={e => setForm({ ...form, ists_rate: e.target.value })} placeholder="blank = rate master" />
+              <input type="number" inputMode="decimal" name="ists_rate" autoComplete="off" step="0.01" className="input" value={form.ists_rate} onChange={e => setForm({ ...form, ists_rate: e.target.value })} placeholder="blank = rate master" />
             </Field>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 15.5 }}>
-            <input type="checkbox" checked={form.include_ists} onChange={e => setForm({ ...form, include_ists: e.target.checked })} />
+            <input type="checkbox" name="include_ists" checked={form.include_ists} onChange={e => setForm({ ...form, include_ists: e.target.checked })} />
             Include ISTS charge
           </label>
           <div style={{ display: 'flex', gap: 10, marginTop: 18 }}>
-            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Calculating…' : 'Calculate'}</button>
+            <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Calculating…' : 'Calculate charges'}</button>
           </div>
         </form>
       </Card>
@@ -201,8 +209,8 @@ export default function OAChargeCalculator() {
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 15, marginBottom: 20 }}>
             <StatCard label="Total OA charges" value={fmtCurrency(result.total)} />
-            <StatCard label="Borne by seller" value={fmtCurrency(result.by_bearer.SELLER)} tone="warning" />
-            <StatCard label="Borne by buyer" value={fmtCurrency(result.by_bearer.BUYER)} tone="success" />
+            <StatCard label="Borne by seller" value={fmtCurrency(result.by_bearer.SELLER)} />
+            <StatCard label="Borne by buyer" value={fmtCurrency(result.by_bearer.BUYER)} />
             <StatCard label="Priced on" value={fmtDate(result.on_date)} hint={`${fmtNumber(result.quantum_mwh, 3)} MWh over ${result.days} day(s)${result.region ? ` · ISTS ${result.region}` : ''}`} />
           </div>
 
@@ -220,6 +228,8 @@ export default function OAChargeCalculator() {
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                 <select
                   className="input"
+                  name="bilateral_id"
+                  aria-label="Deal to save this estimate against"
                   value={form.bilateral_id}
                   onChange={e => { setForm({ ...form, bilateral_id: e.target.value }); loadSaved(e.target.value); }}
                   style={{ width: 260, maxWidth: '100%' }}
@@ -227,18 +237,18 @@ export default function OAChargeCalculator() {
                   <option value="">Save against deal…</option>
                   {bilaterals.map(b => <option key={b.id} value={b.id}>{b.client_name || b.counterparty} — {b.id}</option>)}
                 </select>
-                <button className="btn btn-secondary" onClick={save} disabled={busy || !form.bilateral_id}>Save estimate</button>
+                <button type="button" className="btn btn-secondary" onClick={save} disabled={busy || !form.bilateral_id}>Save estimate</button>
               </div>
             )}
           >
-            <Table columns={lineColumns} rows={result.line_items} emptyMessage="Nothing priced — check the inputs." />
+            <Table columns={lineColumns} rows={result.line_items} emptyMessage="No charge applies to these inputs. Check the quantum, corridor and states, then calculate again." />
           </Card>
         </>
       )}
 
       {form.bilateral_id && (
         <Card title="Saved estimates for this deal">
-          <Table columns={savedColumns} rows={saved} emptyMessage="No estimates saved against this deal yet." />
+          <Table columns={savedColumns} rows={saved} emptyMessage="No estimates saved against this deal yet. Calculate the charges and use Save estimate to keep one." />
         </Card>
       )}
     </div>

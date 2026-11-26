@@ -980,7 +980,11 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const dueNote = has(c.payment_terms_days)
     ? `2. Due date of payment = Date of Billing + ${c.payment_terms_days} days, as per the Payment Terms of the PPA / PSA.`
     : '2. Due date of payment = Date of Billing + 45 days (or as per the Payment Terms of the PPA / PSA).';
-  const lpsNote = has(c.lps_annual_pct)
+  const surchargeBill = /^LPS-/.test(String(invoice.invoice_no || ''));
+  // An LPS bill is surcharge itself, and no surcharge is charged on surcharge.
+  const lpsNote = surchargeBill
+    ? '3. No late payment surcharge is levied on this bill: surcharge is not charged on surcharge (LPS Rules, 2022).'
+    : has(c.lps_annual_pct)
     ? `3. Late payment surcharge shall be payable at ${c.lps_annual_pct}% per annum on the outstanding amount`
       + ' from the due date'
       + `${has(c.lps_grace_days) ? `; none is charged if the bill is paid within ${c.lps_grace_days} days of the due date` : ''}, as per the PPA / PSA.`
@@ -1017,7 +1021,9 @@ export async function generateInvoicePdf(invoice, contract, seller, buyer, res, 
   const tdsLimit = Number(getParam('seller_invoice_tds_threshold', 5000000)) || 5000000;
   const tdsNote = `6. Part-C is withheld by the payer: TDS u/s 194Q above ${CUR} ${(tdsLimit / 100000).toLocaleString('en-IN')} lakh p.a. (excl. GST); GST-TDS u/s 51 above ${CUR} 2.5 lakh taxable.`;
   const notes = [
-    '1. Raised for the energy scheduled / accounted in the billing month as per the Energy Accounts / Injection Schedule.',
+    surchargeBill
+      ? '1. Raised for the surcharge on the late payment of the bill(s) referred above, under the LPS Rules, 2022 and the PPA / PSA.'
+      : '1. Raised for the energy scheduled / accounted in the billing month as per the Energy Accounts / Injection Schedule.',
     dueNote,
     lpsNote,
     rebateNote,

@@ -56,6 +56,14 @@ const emptyForm = (vertical) => ({
 // lookup ENTITY_CATEGORY), and the side each belongs to.
 const LEGACY_CATEGORY_SIDE = { 'RE Generator': 'SELLER', SPV: 'SELLER', DISCOM: 'BUYER', 'C&I': 'BUYER' };
 
+// One titled block of the onboarding and edit forms.
+const SECTION = { borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 };
+const SECTION_HEAD = { margin: '0 0 12px 0', fontSize: 16, fontWeight: 600, color: 'var(--text)' };
+// The optional fields folded under "More company details". The fold opens by
+// itself when any of them holds a value or is flagged by the checks.
+const MORE_FIELDS = ['corporate_email', 'corporate_phone', 'corporate_website', 'credit_rating', 'psa_tariff', 'supply_criteria'];
+const hasMore = (data, errors = {}) => MORE_FIELDS.some((k) => (data?.[k] != null && String(data[k]).trim() !== '') || errors[k]);
+
 function KField({ id, label, required, error, hint, children }) {
   return (
     <label className={'field' + (error ? ' has-error' : '')} htmlFor={id}>
@@ -94,6 +102,9 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(() => emptyForm(vertical));
   const [fieldErrors, setFieldErrors] = useState({});
+  const [createMore, setCreateMore] = useState(false);
+  const createMoreNeeded = hasMore(form, fieldErrors);
+  useEffect(() => { if (createMoreNeeded) setCreateMore(true); }, [createMoreNeeded]);
   // The one message on screen that has to be read: { tone, title, message, items, actions }.
   const [popup, setPopup] = useState(null);
   // K3: the call-back to a known company contact before a change of account is verified.
@@ -116,6 +127,9 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
   const [blacklistForm, setBlacklistForm] = useState(null); // { blacklisted, reason }
   const [editModal, setEditModal] = useState(null);
   const [editFormData, setEditFormData] = useState({});
+  const [editMore, setEditMore] = useState(false);
+  const editMoreNeeded = hasMore(editFormData);
+  useEffect(() => { if (editMoreNeeded) setEditMore(true); }, [editMoreNeeded]);
   const [editSubmitting, setEditSubmitting] = useState(false);
   // Proof documents linked to each regulatory approval (matched by shared code).
   const [entityDocs, setEntityDocs] = useState([]);
@@ -254,6 +268,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
       ifsc_code: entity.ifsc_code || '',
       branch_address: entity.branch_address || '',
     });
+    setEditMore(hasMore(entity));
     setEditModal(entity);
   }
 
@@ -338,6 +353,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
     setForm(emptyForm(vertical));
     setFieldErrors({});
     alerted.current = {};
+    setCreateMore(false);
     setShowCreate(true);
   }
 
@@ -345,6 +361,9 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
 
   function focusField(field) {
     setPopup(null);
+    // A field in the folded "More company details" needs the fold open, even
+    // if the user closed it by hand after the checks flagged it.
+    if (MORE_FIELDS.includes(field)) setCreateMore(true);
     // After the popup has gone, or the focus lands back on its button.
     setTimeout(() => {
       const el = document.getElementById(`sk-${field}`);
@@ -670,6 +689,8 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
     }
   }
 
+  // The list keeps what a desk scans for; capacity and the onboarding date are
+  // in the stakeholder's own view (Bank & Technical, and the summary table).
   const columns = [
     { key: 'name', header: 'Name', render: (r) => (
       <div>
@@ -694,14 +715,12 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
         />
       );
     }},
-    { key: 'capacity', header: 'Capacity (MW)', render: (r) => fmtNumber(r.contracted_capacity_mw ?? r.capacity_mw) },
     { key: 'status', header: 'Status', render: (r) => (
       <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
         <Badge status={r.status} />
         {!!r.is_blacklisted && <Badge status="REJECTED" label="BLACKLISTED" />}
       </div>
     )},
-    { key: 'created_at', header: 'Onboarded', render: (r) => fmtDate(r.created_at) },
     { key: 'actions', header: 'Actions', render: (r) => (
       <div style={{ display: 'flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
         <button type="button" className="btn btn-xs btn-outline" onClick={() => openDetail(r)}>View</button>
@@ -722,7 +741,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
         actions={activeTab === 'DIRECTORY' && actsAs(user, CAN_WRITE) && (
           <>
             {actsAs(user, CAN_BLACKLIST) && (
-              <button className="btn btn-outline" style={{ marginRight: 8 }} onClick={() => setTypesModal({ label: '', applies_to: 'BOTH', is_mandatory: '0', help: '' })}>
+              <button className="btn btn-secondary" style={{ marginRight: 8 }} onClick={() => setTypesModal({ label: '', applies_to: 'BOTH', is_mandatory: '0', help: '' })}>
                 Compliance documents
               </button>
             )}
@@ -786,7 +805,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
           </div>
 
           <Card>
-            <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : 'No stakeholders found.'} />
+            <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : 'No stakeholders found.'} />
           </Card>
         </>
       )}
@@ -795,8 +814,8 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
         {/* noValidate: the checks below run in one pass and report in a popup,
             instead of the browser stopping at the first empty box. */}
         <form onSubmit={handleCreate} noValidate>
-          <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-            <h4 style={{ margin: '0 0 12px 0' }}>1. Entity Hierarchy & Type</h4>
+          <div style={SECTION}>
+            <h4 style={SECTION_HEAD}>1. Company</h4>
             <div className="form-grid">
               <Field label="Parent Group (Optional)">
                 <select value={form.parent_entity_id} onChange={(e) => setForm({ ...form, parent_entity_id: e.target.value })}>
@@ -816,11 +835,20 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
               </Field>
               {kInput('name', 'Name', { required: true, placeholder: 'Registered name of the company' })}
               {kSelect('category', 'Category', categories[form.entity_type] || [], { required: true, placeholder: 'Select category…' })}
+              {form.entity_type === 'SELLER' && (
+                <>
+                  {kSelect('technology', 'Technology', technologies, { placeholder: 'Select technology…' })}
+                  {kInput('capacity_mw', 'Capacity (MW)', { required: true, type: 'number', step: '0.01', min: '0' })}
+                </>
+              )}
+              {form.entity_type === 'BUYER' && (
+                kInput('contracted_capacity_mw', 'Contracted Capacity (MW)', { required: true, type: 'number', step: '0.01', min: '0' })
+              )}
             </div>
           </div>
 
-          <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-            <h4 style={{ margin: '0 0 12px 0' }}>2. Corporate & KYC</h4>
+          <div style={SECTION}>
+            <h4 style={SECTION_HEAD}>2. Tax IDs</h4>
             <div className="form-grid">
               {kInput('pan_no', 'PAN No', { required: true, placeholder: 'ABCDE1234F' })}
               {kInput('gst_no', 'GST No', {
@@ -832,13 +860,21 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
               })}
               {kInput('tan_no', 'TAN No (Optional)', { placeholder: 'DELA12345B' })}
               {kInput('cin', 'CIN (Optional)', { placeholder: 'U40106RJ2016PTC012345' })}
-              {kInput('corporate_email', 'Corporate Email', { type: 'email', hint: null })}
-              {kInput('corporate_phone', 'Corporate Phone', { inputMode: 'tel', hint: null })}
-              {kInput('corporate_website', 'Corporate Website', { placeholder: 'www.company.in', hint: null })}
+            </div>
+          </div>
+
+          <div style={SECTION}>
+            <h4 style={SECTION_HEAD}>3. Address & signatory</h4>
+            <div className="form-grid">
               <Field label="Address"><input value={form.address} onChange={e => setForm({...form, address: e.target.value})} /></Field>
-              {kSelect('credit_rating', 'Credit Rating', CREDIT_RATING_OPTIONS, { placeholder: 'Select rating…' })}
               <Field label="Authorised Signatory Name"><input placeholder="Named in the invoice authentication seal" value={form.signatory_name} onChange={e => setForm({...form, signatory_name: e.target.value})} /></Field>
               <Field label="Signatory Designation"><input placeholder="e.g. DGM (Finance)" value={form.signatory_designation} onChange={e => setForm({...form, signatory_designation: e.target.value})} /></Field>
+            </div>
+          </div>
+
+          <div style={SECTION}>
+            <h4 style={SECTION_HEAD}>4. Contact</h4>
+            <div className="form-grid">
               {/* The server needs a named commercial contact; without these the form could never be saved. */}
               <KField id="sk-contact_name" label="Commercial Contact Name" required error={fieldErrors.contact_name}>
                 <input id="sk-contact_name" placeholder="Person SJVN writes to about bills" value={form.contacts[0].name} onChange={e => setContact('name', e.target.value)} />
@@ -852,22 +888,9 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
             </div>
           </div>
 
-          <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-            <h4 style={{ margin: '0 0 12px 0' }}>3. Technical & Banking</h4>
+          <div style={SECTION}>
+            <h4 style={SECTION_HEAD}>5. Bank</h4>
             <div className="form-grid">
-              {form.entity_type === 'SELLER' && (
-                <>
-                  {kSelect('technology', 'Technology', technologies, { placeholder: 'Select technology…' })}
-                  {kInput('capacity_mw', 'Capacity (MW)', { required: true, type: 'number', step: '0.01', min: '0' })}
-                </>
-              )}
-              {form.entity_type === 'BUYER' && (
-                <>
-                  {kInput('contracted_capacity_mw', 'Contracted Capacity (MW)', { required: true, type: 'number', step: '0.01', min: '0' })}
-                  {kInput('psa_tariff', 'PSA Tariff (₹/kWh)', { type: 'number', step: '0.01', min: '0' })}
-                  {kSelect('supply_criteria', 'Criteria for Supply of Power', SUPPLY_CRITERIA_OPTIONS, { placeholder: 'Select criteria…' })}
-                </>
-              )}
               {kInput('bank_name', 'Bank Name', { required: true })}
               {kInput('account_no', 'Account No', { required: true, inputMode: 'numeric', placeholder: '9 to 18 digits', hint: 'Digits only, 9 to 18' })}
               {kInput('ifsc_code', 'IFSC Code', { required: true, placeholder: 'SBIN0001234', hint: '11 characters — the 5th is always 0' })}
@@ -875,9 +898,28 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
             </div>
           </div>
 
-          <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
+          {/* Nothing in here is required. It opens by itself when a field inside has a value or is flagged. */}
+          <details className="calm-more" open={createMore} onToggle={(e) => setCreateMore(e.currentTarget.open)}>
+            <summary>More company details <small>optional</small></summary>
+            <div className="calm-more-body">
+              <div className="form-grid">
+                {kInput('corporate_email', 'Corporate Email', { type: 'email', hint: null })}
+                {kInput('corporate_phone', 'Corporate Phone', { inputMode: 'tel', hint: null })}
+                {kInput('corporate_website', 'Corporate Website', { placeholder: 'www.company.in', hint: null })}
+                {kSelect('credit_rating', 'Credit Rating', CREDIT_RATING_OPTIONS, { placeholder: 'Select rating…' })}
+                {form.entity_type === 'BUYER' && (
+                  <>
+                    {kInput('psa_tariff', 'PSA Tariff (₹/kWh)', { type: 'number', step: '0.01', min: '0' })}
+                    {kSelect('supply_criteria', 'Criteria for Supply of Power', SUPPLY_CRITERIA_OPTIONS, { placeholder: 'Select criteria…' })}
+                  </>
+                )}
+              </div>
+            </div>
+          </details>
+
+          <div style={SECTION}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-              <h4 style={{ margin: '0 0 8px 0' }}>4. Regulatory Approvals Checklist</h4>
+              <h4 style={{ ...SECTION_HEAD, margin: '0 0 8px 0' }}>6. Regulatory Approvals Checklist</h4>
               {actsAs(user, CAN_BLACKLIST) && (
                 <button type="button" className="btn btn-xs btn-outline" onClick={() => setTypesModal({ label: '', applies_to: form.entity_type, is_mandatory: '0', help: '' })}>
                   + Add a compliance document
@@ -986,6 +1028,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                   <tr><td>Phone</td><td>{selected.corporate_phone || '-'}</td></tr>
                   <tr><td>Website</td><td>{selected.corporate_website || '-'}</td></tr>
                   <tr><td>Credit Rating</td><td>{selected.credit_rating || '-'}</td></tr>
+                  <tr><td>Onboarded</td><td>{fmtDate(selected.created_at) || '-'}</td></tr>
                   <tr><td>Registered Under</td><td>{String(selected.verticals || 'REIA').split(',').map((v) => VERTICAL_LABELS[v] || v).join(', ')}</td></tr>
                   <tr>
                     <td>Blacklist Status</td>
@@ -1084,6 +1127,95 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
             </div>
           </div>
           
+          {/* What the checker can do comes straight after the facts, before the checklist and documents. */}
+          {selected.status === 'PENDING' && actsAs(user, CAN_APPROVE) && (
+            <div style={{ marginBottom: 20, padding: 16, background: 'var(--slate-50)', borderRadius: 8, border: '1px solid var(--slate-200)' }}>
+              <h4 style={{ margin: '0 0 8px 0' }}>Approval Action</h4>
+              {!selected.regulatory_summary?.ready_for_approval && (
+                <div
+                  style={{
+                    background: 'var(--t-amber-50)',
+                    border: '1px solid var(--t-amber-line)',
+                    borderRadius: 8,
+                    padding: '12px 14px',
+                    marginBottom: 14,
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span style={{ fontSize: 16 }}>⚠️</span>
+                      <strong style={{ fontSize: 14.5, color: 'var(--on-amber)' }}>
+                        Mandatory Regulatory Clearances Pending
+                      </strong>
+                    </div>
+                    {selected.regulatory_summary?.blocking?.length > 0 && (
+                      <span
+                        style={{
+                          fontSize: 14.5,
+                          fontWeight: 600,
+                          color: 'var(--amber-strong)',
+                          background: 'var(--t-amber-100)',
+                          padding: '2px 8px',
+                          borderRadius: 12,
+                          border: '1px solid var(--t-amber-100)',
+                        }}
+                      >
+                        {selected.regulatory_summary.blocking.length} pending
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 15, color: 'var(--on-amber)', lineHeight: 1.45 }}>
+                    Standard approval will remain on hold until mandatory regulatory clearances are verified or marked N/A in the Regulatory Approvals checklist below.
+                  </div>
+                  {selected.regulatory_summary?.blocking?.length > 0 && (
+                    <ul
+                      style={{
+                        margin: '10px 0 2px 0',
+                        paddingLeft: 22,
+                        listStyleType: 'disc',
+                        color: 'var(--on-amber)',
+                        fontSize: 14.5,
+                        lineHeight: 1.6,
+                      }}
+                    >
+                      {selected.regulatory_summary.blocking.map((code) => (
+                        <li key={code}>
+                          <span style={{ color: 'var(--on-amber)', fontWeight: 500 }}>{getRegulatoryItemLabel(code)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+              {!!selected.is_blacklisted && (
+                <div style={{ fontSize: 14.5, color: 'var(--red-deep)', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, padding: '8px 10px', marginBottom: 10 }}>
+                  This stakeholder is blacklisted and cannot be approved until the blacklist is cleared.
+                </div>
+              )}
+              <Field label="Remarks">
+                <input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Required for rejection" />
+              </Field>
+              <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap', alignItems: 'center' }}>
+                {actsAs(user, CAN_DIRECT_ADMIT) && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setPopup({
+                      tone: 'warning',
+                      title: 'Direct admission',
+                      message: 'Directly admit and activate this stakeholder? Its mandatory clearances are marked verified by you. The bank account is not thereby verified: confirm it against the bank proof separately before any payment.',
+                      okLabel: 'Back',
+                      actions: <button type="button" className="btn btn-primary" onClick={() => { setPopup(null); handleApprove('APPROVED', true); }}>Admit</button>,
+                    })}
+                  >
+                    Direct Admit & Activate Stakeholder
+                  </button>
+                )}
+                <button className="btn btn-secondary" onClick={() => handleApprove('APPROVED')}>Standard Approval</button>
+                <button className="btn btn-danger" onClick={() => handleApprove('REJECTED')}>Reject</button>
+              </div>
+            </div>
+          )}
           <h4 style={{ margin: '20px 0 8px 0', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>Regulatory Approvals</h4>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginTop: 0 }}>
             Track each clearance with status, reference no., issuer and validity. Upload proof under Documents below (same doc types).
@@ -1176,7 +1308,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                     Please upload the Seller's invoice logo below. This logo will be displayed on the top left of the generated PDF.
                   </p>
                 </div>
-                <label className="btn btn-primary" style={{ cursor: 'pointer' }}>
+                <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
                   Upload Logo
                   <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleLogoUpload} />
                 </label>
@@ -1240,95 +1372,6 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
             />
           </div>
 
-          {selected.status === 'PENDING' && actsAs(user, CAN_APPROVE) && (
-            <div style={{ marginTop: 20, padding: 16, background: 'var(--slate-50)', borderRadius: 8, border: '1px solid var(--slate-200)' }}>
-              <h4 style={{ margin: '0 0 8px 0' }}>Approval Action</h4>
-              {!selected.regulatory_summary?.ready_for_approval && (
-                <div
-                  style={{
-                    background: 'var(--t-amber-50)',
-                    border: '1px solid var(--t-amber-line)',
-                    borderRadius: 8,
-                    padding: '12px 14px',
-                    marginBottom: 14,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span style={{ fontSize: 16 }}>⚠️</span>
-                      <strong style={{ fontSize: 14.5, color: 'var(--on-amber)' }}>
-                        Mandatory Regulatory Clearances Pending
-                      </strong>
-                    </div>
-                    {selected.regulatory_summary?.blocking?.length > 0 && (
-                      <span
-                        style={{
-                          fontSize: 14.5,
-                          fontWeight: 600,
-                          color: 'var(--amber-strong)',
-                          background: 'var(--t-amber-100)',
-                          padding: '2px 8px',
-                          borderRadius: 12,
-                          border: '1px solid var(--t-amber-100)',
-                        }}
-                      >
-                        {selected.regulatory_summary.blocking.length} pending
-                      </span>
-                    )}
-                  </div>
-                  <div style={{ fontSize: 15, color: 'var(--on-amber)', lineHeight: 1.45 }}>
-                    Standard approval will remain on hold until mandatory regulatory clearances are verified or marked N/A in the checklist above.
-                  </div>
-                  {selected.regulatory_summary?.blocking?.length > 0 && (
-                    <ul
-                      style={{
-                        margin: '10px 0 2px 0',
-                        paddingLeft: 22,
-                        listStyleType: 'disc',
-                        color: 'var(--on-amber)',
-                        fontSize: 14.5,
-                        lineHeight: 1.6,
-                      }}
-                    >
-                      {selected.regulatory_summary.blocking.map((code) => (
-                        <li key={code}>
-                          <span style={{ color: 'var(--on-amber)', fontWeight: 500 }}>{getRegulatoryItemLabel(code)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-              )}
-              {!!selected.is_blacklisted && (
-                <div style={{ fontSize: 14.5, color: 'var(--red-deep)', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 6, padding: '8px 10px', marginBottom: 10 }}>
-                  This stakeholder is blacklisted and cannot be approved until the blacklist is cleared.
-                </div>
-              )}
-              <Field label="Remarks">
-                <input value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Required for rejection" />
-              </Field>
-              <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap', alignItems: 'center' }}>
-                {actsAs(user, CAN_DIRECT_ADMIT) && (
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ background: 'linear-gradient(135deg, #059669 0%, #047857 100%)', boxShadow: '0 2px 6px rgba(5, 150, 105, 0.35)' }}
-                    onClick={() => setPopup({
-                      tone: 'warning',
-                      title: 'Direct admission',
-                      message: 'Directly admit and activate this stakeholder? Its mandatory clearances are marked verified by you. The bank account is not thereby verified: confirm it against the bank proof separately before any payment.',
-                      okLabel: 'Back',
-                      actions: <button type="button" className="btn btn-primary" onClick={() => { setPopup(null); handleApprove('APPROVED', true); }}>Admit</button>,
-                    })}
-                  >
-                    Direct Admit & Activate Stakeholder
-                  </button>
-                )}
-                <button className="btn btn-secondary" onClick={() => handleApprove('APPROVED')}>Standard Approval</button>
-                <button className="btn btn-danger" onClick={() => handleApprove('REJECTED')}>Reject</button>
-              </div>
-            </div>
-          )}
         </Modal>
       )}
 
@@ -1704,8 +1747,8 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
       {editModal && (
         <Modal open={true} onClose={() => setEditModal(null)} title={`Edit Stakeholder — ${editModal.name}`} width={900}>
           <form onSubmit={handleUpdate} noValidate>
-            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-              <h4 style={{ margin: '0 0 12px 0' }}>1. Entity Hierarchy & Type</h4>
+            <div style={SECTION}>
+              <h4 style={SECTION_HEAD}>1. Company</h4>
               <div className="form-grid">
                 <Field label="Parent Group (Optional)">
                   <select value={editFormData.parent_entity_id} onChange={(e) => setEditFormData({ ...editFormData, parent_entity_id: e.target.value })}>
@@ -1747,57 +1790,9 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                   >
                     <option value="">Select category…</option>
                     {(categories[editFormData.entity_type] || []).map(c => <option key={c} value={c}>{c}</option>)}
-                    <option value="__NEW__">+ Add New Category...</option>
+                    <option value="__NEW__">+ Add New Category…</option>
                   </select>
                 </Field>
-              </div>
-            </div>
-
-            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-              <h4 style={{ margin: '0 0 12px 0' }}>2. Corporate & KYC</h4>
-              <div className="form-grid">
-                <Field label="PAN No">
-                  <input value={editFormData.pan_no} onChange={(e) => setEditFormData({ ...editFormData, pan_no: e.target.value.toUpperCase() })} placeholder="ABCDE1234F" />
-                </Field>
-                <Field label="GST No">
-                  <input value={editFormData.gst_no} onChange={(e) => setEditFormData({ ...editFormData, gst_no: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
-                </Field>
-                <Field label="TAN No (Optional)">
-                  <input value={editFormData.tan_no} onChange={(e) => setEditFormData({ ...editFormData, tan_no: e.target.value.toUpperCase() })} placeholder="DELA12345B" />
-                </Field>
-                <Field label="CIN (Optional)">
-                  <input value={editFormData.cin} onChange={(e) => setEditFormData({ ...editFormData, cin: e.target.value.toUpperCase() })} placeholder="U40106RJ2016PTC012345" />
-                </Field>
-                <Field label="Corporate Email">
-                  <input type="email" value={editFormData.corporate_email} onChange={(e) => setEditFormData({ ...editFormData, corporate_email: e.target.value })} />
-                </Field>
-                <Field label="Corporate Phone">
-                  <input inputMode="tel" value={editFormData.corporate_phone} onChange={(e) => setEditFormData({ ...editFormData, corporate_phone: e.target.value })} />
-                </Field>
-                <Field label="Corporate Website">
-                  <input value={editFormData.corporate_website} onChange={(e) => setEditFormData({ ...editFormData, corporate_website: e.target.value })} placeholder="www.company.in" />
-                </Field>
-                <Field label="Address">
-                  <input value={editFormData.address} onChange={(e) => setEditFormData({ ...editFormData, address: e.target.value })} />
-                </Field>
-                <Field label="Credit Rating">
-                  <select value={editFormData.credit_rating} onChange={(e) => setEditFormData({ ...editFormData, credit_rating: e.target.value })}>
-                    <option value="">Select rating…</option>
-                    {CREDIT_RATING_OPTIONS.map(cr => <option key={cr} value={cr}>{cr}</option>)}
-                  </select>
-                </Field>
-                <Field label="Authorised Signatory Name">
-                  <input value={editFormData.signatory_name} onChange={(e) => setEditFormData({ ...editFormData, signatory_name: e.target.value })} placeholder="Named in the invoice authentication seal" />
-                </Field>
-                <Field label="Signatory Designation">
-                  <input value={editFormData.signatory_designation} onChange={(e) => setEditFormData({ ...editFormData, signatory_designation: e.target.value })} placeholder="e.g. DGM (Finance)" />
-                </Field>
-              </div>
-            </div>
-
-            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-              <h4 style={{ margin: '0 0 12px 0' }}>3. Technical & Banking</h4>
-              <div className="form-grid">
                 {editFormData.entity_type === 'SELLER' && (
                   <>
                     <Field
@@ -1827,7 +1822,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                       >
                         <option value="">Select technology…</option>
                         {technologies.map(t => <option key={t} value={t}>{t}</option>)}
-                        <option value="__NEW__">+ Add New Technology...</option>
+                        <option value="__NEW__">+ Add New Technology…</option>
                       </select>
                     </Field>
                     <Field label="Capacity (MW)">
@@ -1836,21 +1831,49 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                   </>
                 )}
                 {editFormData.entity_type === 'BUYER' && (
-                  <>
-                    <Field label="Contracted Capacity (MW)">
-                      <input type="number" step="0.01" min="0" value={editFormData.contracted_capacity_mw} onChange={(e) => setEditFormData({ ...editFormData, contracted_capacity_mw: e.target.value })} />
-                    </Field>
-                    <Field label="PSA Tariff (₹/kWh)">
-                      <input type="number" step="0.01" min="0" value={editFormData.psa_tariff} onChange={(e) => setEditFormData({ ...editFormData, psa_tariff: e.target.value })} />
-                    </Field>
-                    <Field label="Criteria for Supply of Power">
-                      <select value={editFormData.supply_criteria} onChange={(e) => setEditFormData({ ...editFormData, supply_criteria: e.target.value })}>
-                        <option value="">Select criteria…</option>
-                        {SUPPLY_CRITERIA_OPTIONS.map(sc => <option key={sc} value={sc}>{sc}</option>)}
-                      </select>
-                    </Field>
-                  </>
+                  <Field label="Contracted Capacity (MW)">
+                    <input type="number" step="0.01" min="0" value={editFormData.contracted_capacity_mw} onChange={(e) => setEditFormData({ ...editFormData, contracted_capacity_mw: e.target.value })} />
+                  </Field>
                 )}
+              </div>
+            </div>
+
+            <div style={SECTION}>
+              <h4 style={SECTION_HEAD}>2. Tax IDs</h4>
+              <div className="form-grid">
+                <Field label="PAN No">
+                  <input value={editFormData.pan_no} onChange={(e) => setEditFormData({ ...editFormData, pan_no: e.target.value.toUpperCase() })} placeholder="ABCDE1234F" />
+                </Field>
+                <Field label="GST No">
+                  <input value={editFormData.gst_no} onChange={(e) => setEditFormData({ ...editFormData, gst_no: e.target.value.toUpperCase() })} placeholder="08ABCDE1234F1Z5" />
+                </Field>
+                <Field label="TAN No (Optional)">
+                  <input value={editFormData.tan_no} onChange={(e) => setEditFormData({ ...editFormData, tan_no: e.target.value.toUpperCase() })} placeholder="DELA12345B" />
+                </Field>
+                <Field label="CIN (Optional)">
+                  <input value={editFormData.cin} onChange={(e) => setEditFormData({ ...editFormData, cin: e.target.value.toUpperCase() })} placeholder="U40106RJ2016PTC012345" />
+                </Field>
+              </div>
+            </div>
+
+            <div style={SECTION}>
+              <h4 style={SECTION_HEAD}>3. Address & signatory</h4>
+              <div className="form-grid">
+                <Field label="Address">
+                  <input value={editFormData.address} onChange={(e) => setEditFormData({ ...editFormData, address: e.target.value })} />
+                </Field>
+                <Field label="Authorised Signatory Name">
+                  <input value={editFormData.signatory_name} onChange={(e) => setEditFormData({ ...editFormData, signatory_name: e.target.value })} placeholder="Named in the invoice authentication seal" />
+                </Field>
+                <Field label="Signatory Designation">
+                  <input value={editFormData.signatory_designation} onChange={(e) => setEditFormData({ ...editFormData, signatory_designation: e.target.value })} placeholder="e.g. DGM (Finance)" />
+                </Field>
+              </div>
+            </div>
+
+            <div style={SECTION}>
+              <h4 style={SECTION_HEAD}>4. Bank</h4>
+              <div className="form-grid">
                 <Field label="Bank Name">
                   <input value={editFormData.bank_name} onChange={(e) => setEditFormData({ ...editFormData, bank_name: e.target.value })} />
                 </Field>
@@ -1865,6 +1888,43 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
                 </Field>
               </div>
             </div>
+
+            {/* Nothing in here is required. It opens by itself when a field inside already holds a value. */}
+            <details className="calm-more" open={editMore} onToggle={(e) => setEditMore(e.currentTarget.open)}>
+              <summary>More company details <small>optional</small></summary>
+              <div className="calm-more-body">
+                <div className="form-grid">
+                  <Field label="Corporate Email">
+                    <input type="email" value={editFormData.corporate_email} onChange={(e) => setEditFormData({ ...editFormData, corporate_email: e.target.value })} />
+                  </Field>
+                  <Field label="Corporate Phone">
+                    <input inputMode="tel" value={editFormData.corporate_phone} onChange={(e) => setEditFormData({ ...editFormData, corporate_phone: e.target.value })} />
+                  </Field>
+                  <Field label="Corporate Website">
+                    <input value={editFormData.corporate_website} onChange={(e) => setEditFormData({ ...editFormData, corporate_website: e.target.value })} placeholder="www.company.in" />
+                  </Field>
+                  <Field label="Credit Rating">
+                    <select value={editFormData.credit_rating} onChange={(e) => setEditFormData({ ...editFormData, credit_rating: e.target.value })}>
+                      <option value="">Select rating…</option>
+                      {CREDIT_RATING_OPTIONS.map(cr => <option key={cr} value={cr}>{cr}</option>)}
+                    </select>
+                  </Field>
+                  {editFormData.entity_type === 'BUYER' && (
+                    <>
+                      <Field label="PSA Tariff (₹/kWh)">
+                        <input type="number" step="0.01" min="0" value={editFormData.psa_tariff} onChange={(e) => setEditFormData({ ...editFormData, psa_tariff: e.target.value })} />
+                      </Field>
+                      <Field label="Criteria for Supply of Power">
+                        <select value={editFormData.supply_criteria} onChange={(e) => setEditFormData({ ...editFormData, supply_criteria: e.target.value })}>
+                          <option value="">Select criteria…</option>
+                          {SUPPLY_CRITERIA_OPTIONS.map(sc => <option key={sc} value={sc}>{sc}</option>)}
+                        </select>
+                      </Field>
+                    </>
+                  )}
+                </div>
+              </div>
+            </details>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
               <button type="button" className="btn btn-outline" onClick={() => setEditModal(null)}>Cancel</button>
@@ -1894,7 +1954,7 @@ export default function Entities({ vertical = 'REIA', initialTab = null }) {
             <div className="form-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setQuickAddLookup(null)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={quickAddSaving || !quickAddLookup?.value?.trim()}>
-                {quickAddSaving ? 'Saving...' : 'Save & Select'}
+                {quickAddSaving ? 'Saving…' : 'Save & Select'}
               </button>
             </div>
           </form>

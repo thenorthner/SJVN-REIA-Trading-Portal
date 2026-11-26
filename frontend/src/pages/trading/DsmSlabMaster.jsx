@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // Deviation (DSM) charge slabs.
 //
@@ -64,7 +65,7 @@ export default function DsmSlabMaster() {
   const [popup, setPopup] = useState(null);
   const [slabs, setSlabs] = useState([]);
   const [readiness, setReadiness] = useState(null);
-  const [side, setSide] = useState('');
+  const [side, setSide] = useUrlState('side', ''); // kept in the address so a reload keeps the filter
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -85,7 +86,7 @@ export default function DsmSlabMaster() {
       ]);
       setSlabs(rows); setReadiness(ready); setError('');
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'Failed to load DSM slabs');
+      setError(err.response?.data?.error || err.message || 'The DSM slabs could not be loaded. Reload the page to try again.');
     } finally {
       setLoading(false);
     }
@@ -174,7 +175,7 @@ export default function DsmSlabMaster() {
   }
 
   const columns = [
-    { key: 'deviation_side', label: 'Side', render: r => <Badge type={r.deviation_side === 'OVER' ? 'primary' : 'warning'}>{SIDE_LABEL[r.deviation_side]}</Badge> },
+    { key: 'deviation_side', label: 'Side', render: r => <Badge type="neutral">{SIDE_LABEL[r.deviation_side]}</Badge> },
     { key: 'band', label: 'Frequency band', render: bandLabel },
     { key: 'charge_value', label: 'Rate', render: rateLabel },
     { key: 'settlement_sign', label: 'Money moves', render: r => (r.settlement_sign === -1 ? 'Credit to party' : 'Charge on party') },
@@ -192,7 +193,16 @@ export default function DsmSlabMaster() {
     ...(canEdit ? [{
       key: 'actions',
       label: '',
-      render: r => <button className="btn btn-secondary btn-sm" onClick={() => openEdit(r)}>{r.charge_value == null ? 'Enter rate' : 'Edit rate'}</button>,
+      render: r => (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm"
+          aria-label={`${r.charge_value == null ? 'Enter rate' : 'Edit rate'} for ${r.slab_name || bandLabel(r)}`}
+          onClick={() => openEdit(r)}
+        >
+          {r.charge_value == null ? 'Enter rate' : 'Edit rate'}
+        </button>
+      ),
     }] : []),
   ];
 
@@ -201,7 +211,7 @@ export default function DsmSlabMaster() {
       <PageHeader
         title="Deviation (DSM) Charge Slabs"
         subtitle="Frequency-linked deviation rates. A band prices a block only once its notified rate is entered and verified."
-        actions={canEdit && <button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New slab</button>}
+        actions={canEdit && <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>+ New slab</button>}
       />
 
       <AlertPopup open={!!popup} tone={popup?.tone || 'error'} title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
@@ -222,22 +232,22 @@ export default function DsmSlabMaster() {
       <Card title="What would a deviation cost?">
         <form onSubmit={runPreview} noValidate style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <Field label="Block deviation (MW)" required>
-            <input type="number" step="0.01" className="input" value={preview.deviation_mw}
-              onChange={e => setPreview({ ...preview, deviation_mw: e.target.value })} placeholder="-20" />
+            <input type="number" step="0.01" inputMode="decimal" name="deviation_mw" autoComplete="off" className="input" value={preview.deviation_mw}
+              onChange={e => setPreview({ ...preview, deviation_mw: e.target.value })} placeholder="e.g. -20…" />
           </Field>
           <Field label="Grid frequency (Hz)">
-            <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={preview.frequency_hz}
-              onChange={e => setPreview({ ...preview, frequency_hz: e.target.value })} placeholder="49.90" />
+            <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} inputMode="decimal" name="frequency_hz" autoComplete="off" className="input" value={preview.frequency_hz}
+              onChange={e => setPreview({ ...preview, frequency_hz: e.target.value })} placeholder="e.g. 49.90…" />
           </Field>
           <Field label="On date">
-            <input type="date" className="input" value={preview.date} onChange={e => setPreview({ ...preview, date: e.target.value })} />
+            <input type="date" name="preview_date" autoComplete="off" className="input" value={preview.date} onChange={e => setPreview({ ...preview, date: e.target.value })} />
           </Field>
           <button className="btn btn-secondary" type="submit">Price it</button>
           {previewResult && (
-            <div style={{ marginLeft: 8, fontSize: 15.5 }}>
+            <div role="status" style={{ marginLeft: 8, fontSize: 15.5 }}>
               {previewResult.basis === 'CERC_SLAB'
-                ? <span><strong>₹{fmtNumber(previewResult.amount, 0)}</strong> at {fmtNumber(previewResult.rate_paise_per_kwh, 2)} p/kWh · {previewResult.slab_name}</span>
-                : <span style={{ color: 'var(--on-amber)' }}>{previewResult.warning || 'Nothing to charge — the block met its schedule'}</span>}
+                ? <span style={{ fontVariantNumeric: 'tabular-nums' }}><strong>₹{fmtNumber(previewResult.amount, 0)}</strong> at {fmtNumber(previewResult.rate_paise_per_kwh, 2)} p/kWh · {previewResult.slab_name}</span>
+                : <span style={{ color: previewResult.warning ? 'var(--on-amber)' : 'var(--text-muted)' }}>{previewResult.warning || 'Nothing to charge — the block met its schedule'}</span>}
             </div>
           )}
         </form>
@@ -246,7 +256,7 @@ export default function DsmSlabMaster() {
       <Card
         title="Slab register"
         actions={(
-          <select className="input" value={side} onChange={e => setSide(e.target.value)} style={{ width: 180 }}>
+          <select className="input" name="side" aria-label="Deviation side" value={side} onChange={e => setSide(e.target.value)} style={{ width: 180 }}>
             <option value="">Both sides</option>
             {SIDES.map(s => <option key={s} value={s}>{SIDE_LABEL[s]}</option>)}
           </select>
@@ -254,103 +264,103 @@ export default function DsmSlabMaster() {
       >
         {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Slab rates are entered and verified by the trading desk.</div>}
         {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
-        <Table columns={columns} rows={slabs} loading={loading} emptyMessage="No slabs configured." />
+        <Table columns={columns} rows={slabs} loading={loading} emptyMessage={side ? `No ${SIDE_LABEL[side] || side} slabs configured. Choose Both sides to see every band.` : (canEdit ? 'No slabs configured. Add the first band with + New slab.' : 'No slabs configured yet. The trading desk enters them.')} />
       </Card>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.slab_name || 'Enter rate'}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.slab_name || 'Enter rate'} width="form">
         <form onSubmit={submitEdit} noValidate>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
             Enter the rate from the notified CERC / SERC deviation settlement slab. Until this band is
             marked verified, deviations falling in it are recorded but left unpriced.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 15 }}>
             <Field label={editing?.charge_basis === 'FLAT' ? 'Rate (paise/kWh)' : 'Percentage of reference'} required>
-              <input type="number" step="0.01" min="0" className="input" value={edit.charge_value}
+              <input type="number" step="0.01" min="0" inputMode="decimal" name="charge_value" autoComplete="off" className="input" value={edit.charge_value}
                 onChange={e => setEdit({ ...edit, charge_value: e.target.value })} />
             </Field>
             <Field label="Cap (paise/kWh)">
-              <input type="number" step="0.01" className="input" value={edit.cap_paise_per_kwh}
+              <input type="number" step="0.01" inputMode="decimal" name="cap_paise_per_kwh" autoComplete="off" className="input" value={edit.cap_paise_per_kwh}
                 onChange={e => setEdit({ ...edit, cap_paise_per_kwh: e.target.value })} />
             </Field>
           </div>
           <Field label="Notification" required={Number(edit.is_verified) === 1}>
-            <input className="input" maxLength={300} value={edit.source_note} onChange={e => setEdit({ ...edit, source_note: e.target.value })}
-              placeholder="e.g. CERC DSM Regulations notification reference" />
+            <input className="input" name="source_note" autoComplete="off" maxLength={300} value={edit.source_note} onChange={e => setEdit({ ...edit, source_note: e.target.value })}
+              placeholder="e.g. CERC DSM Regulations notification reference…" />
           </Field>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 15.5 }}>
-            <input type="checkbox" checked={Number(edit.is_verified) === 1}
+            <input type="checkbox" name="is_verified" checked={Number(edit.is_verified) === 1}
               onChange={e => setEdit({ ...edit, is_verified: e.target.checked ? 1 : 0 })} />
             Verified against the notification — allow this band to price bills
           </label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Save</button>
+            <button type="submit" className="btn btn-primary">Save Rate</button>
           </div>
         </form>
       </Modal>
 
-      <Modal open={showNew} onClose={() => setShowNew(false)} title="New slab" width={640}>
+      <Modal open={showNew} onClose={() => setShowNew(false)} title="New slab" width="form">
         <form onSubmit={submitNew} noValidate>
           <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
             A band covers [from, to) — a frequency exactly on a boundary belongs to the band above it.
             Leave an end blank to leave that side open.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 15 }}>
             <Field label="Slab name" required>
-              <input className="input" maxLength={120} value={newSlab.slab_name} onChange={e => setNewSlab({ ...newSlab, slab_name: e.target.value })} />
+              <input className="input" name="slab_name" autoComplete="off" maxLength={120} value={newSlab.slab_name} onChange={e => setNewSlab({ ...newSlab, slab_name: e.target.value })} />
             </Field>
             <Field label="Deviation side" required>
-              <select className="input" value={newSlab.deviation_side} onChange={e => setNewSlab({ ...newSlab, deviation_side: e.target.value })}>
+              <select className="input" name="deviation_side" value={newSlab.deviation_side} onChange={e => setNewSlab({ ...newSlab, deviation_side: e.target.value })}>
                 {SIDES.map(s => <option key={s} value={s}>{SIDE_LABEL[s]}</option>)}
               </select>
             </Field>
             <Field label="Frequency from (Hz)">
-              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={newSlab.freq_from_hz}
+              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} inputMode="decimal" name="freq_from_hz" autoComplete="off" className="input" value={newSlab.freq_from_hz}
                 onChange={e => setNewSlab({ ...newSlab, freq_from_hz: e.target.value })} placeholder="open below" />
             </Field>
             <Field label="Frequency to (Hz)">
-              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} className="input" value={newSlab.freq_to_hz}
+              <input type="number" step="0.01" min={FREQ_MIN} max={FREQ_MAX} inputMode="decimal" name="freq_to_hz" autoComplete="off" className="input" value={newSlab.freq_to_hz}
                 onChange={e => setNewSlab({ ...newSlab, freq_to_hz: e.target.value })} placeholder="open above" />
             </Field>
             <Field label="Charge basis" required>
-              <select className="input" value={newSlab.charge_basis} onChange={e => setNewSlab({ ...newSlab, charge_basis: e.target.value })}>
+              <select className="input" name="charge_basis" value={newSlab.charge_basis} onChange={e => setNewSlab({ ...newSlab, charge_basis: e.target.value })}>
                 <option value="FLAT">Flat (paise/kWh)</option>
                 <option value="PCT_OF_REFERENCE">Percentage of a reference price</option>
               </select>
             </Field>
             {newSlab.charge_basis === 'PCT_OF_REFERENCE' && (
               <Field label="Reference price" required>
-                <select className="input" value={newSlab.reference_price_key} onChange={e => setNewSlab({ ...newSlab, reference_price_key: e.target.value })}>
+                <select className="input" name="reference_price_key" value={newSlab.reference_price_key} onChange={e => setNewSlab({ ...newSlab, reference_price_key: e.target.value })}>
                   <option value="DAM_ACP">Day-ahead area clearing price</option>
                 </select>
               </Field>
             )}
             <Field label={newSlab.charge_basis === 'FLAT' ? 'Rate (paise/kWh)' : 'Percentage'}>
-              <input type="number" step="0.01" className="input" value={newSlab.charge_value}
+              <input type="number" step="0.01" inputMode="decimal" name="charge_value" autoComplete="off" className="input" value={newSlab.charge_value}
                 onChange={e => setNewSlab({ ...newSlab, charge_value: e.target.value })} placeholder="leave blank until notified" />
             </Field>
             <Field label="Cap (paise/kWh)">
-              <input type="number" step="0.01" className="input" value={newSlab.cap_paise_per_kwh}
+              <input type="number" step="0.01" inputMode="decimal" name="cap_paise_per_kwh" autoComplete="off" className="input" value={newSlab.cap_paise_per_kwh}
                 onChange={e => setNewSlab({ ...newSlab, cap_paise_per_kwh: e.target.value })} />
             </Field>
             <Field label="Money moves" required>
-              <select className="input" value={newSlab.settlement_sign} onChange={e => setNewSlab({ ...newSlab, settlement_sign: e.target.value })}>
+              <select className="input" name="settlement_sign" value={newSlab.settlement_sign} onChange={e => setNewSlab({ ...newSlab, settlement_sign: e.target.value })}>
                 <option value={1}>Charge on the deviating party</option>
                 <option value={-1}>Credit to the deviating party</option>
               </select>
             </Field>
             <Field label="Effective from" required>
-              <input type="date" className="input" value={newSlab.effective_from}
+              <input type="date" name="effective_from" autoComplete="off" className="input" value={newSlab.effective_from}
                 onChange={e => setNewSlab({ ...newSlab, effective_from: e.target.value })} />
             </Field>
           </div>
           <Field label="Source">
-            <input className="input" value={newSlab.source_note} onChange={e => setNewSlab({ ...newSlab, source_note: e.target.value })}
-              placeholder="e.g. CERC DSM Regulations notification reference" />
+            <input className="input" name="source_note" autoComplete="off" value={newSlab.source_note} onChange={e => setNewSlab({ ...newSlab, source_note: e.target.value })}
+              placeholder="e.g. CERC DSM Regulations notification reference…" />
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowNew(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Create</button>
+            <button type="submit" className="btn btn-primary">Add Slab</button>
           </div>
         </form>
       </Modal>

@@ -160,7 +160,7 @@ export function PowerRoutingTree3D({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 5,
-                transition: 'all 0.2s',
+                transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
               }}
             >
               <span>Routing Tree</span>
@@ -180,7 +180,7 @@ export function PowerRoutingTree3D({
                 display: 'flex',
                 alignItems: 'center',
                 gap: 5,
-                transition: 'all 0.2s',
+                transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
               }}
             >
               <span>Table Matrix</span>
@@ -357,7 +357,7 @@ function RoutingTreeCanvas({
             borderRadius: 14,
             padding: 16,
             transform: `rotateY(${isPpa ? 6 : -6}deg) translateZ(8px)`,
-            transition: 'all 0.3s ease',
+            transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <span style={{
@@ -613,7 +613,7 @@ function RoutingTreeCanvas({
                     padding: '12px 14px',
                     cursor: 'pointer',
                     transform: isHovered || isSelected ? `translateX(${isPpa ? 4 : -4}px) scale(1.02)` : 'none',
-                    transition: 'all 0.25s ease',
+                    transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>

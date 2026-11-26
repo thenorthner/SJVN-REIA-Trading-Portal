@@ -2,6 +2,17 @@ import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId, genApplicationNo } from '../util.js';
+
+// The five regional grids. A plain .slice(0, 2) turned NER into "NE", so the
+// North-Eastern region got its own wrong series in the application number.
+const GRID_REGIONS = ['NR', 'WR', 'SR', 'ER', 'NER'];
+function regionCode(value, fallback = 'NR') {
+  const v = String(value || '').trim().toUpperCase();
+  if (GRID_REGIONS.includes(v)) return v;
+  if (v.startsWith('NE') || v.startsWith('NORTH E') || v.startsWith('NORTH-E')) return 'NER';
+  const two = v.slice(0, 2);
+  return GRID_REGIONS.includes(two) ? two : fallback;
+}
 import { secureLogAudit } from '../auditEngine.js';
 
 const router = Router();
@@ -187,7 +198,7 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   let application = null;
   try {
     const applicationDate = new Date().toISOString().slice(0, 19).replace('T', ' ');
-    const region = String(b.seller_region || b.buyer_region || 'NR').toUpperCase().slice(0, 2) || 'NR';
+    const region = regionCode(b.seller_region || b.buyer_region);
     const applicationId = genApplicationNo(applicationDate.slice(0, 10), region);
     const appId = newId('BAP');
     db.prepare(`
@@ -253,7 +264,7 @@ router.post('/:id/contract', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, re
   const quantumMw = Math.max(...schedule.map((r) => Number(r.capacity) || 0));
   if (!startDate || !endDate) return res.status(400).json({ error: 'The application schedule has no usable date range' });
 
-  const region = String(b.noar_region || bid.seller_region || bid.buyer_region || 'NR').toUpperCase().slice(0, 2);
+  const region = regionCode(b.noar_region || bid.seller_region || bid.buyer_region);
   const id = newId('BIL');
   const applicationNo = genApplicationNo(startDate, region);
 

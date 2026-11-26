@@ -29,7 +29,7 @@ export default function ViewBills() {
   useEffect(() => {
     api.viewBillInvoices.list()
       .then(setRows)
-      .catch((err) => { setRows([]); setError(err.response?.data?.error || 'Could not load the bills.'); });
+      .catch((err) => { setRows([]); setError(err.response?.data?.error || 'Could not load the bills. Reload the page to try again; the counts below stay blank until it loads.'); });
   }, []);
 
   const byType = useMemo(() => {
@@ -75,7 +75,7 @@ export default function ViewBills() {
                     <td className="num">{rows ? (t?.count || 0) : '…'}</td>
                     <td className="num">{rows ? fmtNumber(t?.amount || 0, 2) : '…'}</td>
                     <td className="num">{!rows ? '…' : bill.receipts ? fmtNumber(t?.outstanding || 0, 2) : <span style={{ color: 'var(--slate-500)' }}>from client funds</span>}</td>
-                    <td><Link className="btn-link" to={bill.path}>View</Link></td>
+                    <td><Link className="btn-link" to={bill.path} aria-label={`View ${bill.name}s`}>View</Link></td>
                   </tr>
                 );
               })}

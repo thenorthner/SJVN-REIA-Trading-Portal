@@ -72,7 +72,7 @@ export default function ReaDraftingCorridor3D({
     setAnimatedStage(1);
     const startTs = new Date().toLocaleTimeString('en-IN', { hour12: false });
     setLogs([
-      `[${startTs}] Initializing REA processing corridor in ${mode === 'UPLOAD' ? 'Document Upload' : 'Online RPC Link'} mode...`,
+      `[${startTs}] Initializing REA processing corridor in ${mode === 'UPLOAD' ? 'Document Upload' : 'Online RPC Link'} mode…`,
       `[${startTs}] Ingesting document: ${fileName || 'NRPC Regional Energy Account'}...`,
     ]);
 
@@ -80,7 +80,7 @@ export default function ReaDraftingCorridor3D({
       setAnimatedStage(2);
       const ts = new Date().toLocaleTimeString('en-IN', { hour12: false });
       setLogs((prev) => [
-        `[${ts}] Reading Table D2: Parsing gross scheduled generation, PAFM and free power...`,
+        `[${ts}] Reading Table D2: Parsing gross scheduled generation, PAFM and free power…`,
         ...prev,
       ]);
     }, 1200);
@@ -89,7 +89,7 @@ export default function ReaDraftingCorridor3D({
       setAnimatedStage(3);
       const ts = new Date().toLocaleTimeString('en-IN', { hour12: false });
       setLogs((prev) => [
-        `[${ts}] Calculating multi-beneficiary entitlement matrix across 9 Northern Region Discoms...`,
+        `[${ts}] Calculating multi-beneficiary entitlement matrix across 9 Northern Region Discoms…`,
         ...prev,
       ]);
     }, 2500);
@@ -98,7 +98,7 @@ export default function ReaDraftingCorridor3D({
       setAnimatedStage(4);
       const ts = new Date().toLocaleTimeString('en-IN', { hour12: false });
       setLogs((prev) => [
-        `[${ts}] Executing CERC Tariff Engine: Capacity Charge (Reg 42) & ECR (Reg 43)...`,
+        `[${ts}] Executing CERC Tariff Engine: Capacity Charge (Reg 42) & ECR (Reg 43)…`,
         ...prev,
       ]);
     }, 4000);
@@ -234,7 +234,7 @@ export default function ReaDraftingCorridor3D({
             {running && <Loader2 size={13} className="animate-spin" style={{ animation: 'spin 1.5s linear infinite' }} />}
             {result && <Check size={13} strokeWidth={3} />}
             {error && <AlertCircle size={13} strokeWidth={3} />}
-            <span>{running ? 'Processing REA Pipeline...' : result ? 'Drafting Complete' : error ? 'Processing Error' : 'Corridor Ready'}</span>
+            <span>{running ? 'Processing REA Pipeline…' : result ? 'Drafting Complete' : error ? 'Processing Error' : 'Corridor Ready'}</span>
           </div>
 
           {onReset && !running && (
@@ -409,7 +409,7 @@ export default function ReaDraftingCorridor3D({
                 borderRadius: '12px',
                 padding: '14px',
                 position: 'relative',
-                transition: 'all 0.3s ease',
+                transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
                 boxShadow: isActive ? '0 0 16px rgba(56, 189, 248, 0.25)' : 'none',
               }}
             >
@@ -428,7 +428,7 @@ export default function ReaDraftingCorridor3D({
                       ? '#059669' 
                       : 'rgba(255, 255, 255, 0.08)',
                   boxShadow: isActive ? '0 0 10px #38bdf8' : 'none',
-                  transition: 'all 0.3s ease',
+                  transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
                 }}>
                   {isActive ? (
                     <Loader2 size={16} color="#ffffff" style={{ animation: 'spin 1.5s linear infinite' }} />

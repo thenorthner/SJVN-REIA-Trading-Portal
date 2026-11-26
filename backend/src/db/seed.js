@@ -13,6 +13,7 @@ import { ensureMasterDefaults } from '../mastersService.js';
 import { refreshLot } from '../services/recLedger.js';
 import { seedExchangeDesk } from './seedExchangeDesk.js';
 import { seedBilateralDesk } from './seedBilateralDesk.js';
+import { migrateTradingDeskVerticals } from './migrations/tradingDeskVerticals.js';
 import { seedRecDesk } from './seedRecDesk.js';
 
 // Market rates, "market events" and "market factors" used to be seeded here: ninety
@@ -329,6 +330,15 @@ try {
   seedRecDesk();
 } catch (e) {
   console.warn('REC desk seed skipped:', e.message);
+}
+
+// The exchange seed inserts the same trading clients as entities without a
+// vertical, so the column default made them REIA stakeholders. Those with no
+// REIA business go to the trading desk (the same fix runs on existing databases).
+try {
+  migrateTradingDeskVerticals(db);
+} catch (e) {
+  console.warn('Trading-desk verticals fix skipped:', e.message);
 }
 
 // Seeded means this seed's own administrator exists. Counting any user read the

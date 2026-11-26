@@ -52,7 +52,7 @@ const NRLDC_REFUND_COLS = [
   { key: 'from_date', label: 'Application From Date' },
   { key: 'to_date', label: 'Application To Date' },
   { key: 'applicant', label: 'Applicant' },
-  { key: 'refund_mwh_curtailment', label: 'Refund Mwh Due To Curtailment' },
+  { key: 'refund_mwh_curtailment', label: 'Refund MWh Due To Curtailment' },
   { key: 'refund_amt_curtailment', label: 'Refund Amount Due To Curtailment (Rs.)' },
   { key: 'refund_amt_waiver', label: 'Refund Amount Due To Waiver (Rs.)' },
   { key: 'refund_reason', label: 'Refund Reason' },
@@ -77,10 +77,10 @@ const NRLDC_LATEST_COLS = [
 ];
 
 const COMPENSATION_COLS = [
-  { key: 'delivery_date', label: 'Delivary Date' },
+  { key: 'delivery_date', label: 'Delivery Date' },
   { key: 'purchase_contract', label: 'Purchase Contract' },
-  { key: 'purchase_contracted_mwh', label: 'Purchase Contacted Value (MWh)' },
-  { key: 'scheduled_availability_mwh', label: 'Scheduled Availibility (MWh)' },
+  { key: 'purchase_contracted_mwh', label: 'Purchase Contracted Value (MWh)' },
+  { key: 'scheduled_availability_mwh', label: 'Scheduled Availability (MWh)' },
   { key: 'purchase_default_mwh', label: 'Purchase Side Default (MWh)' },
   { key: 'purchase_default_pct', label: 'Purchase Side Default %' },
   { key: 'purchase_compensation', label: 'Purchase Side Compensation (Rs.)' },
@@ -184,7 +184,7 @@ const BILATERAL_CONTRACT_COLS = [
   { key: 'start_date', label: 'Start Date' },
   { key: 'end_date', label: 'End Date' },
   { key: 'max_quantum_mw', label: 'Max Quantum (MW)' },
-  { key: 'rate_kwh', label: 'Rate (KWh)' },
+  { key: 'rate_kwh', label: 'Rate (Rs./kWh)' },
   { key: 'trading_margin', label: 'Trading Margin (Rs./KWh)' },
 ];
 
@@ -203,7 +203,7 @@ export const NrldcLatestRefundReport = page('nrldc-refund-latest', 'NRLDC Latest
   totalKeys: ['refund_amt_waiver', 'net_payable', 'received', 'refund_from_rldc'],
 });
 export const CompensationReconciliationReport = page('compensation-reconciliation', 'Compensation Reconciliation Report', COMPENSATION_COLS);
-export const TdsFormatReport = page('tds-format', 'TDS FORMAT REPORT', TDS_FORMAT_COLS);
+export const TdsFormatReport = page('tds-format', 'TDS Format Report', TDS_FORMAT_COLS);
 export const DailyScheduleReport = page('daily-schedule', 'Daily Schedule Report', DAILY_SCHEDULE_COLS);
 export const ImplementedScheduleSummaryReport = page('implemented-schedule', 'Implemented Schedule', IMPLEMENTED_SUMMARY_COLS, {
   totalKeys: ['seller_schedule_mwh', 'buyer_schedule_mwh'],

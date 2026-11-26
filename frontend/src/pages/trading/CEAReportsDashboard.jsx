@@ -32,10 +32,10 @@ export default function CEAReportsDashboard() {
         The platform holds no CEA data: there is no feed from CEA and no upload for its monthly reports. The CEA API endpoints
         are listed in the <Link to="/reports/api-details">API Details report</Link>; connecting one needs the server to reach cea.nic.in.
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(360px, 100%), 1fr))', gap: 16 }}>
         {CARDS.map(([title, what]) => (
           <NotHeld key={title} title={title}>
-            {what} Not loaded — the figures that used to be drawn here were typed in, not taken from CEA.
+            {what} Not loaded: this needs a CEA feed or an upload of CEA's monthly report.
           </NotHeld>
         ))}
       </div>

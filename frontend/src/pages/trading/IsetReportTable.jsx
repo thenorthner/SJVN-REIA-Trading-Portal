@@ -136,56 +136,6 @@ export default function IsetReportTable({
     w.print();
   }
 
-  const [showUploadModal, setShowUploadModal] = useState(false);
-  const [uploadData, setUploadData] = useState({ month: '', year: new Date().getFullYear(), file: null });
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
-
-  const isCea = kind.startsWith('cea-');
-
-  async function handleUpload(e) {
-    e.preventDefault();
-    setUploadError('');
-    if (!uploadData.file || !uploadData.month || !uploadData.year) {
-      setUploadError('Please select a file, month, and year.');
-      return;
-    }
-    const category = kind.includes('capacity') ? 'INSTALLED_CAPACITY' : 'POWER_SUPPLY';
-    
-    const formData = new FormData();
-    formData.append('file', uploadData.file);
-    formData.append('month', uploadData.month);
-    formData.append('year', uploadData.year);
-    formData.append('category', category);
-
-    setUploading(true);
-    try {
-      const token = localStorage.getItem('auth_token');
-      const res = await fetch('/api/iset-reports/upload-cea', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`
-        },
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Upload failed');
-      
-      // Reset and close
-      setShowUploadModal(false);
-      setUploadData({ month: '', year: new Date().getFullYear(), file: null });
-      // Reload table
-      setLoading(true);
-      const rowsData = await api.isetReports.list(kind);
-      setRows(Array.isArray(rowsData) ? rowsData : rowsData?.rows || []);
-      setLoading(false);
-    } catch (err) {
-      setUploadError(err.message);
-    } finally {
-      setUploading(false);
-    }
-  }
-
   // Header, zebra rows and export chrome all come from the shared .report-table
   // rules, so an ISET report and an ERP format report look like one grid.
   const colCount = columns.length + (showSr ? 1 : 0);
@@ -204,10 +154,13 @@ export default function IsetReportTable({
             Search:
             <input
               type="search"
+              name="report-search"
               className="input"
+              autoComplete="off"
+              spellCheck={false}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Filter these rows"
+              placeholder="Filter these rows…"
             />
           </label>
         </div>
@@ -229,8 +182,16 @@ export default function IsetReportTable({
                         onClick={() => toggleSort(c.key)}
                         aria-sort={sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                       >
-                        {c.label}
-                        <span className="sort-arrow">
+                        {/* The header text is a button so the sort works from the keyboard;
+                            the click on the cell itself still sorts for mouse users. */}
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); toggleSort(c.key); }}
+                          style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'inherit', cursor: 'pointer' }}
+                        >
+                          {c.label}
+                        </button>
+                        <span className="sort-arrow" aria-hidden="true">
                           {sortKey === c.key && sortDir === 'desc' ? '▼' : '▲'}
                         </span>
                       </th>
@@ -252,7 +213,11 @@ export default function IsetReportTable({
                   )}
                   {filtered.length === 0 ? (
                     <tr>
-                      <td className="empty-cell" colSpan={colCount}>{emptyText}</td>
+                      <td className="empty-cell" colSpan={colCount}>
+                        {rows.length && search.trim()
+                          ? 'No rows match this search. Clear the search box to see every row.'
+                          : emptyText}
+                      </td>
                     </tr>
                   ) : filtered.map((r, idx) => (
                     <tr key={r.id || idx}>
@@ -260,7 +225,9 @@ export default function IsetReportTable({
                       {columns.map((c) => (
                         // A column may render its own cell (a link to the record
                         // it names); exports still take the plain value.
-                        <td key={c.key}>{c.render ? c.render(r) : cellValue(r, c.key)}</td>
+                        <td key={c.key} className={typeof r?.[c.key] === 'number' ? 'num' : undefined}>
+                          {c.render ? c.render(r) : cellValue(r, c.key)}
+                        </td>
                       ))}
                     </tr>
                   ))}

@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { api } from '../../api/client.js';
 import { Card } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 function fmtCreated(s) {
   if (!s) return '—';
@@ -45,9 +46,9 @@ export default function ExchangeContractsSummary() {
   const navigate = useNavigate();
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [sortKey, setSortKey] = useState('created_at');
-  const [sortDir, setSortDir] = useState('desc');
+  const [search, setSearch] = useUrlState('q', '');
+  const [sortKey, setSortKey] = useUrlState('sort', 'created_at');
+  const [sortDir, setSortDir] = useUrlState('dir', 'desc');
 
   useEffect(() => {
     setLoading(true);
@@ -132,14 +133,18 @@ export default function ExchangeContractsSummary() {
   }
 
   const thStyle = {
-    background: '#101a2e',
-    color: '#fff',
+    background: 'var(--slate-100)',
+    color: 'var(--text)',
     padding: '10px 12px',
     fontWeight: 600,
     fontSize: 14.5,
-    cursor: 'pointer',
-    userSelect: 'none',
     whiteSpace: 'nowrap',
+    textAlign: 'left',
+    borderBottom: '1px solid var(--border)',
+  };
+  const sortBtnStyle = {
+    background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit',
+    textAlign: 'inherit', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4,
   };
 
   return (
@@ -154,14 +159,17 @@ export default function ExchangeContractsSummary() {
       <Card>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap', marginBottom: 14 }}>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportCsv}>CSV</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportExcel}>Excel</button>
-            <button type="button" className="btn btn-sm" style={exportBtnStyle} onClick={exportPdf}>PDF</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportCsv}>Export CSV</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportExcel}>Export Excel</button>
+            <button type="button" className="btn btn-sm btn-outline" onClick={exportPdf}>Print / PDF</button>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14.5 }}>
             Search:
             <input
               type="search"
+              name="contract_search"
+              autoComplete="off"
+              spellCheck={false}
               className="input"
               style={{ width: 220 }}
               value={search}
@@ -185,11 +193,18 @@ export default function ExchangeContractsSummary() {
                       ['ppa_no', 'PPA No/MOU No'],
                       ['created_at', 'Created On'],
                     ].map(([key, label]) => (
-                      <th key={key} style={thStyle} onClick={() => toggleSort(key)}>
-                        {label}{' '}
-                        <span style={{ opacity: sortKey === key ? 1 : 0.45 }}>
-                          {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
-                        </span>
+                      <th
+                        key={key}
+                        scope="col"
+                        style={thStyle}
+                        aria-sort={sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
+                      >
+                        <button type="button" style={sortBtnStyle} onClick={() => toggleSort(key)}>
+                          {label}
+                          <span aria-hidden="true" style={{ opacity: sortKey === key ? 1 : 0.45 }}>
+                            {sortKey === key && sortDir === 'asc' ? '▲' : '▼'}
+                          </span>
+                        </button>
                       </th>
                     ))}
                   </tr>
@@ -198,8 +213,14 @@ export default function ExchangeContractsSummary() {
                   {filtered.length === 0 ? (
                     <tr>
                       <td colSpan={4} style={{ padding: 24, textAlign: 'center', color: 'var(--slate-500)' }}>
-                        No exchange contracts yet.{' '}
-                        <Link to="/trading/exchange/create">Create one</Link>
+                        {rows.length > 0 ? (
+                          <>No contract matches “{search.trim()}”. Clear the search to see all {rows.length} contracts.</>
+                        ) : (
+                          <>
+                            No exchange contracts yet.{' '}
+                            <Link to="/trading/exchange/create">Create one</Link>
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filtered.map((r) => (
@@ -227,12 +248,3 @@ export default function ExchangeContractsSummary() {
     </div>
   );
 }
-
-const exportBtnStyle = {
-  background: '#3b82f6',
-  color: '#fff',
-  border: 'none',
-  borderRadius: 999,
-  padding: '6px 14px',
-  fontWeight: 600,
-};

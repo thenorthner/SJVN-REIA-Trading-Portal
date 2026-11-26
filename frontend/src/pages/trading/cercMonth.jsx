@@ -24,7 +24,7 @@ export function useCercMonth() {
     setError('');
     api.cercMarket.marketMonth(period || undefined)
       .then((d) => { if (live) setData(d); })
-      .catch((err) => { if (live) setError(err?.response?.data?.error || 'Could not load the CERC report.'); });
+      .catch((err) => { if (live) setError(err?.response?.data?.error || 'Could not load the CERC report. Reload the page to try again.'); });
     return () => { live = false; };
   }, [period]);
 
@@ -36,7 +36,7 @@ export function PeriodSelect({ data, onChange }) {
   return (
     <label className="elite-filter-label" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
       Report month
-      <select className="elite-select" value={data.period} onChange={(e) => onChange(e.target.value)}>
+      <select className="elite-select" name="report_month" value={data.period} onChange={(e) => onChange(e.target.value)}>
         {data.periods.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
       </select>
     </label>
@@ -48,7 +48,7 @@ export function NoReport() {
   return (
     <Card>
       <div className="audit-placeholder">
-        No CERC monthly market report has been loaded yet. Reports are fetched on the 15th and 25th, or from CERC Monthly Intelligence.
+        No CERC monthly market report has been loaded yet. Reports are fetched on the 15th and 25th, or with Fetch CERC Report on the CERC Monthly Report tab.
       </div>
     </Card>
   );

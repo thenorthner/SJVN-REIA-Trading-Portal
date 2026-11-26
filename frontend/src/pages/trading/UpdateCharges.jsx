@@ -84,7 +84,7 @@ export default function UpdateCharges() {
   async function lookupApplication() {
     const id = meta.application_id.trim();
     if (!id) {
-      setError('Enter Application Id first.');
+      setError('Enter the Application Id, then press Load.');
       return;
     }
     setBusy(true);
@@ -109,9 +109,9 @@ export default function UpdateCharges() {
       if (Array.isArray(data.charges) && data.charges.length) {
         setCharges(data.charges.map(withAmounts));
       }
-      setMessage(data.found ? 'Application details loaded.' : 'No matching application — enter details manually.');
+      setMessage(data.found ? 'Application details loaded.' : 'No application has this Id. Check the Id, or enter the details by hand.');
     } catch (err) {
-      setError(err.response?.data?.error || 'Lookup failed.');
+      setError(err.response?.data?.error || 'Could not look up this application. Check the Application Id and press Load again.');
     } finally {
       setBusy(false);
     }
@@ -129,7 +129,7 @@ export default function UpdateCharges() {
         ? `Charges loaded from the rate master${corridor ? ` (${corridor})` : ''} (NOAR path).`
         : `Charges loaded from the rate master${corridor ? ` (${corridor})` : ''}.`);
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to load charges.');
+      setError(err.response?.data?.error || 'Could not load charges from the rate master. Try again, or enter the charges by hand.');
     } finally {
       setBusy(false);
     }
@@ -144,27 +144,31 @@ export default function UpdateCharges() {
       await api.exchangeUpdateCharges.save({ ...meta, charges });
       setMessage('NOAR charge details saved.');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to save.');
+      setError(err.response?.data?.error || 'Could not save the charges. Check the figures and press Save Charges again.');
     } finally {
       setBusy(false);
     }
   }
 
   const th = {
-    background: '#33598d',
-    color: '#fff',
+    background: 'var(--primary-dark)',
+    // White on the dark-blue header band in both themes.
+    color: 'var(--dbim-white)',
     padding: '8px 6px',
     fontSize: 15,
     fontWeight: 600,
     textAlign: 'center',
-    border: '1px solid #2a4a75',
+    border: '1px solid var(--border)',
   };
   const td = { padding: '4px', border: '1px solid var(--slate-200)', fontSize: 15 };
   const inputStyle = { width: '100%', padding: '4px 6px', fontSize: 15, boxSizing: 'border-box' };
+  // Figures read down a right edge so the digits line up.
+  const numInput = { ...inputStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+  const numTd = { ...td, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
 
   function MetaLabel({ label, value }) {
     return (
-      <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 8, padding: '4px 0', fontSize: 14.5 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: 8, padding: '4px 0', fontSize: 14 }}>
         <span style={{ color: 'var(--slate-600)', fontWeight: 600 }}>{label}</span>
         <span>{value || '—'}</span>
       </div>
@@ -177,19 +181,19 @@ export default function UpdateCharges() {
 
       <Card>
         <form onSubmit={handleSave}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 28, marginBottom: 20 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 28, marginBottom: 20 }}>
             <div>
-              <Field label="Application Id">
+              <Field label="Application Id" htmlFor="uc-application-id">
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <input className="input" value={meta.application_id} onChange={(e) => setMetaField('application_id', e.target.value)} placeholder="e.g. PX20250527A1018" />
-                  <button type="button" className="btn btn-outline" onClick={lookupApplication} disabled={busy}>Load</button>
+                  <input className="input" id="uc-application-id" name="application_id" autoComplete="off" spellCheck={false} value={meta.application_id} onChange={(e) => setMetaField('application_id', e.target.value)} placeholder="e.g. PX20250527A1018…" />
+                  <button type="button" className="btn btn-outline" onClick={lookupApplication} disabled={busy} aria-label="Load application details">Load</button>
                 </div>
               </Field>
               <Field label="NOAR Approval Id">
-                <input className="input" value={meta.noar_approval_id} onChange={(e) => setMetaField('noar_approval_id', e.target.value)} />
+                <input className="input" name="noar_approval_id" autoComplete="off" spellCheck={false} value={meta.noar_approval_id} onChange={(e) => setMetaField('noar_approval_id', e.target.value)} />
               </Field>
               <Field label="SLDC Approval Id">
-                <input className="input" value={meta.sldc_approval_id} onChange={(e) => setMetaField('sldc_approval_id', e.target.value)} />
+                <input className="input" name="sldc_approval_id" autoComplete="off" spellCheck={false} value={meta.sldc_approval_id} onChange={(e) => setMetaField('sldc_approval_id', e.target.value)} />
               </Field>
             </div>
             <div>
@@ -206,12 +210,12 @@ export default function UpdateCharges() {
 
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, flexWrap: 'wrap', gap: 10 }}>
             <div className="form-section-header" style={{ margin: 0, flex: 1 }}>Application Charges</div>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <WriteOnly><button type="button" className="btn btn-sm" style={{ background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => loadCharges('NOAR')} disabled={busy}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <WriteOnly><button type="button" className="btn btn-outline btn-sm" onClick={() => loadCharges('NOAR')} disabled={busy}>
                 Load Charges from NOAR
               </button></WriteOnly>
-              <WriteOnly><button type="button" className="btn btn-sm" style={{ background: '#16a34a', color: '#fff', border: 'none' }} onClick={() => loadCharges('DEFAULT')} disabled={busy}>
-                Load Charges
+              <WriteOnly><button type="button" className="btn btn-outline btn-sm" onClick={() => loadCharges('DEFAULT')} disabled={busy}>
+                Load Charges from Rate Master
               </button></WriteOnly>
             </div>
           </div>
@@ -228,42 +232,42 @@ export default function UpdateCharges() {
                 </tr>
                 <tr>
                   <th style={th}>Quantity</th>
-                  <th style={th}>Rate (Rs)</th>
-                  <th style={th}>Amount (Rs)</th>
+                  <th style={th}>Rate (₹)</th>
+                  <th style={th}>Amount (₹)</th>
                   <th style={th}>Quantity</th>
-                  <th style={th}>Rate (Rs)</th>
-                  <th style={th}>Amount (Rs)</th>
+                  <th style={th}>Rate (₹)</th>
+                  <th style={th}>Amount (₹)</th>
                 </tr>
               </thead>
               <tbody>
                 {charges.map((row, idx) => (
                   <tr key={row.charge_head}>
                     <td style={{ ...td, fontWeight: 600, whiteSpace: 'nowrap' }}>{row.charge_head}</td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.seller_qty} onChange={(e) => updateCharge(idx, 'seller_qty', e.target.value)} /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.seller_rate} onChange={(e) => updateCharge(idx, 'seller_rate', e.target.value)} /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.seller_amount} readOnly /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.buyer_qty} onChange={(e) => updateCharge(idx, 'buyer_qty', e.target.value)} /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.buyer_rate} onChange={(e) => updateCharge(idx, 'buyer_rate', e.target.value)} /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.buyer_amount} readOnly /></td>
-                    <td style={td}><input type="date" style={inputStyle} value={row.applicable_date || ''} onChange={(e) => updateCharge(idx, 'applicable_date', e.target.value)} /></td>
-                    <td style={td}><input type="number" step="any" style={inputStyle} value={row.trader} onChange={(e) => updateCharge(idx, 'trader', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" inputMode="decimal" name={`seller_qty_${idx}`} autoComplete="off" aria-label={`${row.charge_head} seller quantity`} style={numInput} value={row.seller_qty} onChange={(e) => updateCharge(idx, 'seller_qty', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" inputMode="decimal" name={`seller_rate_${idx}`} autoComplete="off" aria-label={`${row.charge_head} seller rate`} style={numInput} value={row.seller_rate} onChange={(e) => updateCharge(idx, 'seller_rate', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" name={`seller_amount_${idx}`} aria-label={`${row.charge_head} seller amount (worked out)`} style={numInput} value={row.seller_amount} readOnly /></td>
+                    <td style={td}><input type="number" step="any" inputMode="decimal" name={`buyer_qty_${idx}`} autoComplete="off" aria-label={`${row.charge_head} buyer quantity`} style={numInput} value={row.buyer_qty} onChange={(e) => updateCharge(idx, 'buyer_qty', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" inputMode="decimal" name={`buyer_rate_${idx}`} autoComplete="off" aria-label={`${row.charge_head} buyer rate`} style={numInput} value={row.buyer_rate} onChange={(e) => updateCharge(idx, 'buyer_rate', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" name={`buyer_amount_${idx}`} aria-label={`${row.charge_head} buyer amount (worked out)`} style={numInput} value={row.buyer_amount} readOnly /></td>
+                    <td style={td}><input type="date" name={`applicable_date_${idx}`} autoComplete="off" aria-label={`${row.charge_head} charges applicable date`} style={inputStyle} value={row.applicable_date || ''} onChange={(e) => updateCharge(idx, 'applicable_date', e.target.value)} /></td>
+                    <td style={td}><input type="number" step="any" inputMode="decimal" name={`trader_${idx}`} autoComplete="off" aria-label={`${row.charge_head} trader`} style={numInput} value={row.trader} onChange={(e) => updateCharge(idx, 'trader', e.target.value)} /></td>
                   </tr>
                 ))}
                 <tr style={{ background: 'var(--slate-50)', fontWeight: 700 }}>
                   <td style={td}>Total</td>
                   <td style={td} colSpan={2} />
-                  <td style={td}>{totals.seller.toFixed(2)}</td>
+                  <td style={numTd}>{totals.seller.toFixed(2)}</td>
                   <td style={td} colSpan={2} />
-                  <td style={td}>{totals.buyer.toFixed(2)}</td>
+                  <td style={numTd}>{totals.buyer.toFixed(2)}</td>
                   <td style={td} />
-                  <td style={td}>{totals.trader.toFixed(2)}</td>
+                  <td style={numTd}>{totals.trader.toFixed(2)}</td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          {error && <div style={{ marginTop: 12, color: 'var(--on-red)', background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 14.5 }}>{error}</div>}
-          {message && <div style={{ marginTop: 12, color: 'var(--on-green)', background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 14.5 }}>{message}</div>}
+          {error && <div role="alert" style={{ marginTop: 12, color: 'var(--on-red)', background: 'var(--t-red-100)', padding: 10, borderRadius: 4, fontSize: 14 }}>{error}</div>}
+          {message && <div role="status" style={{ marginTop: 12, color: 'var(--on-green)', background: 'var(--t-green-100)', padding: 10, borderRadius: 4, fontSize: 14 }}>{message}</div>}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
             <WriteOnly><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save Charges'}</button></WriteOnly>

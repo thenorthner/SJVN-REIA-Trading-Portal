@@ -199,7 +199,7 @@ export default function ThermalTariffArchitectureDoc3D({
                     : 'transparent',
                   color: isActive ? '#60a5fa' : '#94a3b8',
                   boxShadow: isActive ? 'inset 0 0 0 1px rgba(59, 130, 246, 0.4)' : 'none',
-                  transition: 'all 0.15s ease',
+                  transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
                 }}
               >
                 <Icon size={14} />

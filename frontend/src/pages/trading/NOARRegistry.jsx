@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 // The SLDC / RLDC standing clearances on record, and what each one allows.
 //
@@ -38,6 +39,8 @@ function stateOf(noc) {
 
 const TONE = { ACTIVE: 'success', UPCOMING: 'primary', RENEWAL_DUE: 'warning', EXPIRED: 'danger', CANCELLED: 'neutral', UNKNOWN: 'neutral' };
 const LABEL = { ACTIVE: 'Active', UPCOMING: 'Not yet in force', RENEWAL_DUE: 'Renewal due', EXPIRED: 'Expired', CANCELLED: 'Cancelled', UNKNOWN: 'No validity on record' };
+// Numeric columns of the shared Table: right-aligned, figures in even widths.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
 const title = (s) => (s ? s.charAt(0) + s.slice(1).toLowerCase() : '');
 
 export default function NOARRegistry() {
@@ -47,7 +50,13 @@ export default function NOARRegistry() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [filters, setFilters] = useState({ q: '', state: '', validFrom: '', validTo: '' });
+  // The register's filters live in the address, so a reload or a shared link
+  // opens the same selection.
+  const [q, setQ] = useUrlState('q', '');
+  const [stateFilter, setStateFilter] = useUrlState('status', '');
+  const [validFrom, setValidFrom] = useUrlState('from', '');
+  const [validTo, setValidTo] = useUrlState('to', '');
+  const filters = useMemo(() => ({ q, state: stateFilter, validFrom, validTo }), [q, stateFilter, validFrom, validTo]);
   const [viewing, setViewing] = useState(null);
   const [detail, setDetail] = useState(null);
   const [clearance, setClearance] = useState(null);
@@ -102,8 +111,8 @@ export default function NOARRegistry() {
     { key: 'issuing_authority', header: 'Issued By', render: (r) => authorityName(r.issuing_authority) },
     { key: 'noc_valid_from', header: 'Validity From', render: (r) => fmtDate(r.noc_valid_from) },
     { key: 'noc_valid_to', header: 'Validity To', render: (r) => fmtDate(r.noc_valid_to) },
-    { key: 'total_quantum_mw', header: 'Quantum (MW)', render: (r) => fmtNumber(r.total_quantum_mw) },
-    { key: 'order_count', header: 'Order Lines', render: (r) => fmtNumber(r.order_count, 0) },
+    { key: 'total_quantum_mw', header: <span style={NUM}>Quantum (MW)</span>, render: (r) => <span style={NUM}>{fmtNumber(r.total_quantum_mw)}</span> },
+    { key: 'order_count', header: <span style={NUM}>Order Lines</span>, render: (r) => <span style={NUM}>{fmtNumber(r.order_count, 0)}</span> },
     {
       key: 'state',
       header: 'Status',
@@ -120,7 +129,7 @@ export default function NOARRegistry() {
     {
       key: 'actions',
       header: 'Actions',
-      render: (r) => <button type="button" className="btn btn-xs btn-outline" onClick={() => setViewing(r)}>View</button>,
+      render: (r) => <button type="button" className="btn btn-xs btn-outline" aria-label={`View clearance ${r.noc_reference_no}`} onClick={() => setViewing(r)}>View</button>,
     },
   ];
 
@@ -161,10 +170,10 @@ export default function NOARRegistry() {
       <Card title="Select a clearance" style={{ marginBottom: 20 }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 1fr 1fr', gap: 16, alignItems: 'end' }}>
           <Field label="NOC No. / client / authority">
-            <input type="search" className="input" placeholder="Search the register" value={filters.q} onChange={(e) => setFilters({ ...filters, q: e.target.value })} />
+            <input type="search" name="q" className="input" autoComplete="off" spellCheck={false} placeholder="e.g. NOC No. or client name…" value={filters.q} onChange={(e) => setQ(e.target.value)} />
           </Field>
           <Field label="Status">
-            <select className="input" value={filters.state} onChange={(e) => setFilters({ ...filters, state: e.target.value })}>
+            <select name="status" className="input" value={filters.state} onChange={(e) => setStateFilter(e.target.value)}>
               <option value="">All</option>
               <option value="ACTIVE">Active</option>
               <option value="UPCOMING">Not yet in force</option>
@@ -174,10 +183,10 @@ export default function NOARRegistry() {
             </select>
           </Field>
           <Field label="Valid from (on or after)">
-            <input type="date" className="input" value={filters.validFrom} onChange={(e) => setFilters({ ...filters, validFrom: e.target.value })} />
+            <input type="date" name="valid_from" className="input" value={filters.validFrom} onChange={(e) => setValidFrom(e.target.value)} />
           </Field>
           <Field label="Valid to (on or before)">
-            <input type="date" className="input" value={filters.validTo} onChange={(e) => setFilters({ ...filters, validTo: e.target.value })} />
+            <input type="date" name="valid_to" className="input" value={filters.validTo} onChange={(e) => setValidTo(e.target.value)} />
           </Field>
         </div>
       </Card>
@@ -196,7 +205,7 @@ export default function NOARRegistry() {
           <div style={{ display: 'grid', gap: 20 }}>
             <div>
               <h4 style={{ margin: '0 0 12px' }}>On record</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 14.5 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 15 }}>
                 <div><strong>Client:</strong> {viewing.client_name}</div>
                 <div><strong>NOAR ID:</strong> {viewing.noar_id || '—'}</div>
                 <div><strong>Issued by:</strong> {authorityName(viewing.issuing_authority)}</div>
@@ -247,7 +256,7 @@ export default function NOARRegistry() {
             <div>
               <h4 style={{ margin: '0 0 12px' }}>Terms the bid checks read for this client</h4>
               {clearance ? (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 14.5 }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, fontSize: 15 }}>
                   <div><strong>SLDC:</strong> {clearance.sldc_name || '—'}</div>
                   <div><strong>Standing clearance no.:</strong> {clearance.standing_clearance_no || '—'}</div>
                   <div><strong>T-GNA approved:</strong> {clearance.tgna_approved_mw != null ? `${fmtNumber(clearance.tgna_approved_mw)} MW` : '—'}</div>

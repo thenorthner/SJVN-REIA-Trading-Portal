@@ -2,16 +2,21 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api/client.js';
 import { PageHeader, Card } from '../../components/ui.jsx';
 import { useNavigate } from 'react-router-dom';
+import { ChevronDown, ChevronRight, Paperclip } from 'lucide-react';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { showAlert, askConfirm } from '../../lib/dialogs.js';
 
+// Only the groups the broadcast route (backend/src/routes/communications.js,
+// resolveRecipients) turns into recipients. Region groups were dropped: the
+// route sent a "region" broadcast to every user and client, whatever the region.
 const RECIPIENT_GROUPS = [
   {
     id: 'portfolio',
     label: 'By Portfolio',
     children: [
-      { id: 'client_sjvn', label: 'SJVN Limited (All Sites)' },
-      { id: 'client_ntpc', label: 'NTPC (Selected Sites)' },
-      { id: 'client_discom', label: 'State DISCOMs (Bulk)' }
+      { id: 'client_sjvn', label: 'SJVN Limited (Internal Users)' },
+      { id: 'client_ntpc', label: 'Sellers / Generators (Approved)' },
+      { id: 'client_discom', label: 'Buyers / State DISCOMs (Approved)' }
     ]
   },
   {
@@ -22,44 +27,41 @@ const RECIPIENT_GROUPS = [
       { id: 'role_plant', label: 'Plant Operators (Scheduling)' },
       { id: 'role_billing', label: 'Billing & Commercial' }
     ]
-  },
-  {
-    id: 'region',
-    label: 'By Regional Power Committee',
-    children: [
-      { id: 'reg_nrpc', label: 'NRPC (Northern)' },
-      { id: 'reg_wrpc', label: 'WRPC (Western)' },
-      { id: 'reg_srpc', label: 'SRPC (Southern)' }
-    ]
   }
 ];
 
 function TreeCheckbox({ node, selected, toggle }) {
   const isChecked = selected.includes(node.id);
   const [expanded, setExpanded] = useState(true);
+  const boxId = `bcast-group-${node.id}`;
 
   return (
     <div style={{ marginLeft: 20, marginTop: 5 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         {node.children && (
-          <button 
-            type="button" 
+          <button
+            type="button"
             onClick={() => setExpanded(!expanded)}
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: 15 }}
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${node.label}`}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 0, width: 18, color: 'inherit', display: 'inline-flex' }}
           >
-            {expanded ? '[-]' : '[+]'}
+            {expanded ? <ChevronDown size={16} aria-hidden="true" /> : <ChevronRight size={16} aria-hidden="true" />}
           </button>
         )}
-        {!node.children && <span style={{ width: 15 }}></span>}
-        <input 
-          type="checkbox" 
+        {!node.children && <span aria-hidden="true" style={{ width: 18 }}></span>}
+        <input
+          type="checkbox"
+          id={boxId}
+          name="broadcast-group"
+          value={node.id}
           checked={isChecked}
           onChange={() => toggle(node.id)}
         />
-        <span>{node.label}</span>
+        <label htmlFor={boxId} style={{ cursor: 'pointer' }}>{node.label}</label>
       </div>
       {expanded && node.children && (
-        <div style={{ borderLeft: '1px dashed var(--slate-100)', marginLeft: 8 }}>
+        <div style={{ borderLeft: '1px dashed var(--slate-200)', marginLeft: 8 }}>
           {node.children.map(child => (
             <TreeCheckbox key={child.id} node={child} selected={selected} toggle={toggle} />
           ))}
@@ -74,8 +76,9 @@ export default function InboxMailList() {
   const [messages, setMessages] = useState([]);
   const [selectedGroups, setSelectedGroups] = useState([]);
   const [selectedMessages, setSelectedMessages] = useState([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterDate, setFilterDate] = useState('');
+  // Search and date live in the URL so a reload or a shared link keeps them.
+  const [searchQuery, setSearchQuery] = useUrlState('q', '');
+  const [filterDate, setFilterDate] = useUrlState('date', '');
   const [expandedRow, setExpandedRow] = useState(null);
 
   useEffect(() => {
@@ -102,9 +105,9 @@ export default function InboxMailList() {
     );
   }
 
-  async function handleDelete() {
+  async function handleRemoveFromLog() {
     if (selectedMessages.length === 0) return;
-    if (!(await askConfirm(`Delete ${selectedMessages.length} message(s)?`))) return;
+    if (!(await askConfirm(`Remove ${selectedMessages.length} broadcast(s) from the log? They stay on the audit record; they are only hidden from your own list.`))) return;
 
     try {
       for (const msgId of selectedMessages) {
@@ -113,8 +116,8 @@ export default function InboxMailList() {
       setSelectedMessages([]);
       fetchInbox(); // Refresh
     } catch (error) {
-      console.error('Delete error', error);
-      showAlert('Error hiding messages');
+      console.error('Remove from log error', error);
+      showAlert('Could not remove the selected broadcasts from the log. Reload the page and try again.');
     }
   }
 
@@ -138,54 +141,61 @@ export default function InboxMailList() {
       <PageHeader title="Broadcast Log" subtitle="Broadcasts sent from Bulk Communications. Personal messages are in Mail." />
 
       {/* Top Action Bar */}
-      <Card style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--slate-50)' }}>
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button className="btn btn-primary" onClick={() => navigate('/trading/bulk-communications')}>[ New Broadcast ]</button>
-          <button className="btn" style={{ background: 'var(--surface)', border: '1px solid var(--slate-100)' }} onClick={() => fetchInbox()}>[ Refresh ]</button>
-          <button className="btn" style={{ background: 'var(--surface)', border: '1px solid var(--slate-100)' }} onClick={() => navigate('/trading/bulk-communications')}>[ Bulk Communications ]</button>
-          <button className="btn btn-danger" onClick={handleDelete} disabled={selectedMessages.length === 0}>[ Delete ]</button>
-        </div>
-        
-        <div style={{ display: 'flex', gap: 15, alignItems: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <strong>Date:</strong>
-            <input type="date" className="input" value={filterDate} onChange={e => setFilterDate(e.target.value)} />
+      <Card style={{ marginBottom: 20, background: 'var(--slate-50)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/trading/bulk-communications')}>New Broadcast</button>
+            <button type="button" className="btn btn-ghost" onClick={() => fetchInbox()}>Refresh</button>
+            <button type="button" className="btn btn-danger" onClick={handleRemoveFromLog} disabled={selectedMessages.length === 0}>
+              {selectedMessages.length > 0 ? `Remove ${selectedMessages.length} from Log` : 'Remove from Log'}
+            </button>
           </div>
-          <input 
-            type="text" 
-            className="input" 
-            placeholder="Search Subject..." 
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-          />
-          <button className="btn" style={{ background: 'var(--surface)', border: '1px solid var(--slate-100)' }} onClick={() => {}}>[ Search ]</button>
+
+          <div style={{ display: 'flex', gap: 15, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <label htmlFor="bcast-date" style={{ fontWeight: 700 }}>Date</label>
+              <input id="bcast-date" name="bcast-date" type="date" className="input" value={filterDate} onChange={e => setFilterDate(e.target.value)} />
+            </div>
+            {/* The list filters as you type, so there is no separate Search button. */}
+            <input
+              type="search"
+              name="bcast-search"
+              aria-label="Search by subject"
+              autoComplete="off"
+              className="input"
+              placeholder="Search subject…"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+            />
+          </div>
         </div>
       </Card>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 20 }}>
-        
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 20, alignItems: 'flex-start' }}>
+
         {/* Left Sidebar: Group Filter */}
+        <div style={{ flex: '1 1 260px', maxWidth: '100%' }}>
         <Card>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15, borderBottom: '1px solid var(--border)', paddingBottom: 10 }}>
             <h3 style={{ margin: 0, fontSize: 16 }}>Group Filters</h3>
           </div>
-          <div style={{ fontSize: 15, marginBottom: 10, color: 'var(--slate-500)' }}>
-            <span style={{ cursor: 'pointer', color: 'blue' }} onClick={() => { /* expand all */ }}>Open all</span> | <span style={{ cursor: 'pointer', color: 'blue' }} onClick={() => { /* collapse all */ }}>Close all</span>
-          </div>
-          <p style={{ fontSize: 14.5, color: 'var(--slate-600)' }}>Groups are shown below:</p>
-          <div style={{ maxHeight: '600px', overflowY: 'auto' }}>
+          <p style={{ fontSize: 14, color: 'var(--slate-600)', marginTop: 0 }}>Tick a group to show only broadcasts sent to it.</p>
+          <div role="group" aria-label="Recipient groups">
             {RECIPIENT_GROUPS.map(group => (
               <TreeCheckbox key={group.id} node={group} selected={selectedGroups} toggle={toggleGroup} />
             ))}
           </div>
         </Card>
+        </div>
 
         {/* Right Panel: Data Grid */}
+        <div style={{ flex: '999 1 480px', minWidth: 0 }}>
         <Card>
+          <div style={{ overflowX: 'auto' }}>
           <table className="table" style={{ width: '100%' }}>
             <thead>
               <tr style={{ background: 'var(--slate-100)' }}>
-                <th scope="col" style={{ width: 40 }}><input type="checkbox" onChange={e => setSelectedMessages(e.target.checked ? filteredMessages.map(m=>m.id) : [])} checked={filteredMessages.length > 0 && selectedMessages.length === filteredMessages.length} /></th>
+                <th scope="col" style={{ width: 40 }}><input type="checkbox" name="select-all" aria-label="Select every broadcast shown" onChange={e => setSelectedMessages(e.target.checked ? filteredMessages.map(m=>m.id) : [])} checked={filteredMessages.length > 0 && selectedMessages.length === filteredMessages.length} /></th>
                 <th scope="col">Subject</th>
                 <th scope="col">Sender</th>
                 <th scope="col">Date</th>
@@ -196,7 +206,9 @@ export default function InboxMailList() {
               {filteredMessages.length === 0 ? (
                 <tr>
                   <td colSpan="5" style={{ textAlign: 'center', padding: 40, color: 'var(--slate-500)' }}>
-                    Nothing found to display.
+                    {messages.length === 0
+                      ? 'No broadcasts have been sent yet. Use New Broadcast to send one.'
+                      : 'No broadcasts match these filters. Clear the date, the search or the group ticks to see them all.'}
                   </td>
                 </tr>
               ) : (
@@ -208,14 +220,24 @@ export default function InboxMailList() {
                   return (
                     <React.Fragment key={msg.id}>
                       <tr style={{ cursor: 'pointer', background: isExpanded ? 'var(--t-blue-50)' : 'var(--surface)' }}>
-                        <td><input type="checkbox" checked={selectedMessages.includes(msg.id)} onChange={() => toggleMessageSelection(msg.id)} /></td>
-                        <td onClick={() => setExpandedRow(isExpanded ? null : msg.id)} style={{ fontWeight: 500, color: 'var(--on-blue)' }}>
-                          {msg.subject}
+                        <td><input type="checkbox" name="select-broadcast" aria-label={`Select ${msg.subject}`} checked={selectedMessages.includes(msg.id)} onChange={() => toggleMessageSelection(msg.id)} /></td>
+                        <td style={{ fontWeight: 500 }}>
+                          <button
+                            type="button"
+                            className="btn-link"
+                            aria-expanded={isExpanded}
+                            onClick={() => setExpandedRow(isExpanded ? null : msg.id)}
+                            style={{ fontWeight: 500, textAlign: 'left' }}
+                          >
+                            {msg.subject}
+                          </button>
                         </td>
                         <td onClick={() => setExpandedRow(isExpanded ? null : msg.id)}>{msg.sender_name || msg.sender_id}</td>
                         <td onClick={() => setExpandedRow(isExpanded ? null : msg.id)}>{msg.sent_at.substring(0, 10)}</td>
                         <td style={{ textAlign: 'center' }} onClick={() => setExpandedRow(isExpanded ? null : msg.id)}>
-                          {attachments.length > 0 ? '' : ''}
+                          {attachments.length > 0
+                            ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Paperclip size={14} aria-hidden="true" />{attachments.length}</span>
+                            : <span aria-label="No attachments">—</span>}
                         </td>
                       </tr>
                       {isExpanded && (
@@ -245,7 +267,9 @@ export default function InboxMailList() {
               )}
             </tbody>
           </table>
+          </div>
         </Card>
+        </div>
       </div>
     </div>
   );

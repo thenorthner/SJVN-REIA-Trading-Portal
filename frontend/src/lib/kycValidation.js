@@ -190,3 +190,25 @@ export const TECHNOLOGY_OPTIONS = ['Solar', 'Wind', 'Hybrid', 'FDRE', 'Peak Powe
 export const SUPPLY_CRITERIA_OPTIONS = ['Round the Clock (RTC)', 'Peak', 'Off-peak', 'As Available', 'FDRE / Demand-following'];
 
 export const VERTICAL_LABELS = { REIA: 'REIA', HYDRO: 'Hydro Billing', THERMAL: 'Thermal Billing' };
+
+// Contact details on a client master (PIN, mobile, email). Kept apart from
+// KYC_RULES, which are statutory identifiers checked on every stakeholder.
+// The same rules live in backend/src/services/kycValidation.js.
+export const CONTACT_RULES = {
+  pin_code: { label: 'PIN Code', pattern: /^[1-9][0-9]{5}$/, html: '[1-9][0-9]{5}', example: '171301', rule: 'Exactly 6 digits, not starting with 0.' },
+  mobile: { label: 'Mobile No.', pattern: /^[6-9][0-9]{9}$/, html: '[6-9][0-9]{9}', example: '9876543210', rule: '10 digits starting with 6, 7, 8 or 9.' },
+  email: { label: 'Email', pattern: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, example: 'name@company.in', rule: 'A valid email address.' },
+};
+
+/** What is wrong with one contact value, or null. Blank is allowed. */
+export function contactProblem(field, value) {
+  const rule = CONTACT_RULES[field];
+  const v = String(value ?? '').trim();
+  if (!rule || !v) return null;
+  return rule.pattern.test(v) ? null : `${rule.label} "${v}": ${rule.rule}`;
+}
+
+/** Every contact problem in a form, for the submit popup. */
+export function contactProblems(form) {
+  return Object.keys(CONTACT_RULES).map((f) => contactProblem(f, form[f])).filter(Boolean);
+}

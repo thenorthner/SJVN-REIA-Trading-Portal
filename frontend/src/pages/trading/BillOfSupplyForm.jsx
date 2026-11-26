@@ -38,6 +38,8 @@ const EMPTY = {
   remarks: '',
 };
 
+const NUM = { textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+
 export default function BillOfSupplyForm() {
   const [form, setForm] = useState(() => ({ ...EMPTY, invoice_date: today() }));
   const [clients, setClients] = useState([]);
@@ -85,7 +87,7 @@ export default function BillOfSupplyForm() {
       setForm({ ...EMPTY, invoice_date: form.invoice_date });
       load();
     } catch (err) {
-      setMessage({ ok: false, text: err.response?.data?.error || 'Failed to record the bill of supply.' });
+      setMessage({ ok: false, text: err.response?.data?.error || 'The bill of supply was not recorded. Check the fields above and submit again.' });
     } finally {
       setBusy(false);
     }
@@ -100,7 +102,7 @@ export default function BillOfSupplyForm() {
       setMessage({ ok: true, text: `${row.bill_no} cancelled.` });
       load();
     } catch (err) {
-      setMessage({ ok: false, text: err.response?.data?.error || 'Failed to cancel.' });
+      setMessage({ ok: false, text: err.response?.data?.error || `${row.bill_no} was not cancelled. Refresh the list and try again.` });
     }
   }
 
@@ -115,7 +117,7 @@ export default function BillOfSupplyForm() {
         <form onSubmit={onSubmit}>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
             <Field label="Client Name" required>
-              <input list="bos-clients" className="input" required value={form.client_name}
+              <input list="bos-clients" className="input" name="client_name" autoComplete="off" required value={form.client_name}
                 onChange={(e) => {
                   const match = clients.find((c) => c.name === e.target.value);
                   setForm((f) => ({ ...f, client_name: e.target.value, client_id: match?.client_id || '' }));
@@ -124,33 +126,33 @@ export default function BillOfSupplyForm() {
                 {clients.map((c) => <option key={c.name} value={c.name} />)}
               </datalist>
             </Field>
-            <Field label="Seller Name"><input className="input" value={form.seller_name} onChange={(e) => set('seller_name', e.target.value)} /></Field>
-            <Field label="Buyer Name"><input className="input" value={form.buyer_name} onChange={(e) => set('buyer_name', e.target.value)} /></Field>
+            <Field label="Seller Name"><input className="input" name="seller_name" autoComplete="off" value={form.seller_name} onChange={(e) => set('seller_name', e.target.value)} /></Field>
+            <Field label="Buyer Name"><input className="input" name="buyer_name" autoComplete="off" value={form.buyer_name} onChange={(e) => set('buyer_name', e.target.value)} /></Field>
 
-            <Field label="Contract No"><input className="input" value={form.contract_no} onChange={(e) => set('contract_no', e.target.value)} /></Field>
+            <Field label="Contract No"><input className="input" name="contract_no" autoComplete="off" spellCheck={false} value={form.contract_no} onChange={(e) => set('contract_no', e.target.value)} /></Field>
             <Field label="Invoice Date" required>
-              <input type="date" className="input" required value={form.invoice_date} onChange={(e) => set('invoice_date', e.target.value)} />
+              <input type="date" className="input" name="invoice_date" required value={form.invoice_date} onChange={(e) => set('invoice_date', e.target.value)} />
             </Field>
             <Field label="Invoice Due Date">
-              <input type="date" className="input" min={form.invoice_date || undefined} value={form.invoice_due_date} onChange={(e) => set('invoice_due_date', e.target.value)} />
+              <input type="date" className="input" name="invoice_due_date" min={form.invoice_date || undefined} value={form.invoice_due_date} onChange={(e) => set('invoice_due_date', e.target.value)} />
             </Field>
 
             <Field label="Supply Period From" required>
-              <input type="date" className="input" required value={form.supply_from_date} onChange={(e) => set('supply_from_date', e.target.value)} />
+              <input type="date" className="input" name="supply_from_date" required value={form.supply_from_date} onChange={(e) => set('supply_from_date', e.target.value)} />
             </Field>
             <Field label="Supply Period To" required>
-              <input type="date" className="input" required min={form.supply_from_date || undefined} value={form.supply_to_date} onChange={(e) => set('supply_to_date', e.target.value)} />
+              <input type="date" className="input" name="supply_to_date" required min={form.supply_from_date || undefined} value={form.supply_to_date} onChange={(e) => set('supply_to_date', e.target.value)} />
             </Field>
-            <Field label="HSN Code"><input className="input" value={form.hsn_code} onChange={(e) => set('hsn_code', e.target.value)} /></Field>
+            <Field label="HSN Code"><input className="input" name="hsn_code" autoComplete="off" spellCheck={false} inputMode="numeric" value={form.hsn_code} onChange={(e) => set('hsn_code', e.target.value)} /></Field>
 
             <Field label="Description">
-              <input className="input" value={form.description} onChange={(e) => set('description', e.target.value)} />
+              <input className="input" name="description" autoComplete="off" value={form.description} onChange={(e) => set('description', e.target.value)} />
             </Field>
             <Field label="Quantity" required>
-              <input type="number" step="0.001" min="0.001" className="input" required value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
+              <input type="number" step="0.001" min="0.001" inputMode="decimal" autoComplete="off" className="input" name="quantity" required value={form.quantity} onChange={(e) => set('quantity', e.target.value)} />
             </Field>
             <Field label="Unit">
-              <select className="input" value={form.unit} onChange={(e) => set('unit', e.target.value)}>
+              <select className="input" name="unit" value={form.unit} onChange={(e) => set('unit', e.target.value)}>
                 <option value="MWh">MWh</option>
                 <option value="kWh">kWh</option>
                 <option value="MU">MU</option>
@@ -158,22 +160,22 @@ export default function BillOfSupplyForm() {
             </Field>
 
             <Field label="Rate (INR)" required>
-              <input type="number" step="0.01" min="0" className="input" required value={form.rate} onChange={(e) => set('rate', e.target.value)} />
+              <input type="number" step="0.01" min="0" inputMode="decimal" autoComplete="off" className="input" name="rate" required value={form.rate} onChange={(e) => set('rate', e.target.value)} />
             </Field>
             <Field label="Rebate (%)">
-              <input type="number" step="0.01" min="0" max="100" className="input" value={form.rebate_percent} onChange={(e) => set('rebate_percent', e.target.value)} />
+              <input type="number" step="0.01" min="0" max="100" inputMode="decimal" autoComplete="off" className="input" name="rebate_percent" value={form.rebate_percent} onChange={(e) => set('rebate_percent', e.target.value)} />
             </Field>
-            <Field label="Remarks"><input className="input" value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
+            <Field label="Remarks"><input className="input" name="remarks" autoComplete="off" value={form.remarks} onChange={(e) => set('remarks', e.target.value)} /></Field>
           </div>
 
-          <div style={{ marginTop: 14, padding: '10px 14px', background: 'var(--slate-50)', border: '1px solid var(--slate-200)', borderRadius: 8, display: 'flex', gap: 28, fontSize: 14.5 }}>
+          <div style={{ marginTop: 14, padding: '10px 14px', background: 'var(--slate-50)', border: '1px solid var(--slate-200)', borderRadius: 8, display: 'flex', flexWrap: 'wrap', gap: 28, fontSize: 15 }}>
             <div>
-              <div style={{ fontSize: 14.5, color: 'var(--slate-500)', textTransform: 'none' }}>Amount</div>
-              <strong style={{ fontSize: 16 }}>₹{fmtNumber(computed.amount, 2)}</strong>
+              <div style={{ fontSize: 14, color: 'var(--slate-500)', textTransform: 'none' }}>Amount</div>
+              <strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>₹{fmtNumber(computed.amount, 2)}</strong>
             </div>
             <div>
-              <div style={{ fontSize: 14.5, color: 'var(--slate-500)', textTransform: 'none' }}>After rebate</div>
-              <strong style={{ fontSize: 16 }}>₹{fmtNumber(computed.after, 2)}</strong>
+              <div style={{ fontSize: 14, color: 'var(--slate-500)', textTransform: 'none' }}>After rebate</div>
+              <strong style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>₹{fmtNumber(computed.after, 2)}</strong>
             </div>
             <div style={{ alignSelf: 'center', color: 'var(--slate-500)', fontSize: 15 }}>
               Quantity × rate, less the rebate — computed, not typed.
@@ -181,8 +183,8 @@ export default function BillOfSupplyForm() {
           </div>
 
           {message && (
-            <div style={{
-              marginTop: 12, padding: '10px 12px', borderRadius: 6, fontSize: 14.5,
+            <div role={message.ok ? 'status' : 'alert'} style={{
+              marginTop: 12, padding: '10px 12px', borderRadius: 6, fontSize: 15,
               background: message.ok ? 'var(--t-green-50)' : 'var(--t-red-50)',
               border: `1px solid ${message.ok ? 'var(--t-green-line)' : 'var(--t-red-line)'}`,
               color: message.ok ? 'var(--on-green)' : 'var(--on-red)',
@@ -191,7 +193,7 @@ export default function BillOfSupplyForm() {
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-outline" onClick={() => setForm({ ...EMPTY, invoice_date: today() })}>Clear</button>
-            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Submit'}</button>
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Record Bill of Supply'}</button>
           </div>
         </form>
       </Card>
@@ -202,30 +204,33 @@ export default function BillOfSupplyForm() {
           <button type="button" className="btn btn-sm btn-outline" onClick={load}>Refresh</button>
         </div>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
             <thead>
               <tr style={{ background: 'var(--slate-100)' }}>
                 {['Bill No', 'Client', 'Invoice Date', 'Supply Period', 'Qty', 'Rate', 'After Rebate', 'Status', ''].map((h) => (
-                  <th key={h} style={{ padding: '8px 10px', textAlign: 'left' }}>{h}</th>
+                  <th key={h} style={{ padding: '8px 10px', fontSize: 14, whiteSpace: 'nowrap', textAlign: ['Qty', 'Rate', 'After Rebate'].includes(h) ? 'right' : 'left' }}>
+                    {h || <span className="sr-only">Action</span>}
+                  </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
-                <tr><td colSpan={9} style={{ padding: 16, textAlign: 'center', color: 'var(--slate-500)' }}>No bills of supply yet.</td></tr>
+                <tr><td colSpan={9} style={{ padding: 16, textAlign: 'center', color: 'var(--slate-500)' }}>No bills of supply yet. Fill in the form above and record the first one.</td></tr>
               ) : rows.slice(0, 20).map((r) => (
                 <tr key={r.id} style={{ borderBottom: '1px solid var(--slate-200)' }}>
                   <td style={{ padding: '8px 10px', fontFamily: 'monospace', fontSize: 15 }}>{r.bill_no}</td>
                   <td style={{ padding: '8px 10px' }}>{r.client_name}</td>
                   <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{r.invoice_date}</td>
                   <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>{r.supply_from_date} → {r.supply_to_date}</td>
-                  <td style={{ padding: '8px 10px' }}>{fmtNumber(r.quantity, 3)} {r.unit}</td>
-                  <td style={{ padding: '8px 10px' }}>₹{fmtNumber(r.rate, 2)}</td>
-                  <td style={{ padding: '8px 10px' }}>₹{fmtNumber(r.amount_after_rebate, 2)}</td>
-                  <td style={{ padding: '8px 10px' }}><Badge type={r.status === 'ACTIVE' ? 'success' : 'danger'}>{r.status}</Badge></td>
+                  <td style={{ padding: '8px 10px', ...NUM }}>{fmtNumber(r.quantity, 3)} {r.unit}</td>
+                  <td style={{ padding: '8px 10px', ...NUM }}>₹{fmtNumber(r.rate, 2)}</td>
+                  <td style={{ padding: '8px 10px', ...NUM }}>₹{fmtNumber(r.amount_after_rebate, 2)}</td>
+                  <td style={{ padding: '8px 10px' }}>{/* A cancelled bill is closed, not something to act on: neutral, not red. */}
+                    <Badge type={r.status === 'ACTIVE' ? 'success' : 'neutral'}>{r.status}</Badge></td>
                   <td style={{ padding: '8px 10px' }}>
                     {r.status === 'ACTIVE' && (
-                      <button type="button" className="btn btn-sm btn-outline" onClick={() => onCancel(r)}>Cancel</button>
+                      <button type="button" className="btn btn-sm btn-outline" onClick={() => onCancel(r)} aria-label={`Cancel ${r.bill_no}`}>Cancel</button>
                     )}
                   </td>
                 </tr>

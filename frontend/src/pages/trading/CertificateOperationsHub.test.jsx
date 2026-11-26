@@ -13,7 +13,15 @@ const state = vi.hoisted(() => ({
 // The screen reads the desk's active portfolio from context.
 vi.mock('../../context/PortfolioContext.jsx', () => ({
   usePortfolios: () => ({ activeId: 'N1HP0PTC0850', portfolios: [] }),
-  PortfolioSelect: () => null,
+  // A plain select over two portfolio codes, so the filter can be driven.
+  PortfolioSelect: ({ id, name, value, onChange, includeAll }) => (
+    <select id={id} name={name} value={value ?? ''} onChange={(e) => onChange?.(e.target.value)}>
+      {includeAll && <option value="">-- All Portfolios --</option>}
+      <option value="N1HP0PTC0850">N1HP0PTC0850</option>
+      <option value="PF-EXEC-77">PF-EXEC-77</option>
+      <option value="TCL-CLIENT-9">TCL-CLIENT-9</option>
+    </select>
+  ),
 }));
 vi.mock('../../api/client.js', () => {
   const api = {
@@ -32,6 +40,17 @@ vi.mock('../../api/client.js', () => {
   return { api, default: api };
 });
 
+// The export writes a workbook; capture what it was handed instead of a file.
+const xlsx = vi.hoisted(() => ({ sheets: [], files: [] }));
+vi.mock('xlsx', () => ({
+  utils: {
+    aoa_to_sheet: (rows) => { xlsx.sheets.push(rows); return { rows }; },
+    book_new: () => ({}),
+    book_append_sheet: () => {},
+  },
+  writeFile: (_wb, name) => { xlsx.files.push(name); },
+}));
+
 const CertificateOperationsHub = (await import('./CertificateOperationsHub.jsx')).default;
 
 const REC_BID = {
@@ -48,6 +67,8 @@ beforeEach(() => {
   state.escertMeta = { registry_available: 4250, rec_types: ['ESCERT'] };
   state.calls = [];
   state.fail = null;
+  xlsx.sheets = [];
+  xlsx.files = [];
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -134,5 +155,87 @@ describe('certificate operations hub', () => {
     state.recBids = [];
     await render();
     expect(host.textContent).toMatch(/No REC bid has been raised yet/);
+  });
+
+  it('narrows the bid book by status, date and search, and exports what is shown', async () => {
+    state.recBids = [
+      REC_BID,
+      { ...REC_BID, id: 'RB-10', portfolio_code: 'PF-EXEC-77', status: 'EXECUTED', trade_date: '2026-10-02' },
+    ];
+    await render();
+    const rows = () => host.querySelectorAll('tbody tr').length;
+    expect(rows()).toBe(2);
+
+    const status = host.querySelector('select[name="status"]');
+    expect(status.options[0].textContent).toBe('All');
+    await setField(status, 'EXECUTED');
+    expect(rows()).toBe(1);
+    expect(host.querySelector('tbody').textContent).toMatch(/PF-EXEC-77/);
+    expect(host.querySelector('tbody').textContent).not.toMatch(/N1HP0PTC0850/);
+
+    await setField(status, 'ALL');
+    await setField(host.querySelector('input[name="to_date"]'), '2026-09-30');
+    expect(rows()).toBe(1);
+    expect(host.querySelector('tbody').textContent).not.toMatch(/PF-EXEC-77/);
+
+    await setField(host.querySelector('input[name="to_date"]'), '');
+    await setField(host.querySelector('input[name="search"]'), 'exec-77');
+    expect(rows()).toBe(1);
+
+    await clickText('Export to Excel');
+    expect(xlsx.files).toHaveLength(1);
+    const sheet = xlsx.sheets[0];
+    expect(sheet).toHaveLength(2); // header + the one row on screen
+    expect(sheet[1]).toContain('PF-EXEC-77');
+  });
+
+  it('narrows the bid book by portfolio, and keeps the date range to the bid book', async () => {
+    state.recBids = [
+      REC_BID,
+      { ...REC_BID, id: 'RB-10', portfolio_code: 'PF-EXEC-77', trade_date: '2026-10-02' },
+    ];
+    await render();
+    const rows = () => host.querySelectorAll('tbody tr').length;
+    expect(rows()).toBe(2);
+
+    const portfolio = host.querySelector('select[name="portfolio"]');
+    await setField(portfolio, 'PF-EXEC-77');
+    expect(rows()).toBe(1);
+    expect(host.querySelector('tbody').textContent).toMatch(/PF-EXEC-77/);
+    expect(host.querySelector('tbody').textContent).not.toMatch(/N1HP0PTC0850/);
+
+    await setField(portfolio, '');
+    expect(rows()).toBe(2);
+
+    expect(host.querySelector('input[name="from_date"]')).not.toBeNull();
+    for (const view of ['Registry Holdings', 'Clearing Obligations', 'Commercial Tax Ledger & Invoices']) {
+      await clickText(view);
+      expect(host.querySelector('input[name="from_date"]')).toBeNull();
+      expect(host.querySelector('input[name="to_date"]')).toBeNull();
+    }
+    await clickText('Bid Management');
+    expect(host.querySelector('input[name="from_date"]')).not.toBeNull();
+  });
+
+  it('finds a bid by the trading client the Portfolio filter names, not only by its exchange portfolio code', async () => {
+    state.recBids = [
+      REC_BID,
+      { ...REC_BID, id: 'RB-11', portfolio_code: 'IEXNDMC123', client_id: 'TCL-CLIENT-9' },
+    ];
+    await render();
+    await setField(host.querySelector('select[name="portfolio"]'), 'TCL-CLIENT-9');
+    expect(host.querySelectorAll('tbody tr').length).toBe(1);
+    expect(host.querySelector('tbody').textContent).toMatch(/IEXNDMC123/);
+  });
+
+  it('offers only the exchanges a bid actually goes to, and no dead Edit/Delete', async () => {
+    await render();
+    expect(host.querySelectorAll('tbody tr').length).toBe(1);
+    expect(host.querySelector('[aria-label^="Edit"], [title^="Edit"]')).toBeNull();
+    expect(host.querySelector('[aria-label^="Delete"], [title^="Delete"]')).toBeNull();
+    expect([...host.querySelectorAll('th')].map((th) => th.textContent)).not.toContain('Modify');
+    await clickText('Create New Bid');
+    const exchange = host.querySelector('select[name="exchange"]:not(#certificateoperationshub-exchange)');
+    expect([...exchange.options].map((o) => o.value)).toEqual(['IEX', 'PXIL']);
   });
 });

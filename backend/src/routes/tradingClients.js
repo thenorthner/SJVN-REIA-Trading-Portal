@@ -4,6 +4,7 @@ import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { TRADING_CLIENT_ROLES, clientScope, mayUseClient } from '../services/tradingClientScope.js';
+import { contactProblem } from '../services/kycValidation.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -53,6 +54,28 @@ router.get('/:id', requireRole(...REGISTER_READ), (req, res) => {
 const CLIENT_TYPES = ['GENERATOR', 'DISCOM', 'TRADER', 'C&I', 'OTHER'];
 const RISK_RATINGS = ['LOW', 'MEDIUM', 'HIGH'];
 
+// Contact details on the client master. Each is optional; a value given is
+// trimmed and must look like what it claims to be. A blank becomes null.
+const CONTACT_FIELDS = ['contact_person', 'address', 'pin_code', 'mobile', 'email'];
+function readContact(body, errors) {
+  const out = {};
+  for (const f of CONTACT_FIELDS) {
+    if (!(f in body)) continue;
+    let v = body[f] == null ? '' : String(body[f]).trim();
+    if (f === 'mobile') v = v.replace(/[\s-]/g, '').replace(/^(\+91|0)(?=[6-9]\d{9}$)/, '');
+    if (f === 'pin_code') v = v.replace(/\s/g, '');
+    if (f === 'email') v = v.toLowerCase();
+    out[f] = v || null;
+  }
+  for (const f of ['pin_code', 'mobile', 'email']) {
+    const problem = contactProblem(f, out[f]);
+    if (problem) errors.push(problem);
+  }
+  if (out.contact_person && out.contact_person.length > 120) errors.push('Contact person name must be 120 characters or fewer');
+  if (out.address && out.address.length > 500) errors.push('Address must be 500 characters or fewer');
+  return out;
+}
+
 // 3. Create client
 router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   const b = req.body;
@@ -76,12 +99,15 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
     LIMIT 1
   `).get(String(b.name || '').trim());
   if (duplicate) errors.push('An active trading client with this name already exists');
+  const contact = readContact(b, errors);
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
 
   const id = newId('TCL');
   db.prepare(`
-    INSERT INTO trading_clients (id, entity_id, name, client_type, noc_valid_till, ppa_ref, exposure_limit, credit_limit, virtual_account_no, risk_rating, status, documents)
-    VALUES (@id, @entity_id, @name, @client_type, @noc_valid_till, @ppa_ref, @exposure_limit, @credit_limit, @virtual_account_no, @risk_rating, 'ACTIVE', @documents)
+    INSERT INTO trading_clients (id, entity_id, name, client_type, noc_valid_till, ppa_ref, exposure_limit, credit_limit, virtual_account_no, risk_rating, status, documents,
+      contact_person, address, pin_code, mobile, email)
+    VALUES (@id, @entity_id, @name, @client_type, @noc_valid_till, @ppa_ref, @exposure_limit, @credit_limit, @virtual_account_no, @risk_rating, 'ACTIVE', @documents,
+      @contact_person, @address, @pin_code, @mobile, @email)
   `).run({
     id,
     entity_id: b.entity_id || null,
@@ -94,6 +120,11 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
     virtual_account_no: van,
     risk_rating: b.risk_rating || 'MEDIUM',
     documents: b.documents ? JSON.stringify(b.documents) : null,
+    contact_person: contact.contact_person ?? null,
+    address: contact.address ?? null,
+    pin_code: contact.pin_code ?? null,
+    mobile: contact.mobile ?? null,
+    email: contact.email ?? null,
   });
   
   secureLogAudit(req, { action: 'CREATE', module: 'TRADING', entityType: 'trading_client', entityId: id, details: b });
@@ -105,7 +136,10 @@ router.put('/:id', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   const existing = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Client not found' });
   
-  const merged = { ...existing, ...req.body };
+  const contactErrors = [];
+  const contact = readContact(req.body || {}, contactErrors);
+  if (contactErrors.length) return res.status(400).json({ error: contactErrors[0], errors: contactErrors });
+  const merged = { ...existing, ...req.body, ...contact };
   const creditLimit = Number(merged.credit_limit ?? 0);
   if (!Number.isFinite(creditLimit) || creditLimit < 0) return res.status(400).json({ error: 'credit_limit must be a non-negative number' });
   merged.credit_limit = creditLimit;
@@ -121,7 +155,8 @@ router.put('/:id', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   if (duplicate) return res.status(400).json({ error: 'Another active trading client already uses this name' });
   db.prepare(`
     UPDATE trading_clients SET name=@name, client_type=@client_type, noc_valid_till=@noc_valid_till,
-      ppa_ref=@ppa_ref, exposure_limit=@exposure_limit, credit_limit=@credit_limit, virtual_account_no=@virtual_account_no, risk_rating=@risk_rating, status=@status
+      ppa_ref=@ppa_ref, exposure_limit=@exposure_limit, credit_limit=@credit_limit, virtual_account_no=@virtual_account_no, risk_rating=@risk_rating, status=@status,
+      contact_person=@contact_person, address=@address, pin_code=@pin_code, mobile=@mobile, email=@email
     WHERE id=@id
   `).run(merged);
   

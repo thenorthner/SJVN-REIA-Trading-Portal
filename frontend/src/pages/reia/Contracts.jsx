@@ -6,6 +6,7 @@ import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtCurrency, 
 import ContractWorkspace from '../../components/ContractWorkspace.jsx';
 import ContractBulkLoad from './ContractBulkLoad.jsx';
 import { PowerRoutingTree3D, routingPosition, shareMwOf } from '../../components/PowerRoutingTree3D.jsx';
+import FlowReveal from '../../components/FlowReveal.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { paymentTermsText, rebateText, lpsText, SECURITY_TYPES, paymentSecurityText } from '../../lib/contractRules.js';
 import { showAlert } from '../../lib/dialogs.js';
@@ -158,6 +159,24 @@ const PBG_TYPES = ['Bank Guarantee (BG)', 'Letter of Credit (LC)', 'Insurance Su
 
 const MAX_CONTRACT_PDF_MB = 25;
 
+// The optional terms folded under "Advanced terms" on the create and amend forms.
+// The fold opens itself when one of them holds a value or a check names one.
+const ADVANCED_KEYS = [
+  'trading_margin_per_mwh', 'pbg_amount', 'pbg_type', 'pbg_expiry',
+  'min_cuf_percent', 'cuf_shortfall_comp_pct', 'banking_cycle_basis',
+  'peak_window_start', 'peak_window_end', 'min_peak_availability_percent', 'peak_penalty_per_mwh',
+];
+const ADVANCED_LABELS = [
+  reiaTerm('Trading Margin'), 'PBG / Security Amount', 'Security Type', 'Security Instrument Type', 'PBG Expiry Date',
+  'Min / Guaranteed CUF', 'CUF shortfall compensation', 'Banking cycle',
+  'Peak window', 'Min peak availability', 'Peak shortfall penalty',
+];
+const hasAdvancedValue = (f) => !!f && ADVANCED_KEYS.some((k) => f[k] !== '' && f[k] != null);
+const flagsAdvanced = (popup) => (popup?.items || []).some((it) => {
+  const label = String(it?.label || it?.field || '');
+  return ADVANCED_LABELS.some((l) => label.startsWith(l));
+}) || ADVANCED_LABELS.some((l) => String(popup?.title || '').startsWith(`Check ${l}`));
+
 // ₹2.40, not ₹2.4; ₹2.425 keeps its third decimal.
 const fmtTariff = (v) => (v == null || v === '' ? '—' : Number(v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 4 }));
 
@@ -187,6 +206,9 @@ export default function Contracts() {
   const [submitting, setSubmitting] = useState(false);
   // The one message on screen that has to be read: { tone, title, message, items }.
   const [popup, setPopup] = useState(null);
+  // The "Advanced terms" folds on the create and amend forms.
+  const [createAdvOpen, setCreateAdvOpen] = useState(false);
+  const [amendAdvOpen, setAmendAdvOpen] = useState(false);
   const [selected, setSelected] = useState(null);
   // The contract whose working file — milestones, documents, requests, notices — is open, and on which tab.
   const [workFile, setWorkFile] = useState(null);
@@ -205,6 +227,15 @@ export default function Contracts() {
   const openWorkFile = (contractId, tab) => api.contracts.get(contractId).then((c) => setWorkFile({ contract: c, tab })).catch(() => {});
   const [allocations, setAllocations] = useState([]);
   const [amendForm, setAmendForm] = useState(null);
+  // A fold never hides a term that is filled in or that a check points at: it
+  // opens with the form when one already holds a value, and on any popup naming one.
+  useEffect(() => { setCreateAdvOpen(showCreate && hasAdvancedValue(form)); }, [showCreate]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setAmendAdvOpen(hasAdvancedValue(amendForm)); }, [amendForm?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!flagsAdvanced(popup)) return;
+    if (showCreate) setCreateAdvOpen(true);
+    if (amendForm) setAmendAdvOpen(true);
+  }, [popup]); // eslint-disable-line react-hooks/exhaustive-deps
   const [requirements, setRequirements] = useState([]);
   const [syncMsg, setSyncMsg] = useState('');
   const [statusForm, setStatusForm] = useState(null);
@@ -707,15 +738,18 @@ export default function Contracts() {
   }
 
   const columns = [
+    // The contract type rides with its number (and is a filter above), keeping the list to seven columns.
     { key: 'contract_no', header: 'Contract No.', render: (r) => (
-      <span>{r.contract_no}{r.version > 1 && ' '}{r.version > 1 && <span style={{ marginLeft: 2, fontSize: 14, fontWeight: 700, color: 'var(--slate-500)' }}>v{r.version}</span>}</span>
+      <div>
+        <span>{r.contract_no}{r.version > 1 && ' '}{r.version > 1 && <span style={{ marginLeft: 2, fontSize: 14, fontWeight: 700, color: 'var(--slate-500)' }}>v{r.version}</span>}</span>
+        <div style={{ marginTop: 4 }}><Badge status={r.contract_type} /></div>
+      </div>
     ) },
-    { key: 'contract_type', header: 'Type', render: (r) => <Badge status={r.contract_type} /> },
     { key: 'party', header: 'Counterparty', render: (r) => r.seller_name || r.buyer_name || '-' },
     { key: 'capacity_mw', header: 'Capacity', render: (r) => (
       <div>
         <div style={{fontWeight: 600}}>{fmtNumber(r.capacity_mw)} MW</div>
-        {r.contract_type === 'PPA' && r.commissioned_capacity_mw > 0 && r.cod_date && <div style={{fontSize: 14.5, color:'#22c55e'}}>{fmtNumber(r.commissioned_capacity_mw)} MW COD</div>}
+        {r.contract_type === 'PPA' && r.commissioned_capacity_mw > 0 && r.cod_date && <div style={{fontSize: 14.5, color: 'var(--on-green-2)'}}>{fmtNumber(r.commissioned_capacity_mw)} MW COD</div>}
       </div>
     )},
     { key: 'tariff', header: 'Tariff', render: (r) => (
@@ -748,12 +782,8 @@ export default function Contracts() {
           : <span style={{ color: 'var(--slate-500)' }}>—</span>;
       },
     },
+    // The row's working file opens from its detail ("Open working file") and from each flag above.
     { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
-    {
-      key: 'file', header: '', render: (r) => (
-        <button type="button" className="btn btn-secondary btn-sm" onClick={(e) => { e.stopPropagation(); openWorkFile(r.id, 'OVERVIEW'); }}>Working file</button>
-      ),
-    },
   ];
 
   return (
@@ -763,13 +793,13 @@ export default function Contracts() {
         subtitle="Create, amend and track Contract Lifecycle, COD and Complex Tariffs"
         actions={
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-primary" disabled={pdfLoading} onClick={downloadContractPdf}>
+            <button type="button" className="btn btn-secondary" disabled={pdfLoading} onClick={downloadContractPdf}>
               {pdfLoading ? 'Preparing PDF…' : 'Download PDF Report'}
             </button>
             {actsAs(user, CAN_MAKE) && (
               <>
                 <button className="btn btn-secondary" onClick={() => setShowBulk(true)}>Load from Spreadsheet</button>
-                <button className="btn btn-secondary" onClick={() => setShowCreate(true)}>+ New Contract</button>
+                <button className="btn btn-primary" onClick={() => setShowCreate(true)}>+ New Contract</button>
               </>
             )}
           </div>
@@ -813,7 +843,7 @@ export default function Contracts() {
       </div>
 
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : 'No contracts found.'} />
+        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : 'No contracts found.'} />
       </Card>
 
       <ContractBulkLoad
@@ -837,14 +867,14 @@ export default function Contracts() {
               {form.contract_type === 'PPA' ? (
                 <Field label="Seller">
                   <select required value={form.seller_id} onChange={(e) => setForm({ ...form, seller_id: e.target.value })}>
-                    <option value="">Select seller...</option>
+                    <option value="">Select seller…</option>
                     {sellers.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.parent_name ? 'SPV' : 'Parent'})</option>)}
                   </select>
                 </Field>
               ) : (
                 <Field label="Buyer">
                   <select required value={form.buyer_id} onChange={(e) => setForm({ ...form, buyer_id: e.target.value })}>
-                    <option value="">Select buyer...</option>
+                    <option value="">Select buyer…</option>
                     {buyers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </Field>
@@ -877,7 +907,7 @@ export default function Contracts() {
                   {projectTypes.map((pt) => (
                     <option key={pt} value={pt}>{pt}</option>
                   ))}
-                  <option value="__NEW__">+ Add New Project Type...</option>
+                  <option value="__NEW__">+ Add New Project Type…</option>
                 </select>
                 {showAddProjectType && (
                   <div style={{ marginTop: 8, padding: 12, background: 'var(--slate-50)', borderRadius: 6, border: '1px solid var(--slate-300)' }}>
@@ -897,7 +927,7 @@ export default function Contracts() {
                         disabled={newProjectTypeSaving || !newProjectTypeLabel.trim()}
                         onClick={handleCreateNewProjectType}
                       >
-                        {newProjectTypeSaving ? 'Saving...' : 'Save & Select'}
+                        {newProjectTypeSaving ? 'Saving…' : 'Save & Select'}
                       </button>
                     </div>
                   </div>
@@ -918,17 +948,6 @@ export default function Contracts() {
                 </select>
               </Field>
               <Field label="Base Tariff (₹/unit)"><input required type="number" step="0.01" value={form.tariff_per_unit} onChange={(e) => setForm({ ...form, tariff_per_unit: e.target.value })} /></Field>
-              {form.contract_type === 'PSA' && (
-                <Field label={reiaTerm('Trading Margin (₹/MWh) — optional')}>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="Blank = global default (₹70/MWh)"
-                    value={form.trading_margin_per_mwh}
-                    onChange={(e) => setForm({ ...form, trading_margin_per_mwh: e.target.value })}
-                  />
-                </Field>
-              )}
               <Field label="Billing Cycle">
                 <select value={form.billing_cycle} onChange={(e) => setForm({ ...form, billing_cycle: e.target.value })}>
                   <option value="MONTHLY">Monthly</option>
@@ -940,17 +959,10 @@ export default function Contracts() {
           </div>
 
           <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-            <h4 style={{ margin: '0 0 12px 0' }}>3. Tenure & Payment Security</h4>
+            <h4 style={{ margin: '0 0 12px 0' }}>3. Tenure</h4>
             <div className="form-grid">
               <Field label="Tenure Start"><input required type="date" value={form.tenure_start} onChange={(e) => setForm({ ...form, tenure_start: e.target.value })} /></Field>
               <Field label="Tenure End"><input required type="date" value={form.tenure_end} onChange={(e) => setForm({ ...form, tenure_end: e.target.value })} /></Field>
-              <Field label="PBG / Security Amount (₹)"><input type="number" value={form.pbg_amount} onChange={(e) => setForm({ ...form, pbg_amount: e.target.value })} /></Field>
-              <Field label="Security Type">
-                <select value={form.pbg_type} onChange={(e) => setForm({ ...form, pbg_type: e.target.value })}>
-                  <option value="">Select instrument…</option>
-                  {PBG_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
-              </Field>
             </div>
           </div>
           <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
@@ -1011,53 +1023,6 @@ export default function Contracts() {
             </div>
           </div>
 
-          {['Solar', 'Wind', 'Hybrid', 'FDRE'].includes(form.project_type) && (
-          <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-            <h4 style={{ margin: '0 0 12px 0', color: 'var(--on-blue)' }}>4b. CUF Performance Threshold</h4>
-            <div className="form-grid">
-              <Field label="Min / Guaranteed CUF (%)">
-                <input type="number" step="0.01" min="0" max="100" placeholder={form.contract_type === 'PPA' ? 'As the PPA guarantees — needed to make it ACTIVE' : 'Blank = master default'} value={form.min_cuf_percent || ''} onChange={(e) => setForm({ ...form, min_cuf_percent: e.target.value })} />
-              </Field>
-              <Field label="CUF shortfall compensation (% of tariff)">
-                <input type="number" step="0.01" min="0" max="200" placeholder="As the PPA says, e.g. 50 (SECI) or 25 — blank = master" value={form.cuf_shortfall_comp_pct || ''} onChange={(e) => setForm({ ...form, cuf_shortfall_comp_pct: e.target.value })} />
-              </Field>
-              {form.contract_type === 'PPA' && (
-                <Field label="Banking cycle">
-                  <select value={form.banking_cycle_basis || ''} onChange={(e) => setForm({ ...form, banking_cycle_basis: e.target.value })}>
-                    <option value="">Master default (Monthly — GEOA Rules 2022)</option>
-                    <option value="MONTHLY">Monthly</option>
-                    <option value="SEASONAL">Seasonal (Apr–Sep / Oct–Mar)</option>
-                    <option value="ANNUAL">Annual (financial year)</option>
-                  </select>
-                </Field>
-              )}
-            </div>
-            <p style={{ fontSize: 15, color: 'var(--slate-500)', margin: '8px 0 0' }}>
-              CUF is assessed over the contract year. If the year's CUF (from energy data, deemed generation counted) is below this threshold, the year-end true-up charges shortfall MWh × tariff × the compensation % above.
-            </p>
-            <h4 style={{ margin: '16px 0 12px 0', color: 'var(--on-blue)' }}>4c. Peak Availability Obligation</h4>
-            <div className="form-grid">
-              <Field label="Peak window from">
-                <input type="time" value={form.peak_window_start || ''} onChange={(e) => setForm({ ...form, peak_window_start: e.target.value })} />
-              </Field>
-              <Field label="Peak window to">
-                <input type="time" value={form.peak_window_end || ''} onChange={(e) => setForm({ ...form, peak_window_end: e.target.value })} />
-              </Field>
-              <Field label="Min peak availability (%)">
-                <input type="number" step="0.01" min="0" max="100" placeholder="Blank = no peak obligation" value={form.min_peak_availability_percent || ''} onChange={(e) => setForm({ ...form, min_peak_availability_percent: e.target.value })} />
-              </Field>
-              <Field label="Peak shortfall penalty (₹/MWh)">
-                <input type="number" step="0.01" min="0" placeholder="Blank = master rate, else tariff" value={form.peak_penalty_per_mwh || ''} onChange={(e) => setForm({ ...form, peak_penalty_per_mwh: e.target.value })} />
-              </Field>
-            </div>
-            <p style={{ fontSize: 15, color: 'var(--slate-500)', margin: '8px 0 0' }}>
-              A peak-power or FDRE PSA buys energy when the system needs it. Leave the minimum blank and this contract
-              carries no peak obligation — nothing is charged on it. With one set, a month whose reported peak-window
-              availability falls short is billed shortfall % × capacity × peak hours × rate.
-            </p>
-          </div>
-          )}
-
           <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
             <h4 style={{ margin: '0 0 12px 0' }}>5. Contract Document</h4>
             <div className="form-grid">
@@ -1071,6 +1036,78 @@ export default function Contracts() {
                 : 'Mandatory. A contract cannot be created — or later marked SIGNED / ACTIVE — without its agreement PDF on file.'}
             </p>
           </div>
+
+          <details className="calm-more" open={createAdvOpen} onToggle={(e) => setCreateAdvOpen(e.currentTarget.open)}>
+            <summary>Advanced terms <small>CUF, peak, banking, security — only if the contract has them</small></summary>
+            <div className="calm-more-body">
+              <div className="form-grid">
+                {form.contract_type === 'PSA' && (
+                  <Field label={reiaTerm('Trading Margin (₹/MWh) — optional')}>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="Blank = global default (₹70/MWh)"
+                      value={form.trading_margin_per_mwh}
+                      onChange={(e) => setForm({ ...form, trading_margin_per_mwh: e.target.value })}
+                    />
+                  </Field>
+                )}
+                <Field label="PBG / Security Amount (₹)"><input type="number" value={form.pbg_amount} onChange={(e) => setForm({ ...form, pbg_amount: e.target.value })} /></Field>
+                <Field label="Security Type">
+                  <select value={form.pbg_type} onChange={(e) => setForm({ ...form, pbg_type: e.target.value })}>
+                    <option value="">Select instrument…</option>
+                    {PBG_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>
+                </Field>
+              </div>
+              {['Solar', 'Wind', 'Hybrid', 'FDRE'].includes(form.project_type) && (
+                <>
+                  <h4 style={{ margin: '16px 0 12px 0', color: 'var(--on-blue)' }}>CUF Performance Threshold</h4>
+                  <div className="form-grid">
+                    <Field label="Min / Guaranteed CUF (%)">
+                      <input type="number" step="0.01" min="0" max="100" placeholder={form.contract_type === 'PPA' ? 'As the PPA guarantees — needed to make it ACTIVE' : 'Blank = master default'} value={form.min_cuf_percent || ''} onChange={(e) => setForm({ ...form, min_cuf_percent: e.target.value })} />
+                    </Field>
+                    <Field label="CUF shortfall compensation (% of tariff)">
+                      <input type="number" step="0.01" min="0" max="200" placeholder="As the PPA says, e.g. 50 (SECI) or 25 — blank = master" value={form.cuf_shortfall_comp_pct || ''} onChange={(e) => setForm({ ...form, cuf_shortfall_comp_pct: e.target.value })} />
+                    </Field>
+                    {form.contract_type === 'PPA' && (
+                      <Field label="Banking cycle">
+                        <select value={form.banking_cycle_basis || ''} onChange={(e) => setForm({ ...form, banking_cycle_basis: e.target.value })}>
+                          <option value="">Master default (Monthly — GEOA Rules 2022)</option>
+                          <option value="MONTHLY">Monthly</option>
+                          <option value="SEASONAL">Seasonal (Apr–Sep / Oct–Mar)</option>
+                          <option value="ANNUAL">Annual (financial year)</option>
+                        </select>
+                      </Field>
+                    )}
+                  </div>
+                  <p style={{ fontSize: 15, color: 'var(--slate-500)', margin: '8px 0 0' }}>
+                    CUF is assessed over the contract year. If the year's CUF (from energy data, deemed generation counted) is below this threshold, the year-end true-up charges shortfall MWh × tariff × the compensation % above.
+                  </p>
+                  <h4 style={{ margin: '16px 0 12px 0', color: 'var(--on-blue)' }}>Peak Availability Obligation</h4>
+                  <div className="form-grid">
+                    <Field label="Peak window from">
+                      <input type="time" value={form.peak_window_start || ''} onChange={(e) => setForm({ ...form, peak_window_start: e.target.value })} />
+                    </Field>
+                    <Field label="Peak window to">
+                      <input type="time" value={form.peak_window_end || ''} onChange={(e) => setForm({ ...form, peak_window_end: e.target.value })} />
+                    </Field>
+                    <Field label="Min peak availability (%)">
+                      <input type="number" step="0.01" min="0" max="100" placeholder="Blank = no peak obligation" value={form.min_peak_availability_percent || ''} onChange={(e) => setForm({ ...form, min_peak_availability_percent: e.target.value })} />
+                    </Field>
+                    <Field label="Peak shortfall penalty (₹/MWh)">
+                      <input type="number" step="0.01" min="0" placeholder="Blank = master rate, else tariff" value={form.peak_penalty_per_mwh || ''} onChange={(e) => setForm({ ...form, peak_penalty_per_mwh: e.target.value })} />
+                    </Field>
+                  </div>
+                  <p style={{ fontSize: 15, color: 'var(--slate-500)', margin: '8px 0 0' }}>
+                    A peak-power or FDRE PSA buys energy when the system needs it. Leave the minimum blank and this contract
+                    carries no peak obligation — nothing is charged on it. With one set, a month whose reported peak-window
+                    availability falls short is billed shortfall % × capacity × peak hours × rate.
+                  </p>
+                </>
+              )}
+            </div>
+          </details>
 
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowCreate(false)}>Cancel</button>
@@ -1103,7 +1140,7 @@ export default function Contracts() {
                   <tr><td>Total Capacity</td><td>{fmtNumber(selected.capacity_mw)} MW</td></tr>
                   <tr><td>Commissioned / COD</td><td>
                     {selected.contract_type === 'PSA' ? '— (a PSA has no plant of its own)' : selected.commissioned_capacity_mw > 0 ? (
-                      <span style={{color: '#22c55e', fontWeight: 600}}>{fmtNumber(selected.commissioned_capacity_mw)} MW (COD: {selected.cod_date || 'date not recorded'})</span>
+                      <span style={{color: 'var(--on-green-2)', fontWeight: 600}}>{fmtNumber(selected.commissioned_capacity_mw)} MW (COD: {selected.cod_date || 'date not recorded'})</span>
                     ) : (
                       <Badge status="PENDING" label="Not Commissioned" />
                     )}
@@ -1154,6 +1191,34 @@ export default function Contracts() {
             </div>
           </div>
           
+          {/* Action buttons */}
+          <div style={{ display: 'flex', gap: 12, margin: '0 0 24px', flexWrap: 'wrap' }}>
+            <button className="btn btn-primary" onClick={() => setWorkFile({ contract: selected, tab: 'MILESTONES' })}>
+              Documents, milestones, requests &amp; notices
+            </button>
+            {selected.status !== 'CLOSED' && (
+              <>
+                {stagesFor(selected.status).length > 0 && (
+                  <button className="btn btn-outline" onClick={() => {
+                    const next = stagesFor(selected.status);
+                    setStatusForm({
+                      status: next[0] || selected.status,
+                      remarks: '',
+                      termination_date: '',
+                      termination_ground: '',
+                      termination_reason: '',
+                    });
+                  }}>Update Lifecycle Stage</button>
+                )}
+                {actsAs(user, CAN_MAKE) && !['CLOSED', 'TERMINATED'].includes(selected.status) && (
+                  <button className="btn btn-outline" onClick={() => setAmendForm({ ...selected, effective_from: '', amendment_reason: '' })}>
+                    {['DRAFT', 'UNDER_NEGOTIATION'].includes(selected.status) ? 'Edit Draft' : 'Amend Contract'}
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+
           <h4 style={{ margin: '20px 0 12px 0', borderBottom: '1px solid var(--border)', paddingBottom: 8 }}>Project SPVs</h4>
           {selected.projects?.length > 0 ? (
             <Table columns={[{key:'name', header:'Project SPV'}, {key:'capacity', header:'Allocated (MW)', render: r=>r.allocated_capacity_mw}]} rows={selected.projects} />
@@ -1197,12 +1262,6 @@ export default function Contracts() {
             const spread = ppaRec && psaRec ? Math.round((Number(psaRec.tariff_per_unit) - Number(ppaRec.tariff_per_unit)) * 100) / 100 : null;
             return (
               <>
-                <PowerRoutingTree3D
-                  contract={selected}
-                  allocations={allocations}
-                  onRemoveAllocation={canMap ? handleRemoveAllocation : undefined}
-                  canMap={canMap}
-                />
                 {(() => {
                   // Splits already recorded to start later than the one shown above.
                   const upcoming = [...new Set(allocations.map((a) => a.effective_from).filter((d) => d && d > position.asOf))].sort();
@@ -1233,7 +1292,7 @@ export default function Contracts() {
                           const pick = sourceList.find((c) => c.id === e.target.value);
                           setAllocationForm({ ...allocationForm, [otherKey]: e.target.value, effective_from: allocationForm.from_touched ? allocationForm.effective_from : shareStart(pick) });
                         }}>
-                          <option value="">{isPpa ? 'Select PSA...' : 'Select PPA...'}</option>
+                          <option value="">{isPpa ? 'Select PSA…' : 'Select PPA…'}</option>
                           {candidates.map((c) => (
                             <option key={c.id} value={c.id}>{c.contract_no}{c.version > 1 ? ` v${c.version}` : ''} — {isPpa ? c.buyer_name : c.seller_name} · {c.project_type} · {fmtNumber(c.capacity_mw)} MW · ₹{c.tariff_per_unit}/unit · {c.status.replace(/_/g, ' ')}</option>
                           ))}
@@ -1279,7 +1338,7 @@ export default function Contracts() {
                     )}
                     <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                       <button type="submit" className="btn btn-primary btn-sm" disabled={allocSubmitting}>
-                        {allocSubmitting ? 'Saving...' : 'Save Map'}
+                        {allocSubmitting ? 'Saving…' : 'Save Map'}
                       </button>
                       <button type="button" className="btn btn-outline btn-sm" onClick={() => setAllocationForm(null)}>Cancel</button>
                     </div>
@@ -1352,7 +1411,7 @@ export default function Contracts() {
                         </p>
                       )}
                       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                        <button type="submit" className="btn btn-primary btn-sm" disabled={allocSubmitting}>{allocSubmitting ? 'Saving...' : 'Review new split'}</button>
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={allocSubmitting}>{allocSubmitting ? 'Saving…' : 'Review new split'}</button>
                         <button type="button" className="btn btn-outline btn-sm" onClick={() => setResplit(null)}>Cancel</button>
                       </div>
                     </form>
@@ -1374,37 +1433,24 @@ export default function Contracts() {
                     )}
                   </div>
                 )}
+                {/* The map of shares (and its "Remove share" buttons) comes last, one click away. */}
+                <div style={{ marginTop: 20 }}>
+                  <FlowReveal
+                    label="Show the PPA → PSA map"
+                    note={live.length ? `${live.length} share${live.length === 1 ? '' : 's'} in force` : 'no share in force'}
+                  >
+                    <PowerRoutingTree3D
+                      contract={selected}
+                      allocations={allocations}
+                      onRemoveAllocation={canMap ? handleRemoveAllocation : undefined}
+                      canMap={canMap}
+                    />
+                  </FlowReveal>
+                </div>
               </>
             );
           })()}
 
-          {/* Action buttons */}
-          <div style={{ display: 'flex', gap: 12, marginTop: 24, flexWrap: 'wrap' }}>
-            <button className="btn btn-primary" onClick={() => setWorkFile({ contract: selected, tab: 'MILESTONES' })}>
-              Documents, milestones, requests &amp; notices
-            </button>
-            {selected.status !== 'CLOSED' && (
-              <>
-                {stagesFor(selected.status).length > 0 && (
-                  <button className="btn btn-outline" onClick={() => {
-                    const next = stagesFor(selected.status);
-                    setStatusForm({
-                      status: next[0] || selected.status,
-                      remarks: '',
-                      termination_date: '',
-                      termination_ground: '',
-                      termination_reason: '',
-                    });
-                  }}>Update Lifecycle Stage</button>
-                )}
-                {actsAs(user, CAN_MAKE) && !['CLOSED', 'TERMINATED'].includes(selected.status) && (
-                  <button className="btn btn-outline" onClick={() => setAmendForm({ ...selected, effective_from: '', amendment_reason: '' })}>
-                    {['DRAFT', 'UNDER_NEGOTIATION'].includes(selected.status) ? 'Edit Draft' : 'Amend Contract'}
-                  </button>
-                )}
-              </>
-            )}
-          </div>
         </Modal>
       )}
 
@@ -1452,7 +1498,7 @@ export default function Contracts() {
             <div className="form-actions" style={{marginTop: 20}}>
               <button type="button" className="btn btn-ghost" onClick={() => setStatusForm(null)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={submitting || !stagesFor(selected?.status).length}>
-                {submitting ? 'Updating...' : 'Update Status'}
+                {submitting ? 'Updating…' : 'Update Status'}
               </button>
             </div>
           </form>
@@ -1527,17 +1573,6 @@ export default function Contracts() {
                 <Field label="Base Tariff (₹/unit)">
                   <input type="number" step="0.01" value={amendForm.tariff_per_unit ?? ''} onChange={(e) => setAmendForm({ ...amendForm, tariff_per_unit: e.target.value })} />
                 </Field>
-                {amendForm.contract_type === 'PSA' && (
-                  <Field label={reiaTerm('Trading Margin (₹/MWh)')}>
-                    <input
-                      type="number"
-                      step="0.01"
-                      placeholder="Blank = global default (₹70/MWh)"
-                      value={amendForm.trading_margin_per_mwh ?? ''}
-                      onChange={(e) => setAmendForm({ ...amendForm, trading_margin_per_mwh: e.target.value })}
-                    />
-                  </Field>
-                )}
                 <Field label="Billing Cycle">
                   <select value={amendForm.billing_cycle || 'MONTHLY'} onChange={(e) => setAmendForm({ ...amendForm, billing_cycle: e.target.value })}>
                     <option value="MONTHLY">Monthly</option>
@@ -1602,54 +1637,66 @@ export default function Contracts() {
               </div>
             </div>
 
-            {/* 4. Payment Security & Guarantees */}
-            <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-              <h4 style={{ margin: '0 0 12px 0', fontSize: 15 }}>4. Performance Security & Guarantee</h4>
-              <div className="form-grid">
-                <Field label="PBG / Security Amount (₹)">
-                  <input type="number" value={amendForm.pbg_amount ?? ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_amount: e.target.value })} />
-                </Field>
-                <Field label="Security Instrument Type">
-                  <select value={amendForm.pbg_type || ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_type: e.target.value })}>
-                    <option value="">Select instrument…</option>
-                    {PBG_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </Field>
-                <Field label="PBG Expiry Date">
-                  <input type="date" value={amendForm.pbg_expiry || ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_expiry: e.target.value })} />
-                </Field>
-              </div>
-            </div>
-
-            {/* 5. Performance / Technology Specific Parameters */}
-            {['Solar', 'Wind', 'Hybrid', 'FDRE'].includes(amendForm.project_type) && (
-              <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 16, marginBottom: 16 }}>
-                <h4 style={{ margin: '0 0 12px 0', fontSize: 15, color: 'var(--on-blue)' }}>5. CUF Performance Threshold</h4>
+            {/* Advanced terms: margin, guarantee and CUF — opens itself when any is filled in */}
+            <details className="calm-more" open={amendAdvOpen} onToggle={(e) => setAmendAdvOpen(e.currentTarget.open)}>
+              <summary>Advanced terms <small>CUF, peak, banking, security — only if the contract has them</small></summary>
+              <div className="calm-more-body">
+                <h4 style={{ margin: '8px 0 12px 0', fontSize: 15 }}>Performance Security & Guarantee</h4>
                 <div className="form-grid">
-                  <Field label="Min / Guaranteed CUF (%)">
-                    <input type="number" step="0.01" min="0" max="100" value={amendForm.min_cuf_percent ?? ''} onChange={(e) => setAmendForm({ ...amendForm, min_cuf_percent: e.target.value })} />
-                  </Field>
-                  <Field label="CUF shortfall compensation (% of tariff)">
-                    <input type="number" step="0.01" min="0" max="200" value={amendForm.cuf_shortfall_comp_pct ?? ''} onChange={(e) => setAmendForm({ ...amendForm, cuf_shortfall_comp_pct: e.target.value })} />
-                  </Field>
-                  {amendForm.contract_type === 'PPA' && (
-                    <Field label="Banking cycle">
-                      <select value={amendForm.banking_cycle_basis || ''} onChange={(e) => setAmendForm({ ...amendForm, banking_cycle_basis: e.target.value })}>
-                        <option value="">Master default (Monthly)</option>
-                        <option value="MONTHLY">Monthly</option>
-                        <option value="SEASONAL">Seasonal (Apr–Sep / Oct–Mar)</option>
-                        <option value="ANNUAL">Annual (financial year)</option>
-                      </select>
+                  {amendForm.contract_type === 'PSA' && (
+                    <Field label={reiaTerm('Trading Margin (₹/MWh)')}>
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Blank = global default (₹70/MWh)"
+                        value={amendForm.trading_margin_per_mwh ?? ''}
+                        onChange={(e) => setAmendForm({ ...amendForm, trading_margin_per_mwh: e.target.value })}
+                      />
                     </Field>
                   )}
+                  <Field label="PBG / Security Amount (₹)">
+                    <input type="number" value={amendForm.pbg_amount ?? ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_amount: e.target.value })} />
+                  </Field>
+                  <Field label="Security Instrument Type">
+                    <select value={amendForm.pbg_type || ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_type: e.target.value })}>
+                      <option value="">Select instrument…</option>
+                      {PBG_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                  </Field>
+                  <Field label="PBG Expiry Date">
+                    <input type="date" value={amendForm.pbg_expiry || ''} onChange={(e) => setAmendForm({ ...amendForm, pbg_expiry: e.target.value })} />
+                  </Field>
                 </div>
+                {['Solar', 'Wind', 'Hybrid', 'FDRE'].includes(amendForm.project_type) && (
+                  <>
+                    <h4 style={{ margin: '16px 0 12px 0', fontSize: 15, color: 'var(--on-blue)' }}>CUF Performance Threshold</h4>
+                    <div className="form-grid">
+                      <Field label="Min / Guaranteed CUF (%)">
+                        <input type="number" step="0.01" min="0" max="100" value={amendForm.min_cuf_percent ?? ''} onChange={(e) => setAmendForm({ ...amendForm, min_cuf_percent: e.target.value })} />
+                      </Field>
+                      <Field label="CUF shortfall compensation (% of tariff)">
+                        <input type="number" step="0.01" min="0" max="200" value={amendForm.cuf_shortfall_comp_pct ?? ''} onChange={(e) => setAmendForm({ ...amendForm, cuf_shortfall_comp_pct: e.target.value })} />
+                      </Field>
+                      {amendForm.contract_type === 'PPA' && (
+                        <Field label="Banking cycle">
+                          <select value={amendForm.banking_cycle_basis || ''} onChange={(e) => setAmendForm({ ...amendForm, banking_cycle_basis: e.target.value })}>
+                            <option value="">Master default (Monthly)</option>
+                            <option value="MONTHLY">Monthly</option>
+                            <option value="SEASONAL">Seasonal (Apr–Sep / Oct–Mar)</option>
+                            <option value="ANNUAL">Annual (financial year)</option>
+                          </select>
+                        </Field>
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
-            )}
+            </details>
 
             <div className="form-actions" style={{ marginTop: 20 }}>
               <button type="button" className="btn btn-ghost" onClick={() => setAmendForm(null)}>Cancel</button>
               <button type="submit" className="btn btn-primary" disabled={submitting}>
-                {submitting ? 'Submitting...' : (['DRAFT', 'UNDER_NEGOTIATION'].includes(amendForm.status) ? 'Save Draft Changes' : `Submit Amendment (Creates v${(amendForm.version || 1) + 1})`)}
+                {submitting ? 'Submitting…' : (['DRAFT', 'UNDER_NEGOTIATION'].includes(amendForm.status) ? 'Save Draft Changes' : `Submit Amendment (Creates v${(amendForm.version || 1) + 1})`)}
               </button>
             </div>
           </form>

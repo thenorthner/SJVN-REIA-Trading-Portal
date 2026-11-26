@@ -20,16 +20,16 @@ export default function GenericIsetReport({ kind: kindProp }) {
       .then((m) => {
         const cat = m?.catalogs?.[kind];
         if (!cat) {
-          setError(`Unknown report: ${kind}`);
+          setError(`There is no report called "${kind}". Pick the report again from the menu.`);
           return;
         }
         setMeta(cat);
       })
-      .catch(() => setError('Failed to load report metadata'));
+      .catch(() => setError('Could not load the report layout. Reload the page to try again.'));
   }, [kind]);
 
   if (error) {
-    return <div style={{ padding: 20, color: 'var(--red-deep)' }}>{error}</div>;
+    return <div role="alert" style={{ padding: 20, color: 'var(--red-deep)' }}>{error}</div>;
   }
   if (!meta) {
     return <div className="page-loading" style={{ padding: 20 }}>Loading…</div>;

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { v4 as uuidv4 } from 'uuid';
 import bcrypt from 'bcryptjs';
 import { catalogForEntityType, summarizeApprovals } from '../regulatoryApprovals.js';
+import { migrateTradingDeskVerticals } from './migrations/tradingDeskVerticals.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // SJVN_DB_PATH lets the test suite point at a throwaway database. Without it the
@@ -2585,6 +2586,15 @@ function migrateStandingClearanceSchema() {
   addColumn('trading_clients', 'clearance_approver', 'TEXT');
   addColumn('trading_clients', 'clearance_approver_designation', 'TEXT');
 
+  // Who to call and where to write: the Portfolio Profile on the bidding
+  // screen reads these, and the master never held them. Nullable — clients
+  // onboarded before this have none until someone fills them in.
+  addColumn('trading_clients', 'contact_person', 'TEXT');
+  addColumn('trading_clients', 'address', 'TEXT');
+  addColumn('trading_clients', 'pin_code', 'TEXT');
+  addColumn('trading_clients', 'mobile', 'TEXT');
+  addColumn('trading_clients', 'email', 'TEXT');
+
   // The bidding screen has always asked whether a bid is quoted EX-BUS (plant
   // terminal) or at the regional periphery, but never stored the answer. The
   // T-GNA check needs it, so persist it on the bid.
@@ -4593,6 +4603,13 @@ try {
   migrateGenerationAssets();
 } catch (e) {
   console.error('Database migration/seed failed:', e.message);
+}
+
+// Trading-desk clients that the column default made REIA stakeholders (25-Nov-2026).
+try {
+  migrateTradingDeskVerticals(db);
+} catch (e) {
+  console.error('Trading-desk verticals fix failed:', e.message);
 }
 
 export default db;

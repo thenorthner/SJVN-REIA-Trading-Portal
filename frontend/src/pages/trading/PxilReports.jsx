@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { PageHeader, Card, Table, Badge, Tabs, Tab, Field, StatCard, SampleDataNotice, fmtNumber } from '../../components/ui.jsx';
 
-// PXIL member reports — billing, Format-D, obligations and the live reverse
-// auction, pulled straight from PXIL rather than re-keyed.
+// PXIL member reports — billing, Format-D, obligations and the reverse
+// auctions open at the moment of the call, pulled straight from PXIL rather than re-keyed.
 //
 // Two things this screen refuses to hide:
 //
@@ -21,7 +22,7 @@ const TABS = [
   { key: 'format-d', label: 'Format-D' },
   { key: 'member-dor', label: 'Obligations (DOR)' },
   { key: 'trade-margin', label: 'Trade Margin' },
-  { key: 'reverse-auction', label: 'Reverse auction (live)' },
+  { key: 'reverse-auction', label: 'Reverse auction (open now)' },
 ];
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -30,13 +31,24 @@ const monthStart = () => `${new Date().toISOString().slice(0, 7)}-01`;
 const side = (v) => (v === 'B' ? 'Buy' : v === 'S' ? 'Sell' : v || '—');
 const money = (v) => (v == null ? '—' : fmtNumber(v, 2));
 
+// Figures sit right-aligned in tabular digits so a column of amounts can be
+// read down by place value. The shared Table has no align option, so the
+// header and the cell each carry it.
+const RIGHT = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+const numCol = (key, label, get = (r) => r[key]) => ({
+  key,
+  label,
+  header: <span style={RIGHT}>{label}</span>,
+  render: (r) => <span style={RIGHT}>{money(get(r))}</span>,
+});
+
 /** A value PXIL sent but we have not been able to verify reads as a warning, not a fact. */
 function Caveat({ children }) {
   return (
     <div role="note" style={{
-      background: 'var(--warning-bg, var(--t-amber-50))',
-      border: '1px solid var(--warning-border, var(--t-amber-100))',
-      color: 'var(--warning-text, #92400e)',
+      background: 'var(--t-amber-50)',
+      border: '1px solid var(--t-amber-line)',
+      color: 'var(--on-amber)',
       borderRadius: 6, padding: '10px 12px', marginBottom: 14, fontSize: 14.5,
     }}>
       {children}
@@ -46,8 +58,14 @@ function Caveat({ children }) {
 
 export default function PxilReports() {
   const [status, setStatus] = useState(null);
-  const [tab, setTab] = useState('tam-gtam');
-  const [range, setRange] = useState({ fromdate: monthStart(), todate: today() });
+  // Tab and period live in the address, so a reload or a shared link opens the
+  // same report. An unknown tab in the URL falls back to the first one rather
+  // than reaching the reverse-auction call by default.
+  const [rawTab, setTab] = useUrlState('tab', 'tam-gtam');
+  const tab = TABS.some((t) => t.key === rawTab) ? rawTab : 'tam-gtam';
+  const [fromdate, setFromdate] = useUrlState('from', monthStart());
+  const [todate, setTodate] = useUrlState('to', today());
+  const range = { fromdate, todate };
   const [result, setResult] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -73,7 +91,7 @@ export default function PxilReports() {
                 : await api.pxil.reverseAuction();
       setResult({ tab: which, data });
     } catch (err) {
-      setError(err.response?.data?.error || err.message || 'PXIL request failed');
+      setError(err.response?.data?.error || err.message || 'The PXIL request failed. Check the period and try again.');
     } finally {
       setLoading(false);
     }
@@ -88,7 +106,7 @@ export default function PxilReports() {
     <div>
       <PageHeader
         title="PXIL Member Reports"
-        subtitle="Billing, Format-D, day-wise obligations and the live reverse auction, read directly from PXIL."
+        subtitle="Billing, Format-D, day-wise obligations and the reverse auctions open now, as PXIL's member API returns them."
       />
 
       {stub && (
@@ -100,14 +118,14 @@ export default function PxilReports() {
           <StatCard
             label="Data source"
             value={status.mode === 'PXIL' ? 'Live PXIL' : 'Documented sample'}
-            tone={status.mode === 'PXIL' ? 'success' : 'warning'}
+            tone={status.mode === 'PXIL' ? 'green' : 'amber'}
           />
           <StatCard label="Endpoint" value={status.base_url?.replace(/^https?:\/\//, '') || '—'} hint={status.token_present ? 'Token configured' : 'No token configured'} />
-          <StatCard label="Portfolio" value={status.portfolio_id || 'Not set'} tone={status.portfolio_id ? 'default' : 'warning'} />
+          <StatCard label="Portfolio" value={status.portfolio_id || 'Not set'} tone={status.portfolio_id ? 'default' : 'amber'} />
           <StatCard
             label="Daily billing path"
             value={`/${status.tam_gtam_path}/`}
-            tone={status.tam_gtam_path_confirmed ? 'success' : 'warning'}
+            tone={status.tam_gtam_path_confirmed ? 'green' : 'amber'}
             hint={status.tam_gtam_path_confirmed ? 'Confirmed by PXIL' : 'Unconfirmed — awaiting PXIL'}
           />
         </div>
@@ -116,14 +134,14 @@ export default function PxilReports() {
       <Card title="Report period">
         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <Field label="From">
-            <input type="date" className="input" value={range.fromdate}
-              onChange={e => setRange({ ...range, fromdate: e.target.value })} />
+            <input type="date" className="input" name="fromdate" value={range.fromdate}
+              onChange={e => setFromdate(e.target.value)} />
           </Field>
           <Field label="To">
-            <input type="date" className="input" value={range.todate}
-              onChange={e => setRange({ ...range, todate: e.target.value })} />
+            <input type="date" className="input" name="todate" value={range.todate}
+              onChange={e => setTodate(e.target.value)} />
           </Field>
-          <button className="btn btn-primary" onClick={() => load()} disabled={loading}>
+          <button type="button" className="btn btn-primary" onClick={() => load()} disabled={loading}>
             {loading ? 'Fetching…' : 'Fetch from PXIL'}
           </button>
           {tab === 'reverse-auction' && (
@@ -134,7 +152,7 @@ export default function PxilReports() {
         </div>
       </Card>
 
-      <Tabs style={{ marginBottom: 16 }}>
+      <Tabs style={{ marginBottom: 16 }} label="PXIL reports">
         {TABS.map(t => (
           <Tab key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</Tab>
         ))}
@@ -147,7 +165,7 @@ export default function PxilReports() {
       {report?.mode && (
         <div style={{ marginBottom: 12 }}>
           <Badge type={report.mode === 'PXIL' ? 'success' : 'warning'}>
-            {report.mode === 'PXIL' ? 'Live from PXIL' : 'Documented sample'}
+            {report.mode === 'PXIL' ? 'From PXIL' : 'Documented sample'}
           </Badge>
           {report.code && (
             <span style={{ marginLeft: 10, fontSize: 15, color: 'var(--text-muted)' }}>
@@ -187,13 +205,13 @@ function DailyBilling({ result, loading }) {
     { key: 'source_type', label: 'Market', render: r => `${r.source_type || '—'}${r.source ? ` · ${r.source}` : ''}` },
     { key: 'side', label: 'Side', render: r => side(r.side) },
     { key: 'delivery_date', label: 'Delivery' },
-    { key: 'traded_qty_mwh', label: 'Qty (MWh)', render: r => money(r.traded_qty_mwh) },
-    { key: 'price_rs_per_mwh', label: 'Price (₹/MWh)', render: r => money(r.price_rs_per_mwh) },
-    { key: 'trade_value', label: 'Trade value', render: r => money(r.trade_value) },
-    { key: 'pxil_fees', label: 'PXIL fees', render: r => money(r.pxil_fees) },
-    { key: 'stoa_charges', label: 'STOA', render: r => money(r.stoa_charges) },
-    { key: 'total_payin_payout', label: 'Pay-in / pay-out', render: r => money(r.total_payin_payout) },
-    { key: 'balance_margin', label: 'Balance margin', render: r => money(r.balance_margin) },
+    numCol('traded_qty_mwh', 'Qty (MWh)'),
+    numCol('price_rs_per_mwh', 'Price (₹/MWh)'),
+    numCol('trade_value', 'Trade value'),
+    numCol('pxil_fees', 'PXIL fees'),
+    numCol('stoa_charges', 'STOA'),
+    numCol('total_payin_payout', 'Pay-in / pay-out'),
+    numCol('balance_margin', 'Balance margin'),
   ];
 
   return (
@@ -236,27 +254,28 @@ function SlotBilling({ result, loading }) {
     { key: 'application_no', label: 'Application' },
     { key: 'side', label: 'Side', render: r => side(r.side) },
     { key: 'delivery_date', label: 'Delivery' },
-    { key: 'traded_qty_mwh', label: 'Traded (MWh)', render: r => money(r.traded_qty_mwh) },
-    { key: 'final_scheduled_qty_mwh', label: 'Final scheduled (MWh)', render: r => money(r.final_scheduled_qty_mwh) },
-    { key: 'real_time_curtailment_mwh', label: 'Curtailed (MWh)', render: r => money(r.real_time_curtailment_mwh) },
+    numCol('traded_qty_mwh', 'Traded (MWh)'),
+    numCol('final_scheduled_qty_mwh', 'Final scheduled (MWh)'),
+    numCol('real_time_curtailment_mwh', 'Curtailed (MWh)'),
     {
       key: 'stoa_charges',
       label: 'STOA',
+      header: <span style={RIGHT}>STOA</span>,
       render: r => (
-        <span>
+        <span style={RIGHT}>
           {money(r.stoa_charges)}
-          {r.stoa_breakup?.reconciles === false && <Badge type="danger">Parts off by {money(r.stoa_breakup.variance)}</Badge>}
+          {r.stoa_breakup?.reconciles === false && <>{' '}<Badge type="danger">Parts off by {money(r.stoa_breakup.variance)}</Badge></>}
         </span>
       ),
     },
-    { key: 'total_payin_payout', label: 'Pay-in / pay-out', render: r => money(r.total_payin_payout) },
+    numCol('total_payin_payout', 'Pay-in / pay-out'),
     {
       key: 'trade_slot_count',
       label: 'Slots',
       render: r => (
         <span>
           {r.trade_slot_count} traded / {r.scheduled_slot_count} scheduled
-          {r.slot_mwh_mismatches > 0 && <Badge type="danger" >{r.slot_mwh_mismatches} MWh mismatch</Badge>}
+          {r.slot_mwh_mismatches > 0 && <>{' '}<Badge type="danger">{r.slot_mwh_mismatches} MWh mismatch</Badge></>}
         </span>
       ),
     },
@@ -264,7 +283,9 @@ function SlotBilling({ result, loading }) {
       key: 'actions',
       label: '',
       render: r => (
-        <button className="btn btn-secondary btn-sm"
+        <button type="button" className="btn btn-secondary btn-sm"
+          aria-expanded={open === r.application_no}
+          aria-label={`${open === r.application_no ? 'Hide' : 'Show'} detail for application ${r.application_no}`}
           onClick={() => setOpen(open === r.application_no ? null : r.application_no)}>
           {open === r.application_no ? 'Hide detail' : 'Show detail'}
         </button>
@@ -308,7 +329,7 @@ function SlotBilling({ result, loading }) {
               <Table
                 columns={[
                   { key: 'component', label: 'Component' },
-                  { key: 'amount', label: 'Amount', render: r => money(r.amount) },
+                  numCol('amount', 'Amount'),
                 ]}
                 rows={[
                   ...STOA_LABELS.map(([k, label]) => ({ component: label, amount: shown.stoa_breakup.components[k] })),
@@ -323,8 +344,8 @@ function SlotBilling({ result, loading }) {
             columns={[
               { key: 'from_time', label: 'From' },
               { key: 'to_time', label: 'To' },
-              { key: 'mw', label: 'MW', render: r => money(r.mw) },
-              { key: 'mwh', label: 'MWh', render: r => money(r.mwh) },
+              numCol('mw', 'MW'),
+              numCol('mwh', 'MWh'),
               {
                 key: 'mwh_matches_mw',
                 label: 'MWh check',
@@ -352,9 +373,9 @@ function FormatD({ result, loading }) {
     { key: 'end_time', label: 'End' },
     { key: 'seller_name', label: 'Seller', render: r => `${r.seller_name || '—'}${r.seller_state ? ` (${r.seller_state})` : ''}` },
     { key: 'buyer_name', label: 'Buyer', render: r => `${r.buyer_name || '—'}${r.buyer_state ? ` (${r.buyer_state})` : ''}` },
-    { key: 'scheduled_volume', label: 'Scheduled volume', render: r => money(r.scheduled_volume) },
-    { key: 'transaction_price', label: 'Txn price', render: r => money(r.transaction_price) },
-    { key: 'transaction_rate', label: 'Txn rate', render: r => money(r.transaction_rate) },
+    numCol('scheduled_volume', 'Scheduled volume'),
+    numCol('transaction_price', 'Txn price'),
+    numCol('transaction_rate', 'Txn rate'),
   ];
 
   return (
@@ -379,12 +400,12 @@ function MemberDor({ result, loading }) {
     { key: 'side', label: 'Side', render: r => side(r.side) },
     { key: 'delivery_date_from', label: 'Delivery from' },
     { key: 'delivery_date_to', label: 'Delivery to' },
-    { key: 'charges', label: 'Charges', render: r => money(r.category.charges) },
-    { key: 'fees', label: 'Fees', render: r => money(r.category.fees) },
-    { key: 'gst', label: 'GST', render: r => money(r.category.igst + r.category.cgst + r.category.sgst) },
-    { key: 'cp', label: 'CP', render: r => money(r.category.cp) },
-    { key: 'component_sum', label: 'Sum of category', render: r => money(r.component_sum) },
-    { key: 'total', label: 'Total (PXIL)', render: r => money(r.total) },
+    numCol('charges', 'Charges', r => r.category.charges),
+    numCol('fees', 'Fees', r => r.category.fees),
+    numCol('gst', 'GST', r => r.category.igst + r.category.cgst + r.category.sgst),
+    numCol('cp', 'CP', r => r.category.cp),
+    numCol('component_sum', 'Sum of category'),
+    numCol('total', 'Total (PXIL)'),
     {
       key: 'total_reconciles',
       label: 'Reconciles',
@@ -417,7 +438,7 @@ function TradeMargin({ result, loading }) {
     <Card title="Trade Margin — entity, portfolio and application">
       {result && result.trade_count_mismatches > 0 && (
         <Caveat>
-          <strong>{result.trade_count_mismatches} entity/entities declare a TotalTrades that does not
+          <strong>{result.trade_count_mismatches} {result.trade_count_mismatches === 1 ? 'entity declares' : 'entities declare'} a TotalTrades that does not
             match the applications returned.</strong> PXIL's own sample does the same — it declares
           10 trades over one application — so we do not yet know what TotalTrades counts. It is not
           the number of rows.
@@ -449,10 +470,10 @@ function TradeMargin({ result, loading }) {
               ? r.applications_returned
               : <Badge type="danger">{r.applications_returned} rows vs {r.trades_declared} declared</Badge>),
           },
-          { key: 'total_margin', label: 'Total margin', render: r => money(r.declared.total_margin) },
-          { key: 'initial_margin', label: 'Initial (post-trade)', render: r => money(r.declared.initial_margin) },
-          { key: 'delivery_margin', label: 'Delivery', render: r => money(r.declared.delivery_margin) },
-          { key: 'applicable_margin', label: 'Applicable', render: r => money(r.declared.applicable_margin) },
+          numCol('total_margin', 'Total margin', r => r.declared.total_margin),
+          numCol('initial_margin', 'Initial (post-trade)', r => r.declared.initial_margin),
+          numCol('delivery_margin', 'Delivery', r => r.declared.delivery_margin),
+          numCol('applicable_margin', 'Applicable', r => r.declared.applicable_margin),
           {
             key: 'margins_reconcile',
             label: 'Totals vs rows',
@@ -479,9 +500,9 @@ function TradeMargin({ result, loading }) {
               caption="PXIL's declared sum against the sum of the applications below"
               columns={[
                 { key: 'field', label: 'Figure' },
-                { key: 'declared', label: 'PXIL declared', render: r => money(r.declared) },
-                { key: 'computed', label: 'Sum of rows', render: r => money(r.computed) },
-                { key: 'variance', label: 'Difference', render: r => money(r.variance) },
+                numCol('declared', 'PXIL declared'),
+                numCol('computed', 'Sum of rows'),
+                numCol('variance', 'Difference'),
               ]}
               rows={Object.keys(p.declared).map(k => ({
                 id: k,
@@ -519,11 +540,11 @@ function ReverseAuction({ result, loading }) {
           { key: 'buyer', label: 'Buyer' },
           { key: 'type', label: 'Type' },
           { key: 'delivery_month', label: 'Delivery' },
-          { key: 'auction_quantity', label: 'Quantity', render: r => money(r.auction_quantity) },
-          { key: 'l1', label: 'L1', render: r => money(r.l1) },
+          numCol('auction_quantity', 'Quantity'),
+          numCol('l1', 'L1'),
           { key: 'remaining_time', label: 'Time left' },
           { key: 'auction_close_time', label: 'Closes' },
-          { key: 'sellers', label: 'Bidders', render: r => r.sellers.length },
+          { key: 'sellers', label: 'Bidders', header: <span style={RIGHT}>Bidders</span>, render: r => <span style={RIGHT}>{r.sellers.length}</span> },
         ]}
         rows={auctions}
         loading={loading}
@@ -537,8 +558,8 @@ function ReverseAuction({ result, loading }) {
             columns={[
               { key: 'seller_id', label: 'Seller ID' },
               { key: 'seller_name', label: 'Seller' },
-              { key: 'bid_price', label: 'Bid price', render: r => money(r.bid_price) },
-              { key: 'bid_quantity', label: 'Bid quantity', render: r => money(r.bid_quantity) },
+              numCol('bid_price', 'Bid price'),
+              numCol('bid_quantity', 'Bid quantity'),
             ]}
             rows={a.sellers}
             emptyMessage="No bids on this auction yet."

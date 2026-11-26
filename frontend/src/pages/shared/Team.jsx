@@ -124,7 +124,7 @@ export function MemberForm({ roles, member, canRole, onSave, onCancel, noun = 'm
       )}
       <div className="elite-modal-actions">
         <button type="button" className="elite-btn-cancel" onClick={onCancel} disabled={busy}>Cancel</button>
-        <button type="submit" className="elite-btn-submit" disabled={busy}>{busy ? 'Saving...' : adding ? 'Add to team' : 'Save changes'}</button>
+        <button type="submit" className="elite-btn-submit" disabled={busy}>{busy ? 'Saving…' : adding ? 'Add to team' : 'Save changes'}</button>
       </div>
     </form>
   );
@@ -321,7 +321,7 @@ export default function Team({ entityId = null }) {
   }, [team, q, filter]);
 
   if (error && !team) return <div className="elite-team-container"><div className="form-error">{error}</div></div>;
-  if (!team) return <div className="elite-team-container" style={{ textAlign: 'center', padding: '3rem', color: 'var(--slate-400)' }}>Loading team...</div>;
+  if (!team) return <div className="elite-team-container" style={{ textAlign: 'center', padding: '3rem', color: 'var(--slate-400)' }}>Loading team…</div>;
 
   const t = team.totals;
   const done = (fresh, message) => { setTeam(fresh.team || fresh); setModal(null); if (message) setFlash(message); };

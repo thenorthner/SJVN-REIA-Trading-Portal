@@ -35,9 +35,9 @@ export function settle(value) {
 
 const FAILED = /\b(fail|failed|error|could not|couldn't|unable|cannot|invalid)\b/i;
 
-export function showAlert(message, { title, tone } = {}) {
+export function showAlert(message, { title, tone, items } = {}) {
   const t = tone || (FAILED.test(String(message)) ? 'error' : 'info');
-  return open({ kind: 'alert', message: String(message ?? ''), title: title || (t === 'error' ? 'That did not go through' : 'Please note'), tone: t });
+  return open({ kind: 'alert', message: String(message ?? ''), title: title || (t === 'error' ? 'That did not go through' : 'Please note'), tone: t, items });
 }
 
 // What cannot be taken back is asked with a red button.

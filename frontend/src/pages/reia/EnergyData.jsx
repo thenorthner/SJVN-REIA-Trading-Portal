@@ -11,6 +11,7 @@ import EnergyRecordDetail, { ResponseBadge } from '../../components/EnergyRecord
 import DeskTasksPanel from '../../components/DeskTasksPanel.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { actsAs } from '../../lib/rolePages.js';
+import { useSimpleView } from '../../lib/simpleView.js';
 
 // The server's REIA_WRITE group; a shorter copy here hid the buttons from REIA_CHECKER.
 const CAN_WRITE = ROLE_GROUPS.REIA_WRITE;
@@ -29,12 +30,15 @@ const EMPTY_FORM = { contract_id: '', period_month: '', data_type: 'PROVISIONAL'
 export default function EnergyData() {
   const [view, setView] = useState('main');
   const { user } = useAuth();
+  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [contracts, setContracts] = useState([]);
   const [filters, setFilters] = useState({ contract_id: '', period_month: '', status: '', source: '' });
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  // The availability figures fold away until wanted; they open again when filled or flagged.
+  const [moreOpen, setMoreOpen] = useState(false);
   // What went wrong on the page, and what was just done — said here, not in a browser pop-up.
   // Every error on this page is a popup; an empty message clears nothing.
   const showError = (title) => (msg) => { if (msg) setPopup({ tone: 'error', title, message: msg }); };
@@ -90,11 +94,50 @@ export default function EnergyData() {
   useEffect(() => { load(); }, [filters.contract_id, filters.period_month, filters.status, filters.source]);
   useEffect(() => { api.contracts.list().then(setContracts).catch(() => {}); }, []);
 
-  function openCreate() { setForm(EMPTY_FORM); setError(''); setShowCreate(true); }
+  function openCreate() { setForm(EMPTY_FORM); setMoreOpen(false); setError(''); setShowCreate(true); }
+
+  /** Everything wrong with the record form, each one named, in one pass. */
+  function energyFormErrors(f = form) {
+    const errors = [];
+    const add = (label, message) => errors.push({ label, message });
+    const c = contracts.find((x) => x.id === f.contract_id);
+    if (!f.contract_id) add('Contract', 'Select the contract the energy is recorded against.');
+    if (!f.period_month) add('Period (Month)', 'Select the month the energy is for.');
+    else if (!/^\d{4}-\d{2}$/.test(f.period_month)) add('Period (Month)', 'The period is a month, written YYYY-MM.');
+    else if (f.period_month > lastMonth()) add('Period (Month)', `${f.period_month} has not ended yet — the latest month that can be recorded is ${lastMonth()}.`);
+    const e = Number(f.energy_mwh);
+    if (f.energy_mwh === '' || f.energy_mwh == null) add('Energy (MWh)', 'Enter the metered energy in MWh.');
+    else if (!Number.isFinite(e) || e < 0) add('Energy (MWh)', 'Energy must be a number of MWh, zero or more.');
+    // Same rule as the server's isHydro (energyRules.js): HYDRO and PSP may report up to 120%.
+    const availTop = ['HYDRO', 'PSP'].includes(String(c?.project_type || '').trim().toUpperCase()) ? 120 : 100;
+    for (const [key, label, top] of [['availability_percent', 'Availability (%)', availTop], ['peak_availability_percent', 'Peak-window Availability (%)', 100]]) {
+      if (f[key] === '' || f[key] == null) continue;
+      const v = Number(f[key]);
+      if (!Number.isFinite(v) || v < 0 || v > top) add(label, `${label.replace(' (%)', '')} must be between 0% and ${top}%.`);
+    }
+    return errors;
+  }
+
+  // House rule: a field is checked as soon as the officer leaves it.
+  function checkOnBlur(e) {
+    const label = e.target.closest('label.field')?.querySelector('.field-label')?.textContent?.replace(/\s*\*.*$/s, '').trim();
+    if (!label || e.target.value === '') return;
+    const hits = energyFormErrors().filter((x) => x.label === label);
+    if (hits.length) {
+      if (/availab/i.test(label)) setMoreOpen(true);
+      setPopup({ tone: 'error', title: `Check ${label}`, items: hits });
+    }
+  }
 
   async function handleCreate(e) {
     e.preventDefault();
     if (lock.current) return;
+    const problems = energyFormErrors();
+    if (problems.length) {
+      if (problems.some((p) => /availab/i.test(p.label))) setMoreOpen(true);
+      setPopup({ tone: 'error', title: 'The figure cannot be recorded yet', items: problems });
+      return;
+    }
     setError('');
     setBusy(true);
     try {
@@ -116,6 +159,8 @@ export default function EnergyData() {
       load();
     } catch (err) {
       const data = err.response?.data;
+      const said = [data?.error, ...(data?.errors || [])].map((x) => (typeof x === 'string' ? x : JSON.stringify(x || ''))).join(' ');
+      if (/availab|peak/i.test(said)) setMoreOpen(true);
       setPopup({ tone: 'error', title: 'The figure was not recorded', message: data?.errors?.length > 1 ? `${data.errors.length} things need attention.` : (data?.error || 'Failed to record energy data.'), items: data?.errors?.length > 1 ? data.errors : undefined });
     } finally {
       setBusy(false);
@@ -130,7 +175,7 @@ export default function EnergyData() {
       const done = await api.energyData.validate(row.id);
       setNotice(done.status === 'VALIDATED'
         ? `${row.contract_no} ${row.period_month} validated. It has gone to the counterparty to confirm, and can now be locked.`
-        : `${row.contract_no} ${row.period_month} failed validation and is marked DISPUTED — ${done.deviation_notes || 'see the Notes column'}.`);
+        : `${row.contract_no} ${row.period_month} failed validation and is marked DISPUTED — ${done.deviation_notes || 'open the record to read its Notes'}.`);
     } catch (err) {
       setNotice('');
       setPopup({ tone: 'error', title: 'Not validated', message: errOf(err, 'This period could not be validated.') });
@@ -170,57 +215,61 @@ export default function EnergyData() {
     load();
   }
 
+  // The checker's next step on a row, if there is one: Validate (or
+  // Re-validate) before Lock. Everything else is in the record.
+  const canValidate = (r) => actsAs(user, CAN_CHECK) && ['DRAFT', 'DISPUTED'].includes(r.status) && !r.is_superseded;
+  const canLock = (r) => actsAs(user, CAN_CHECK) && ['VALIDATED', 'DISPUTED'].includes(r.status) && !r.is_superseded;
+  const canCurtail = (r) => actsAs(user, CAN_MAKE) && !r.is_superseded;
+  const validateBtn = (r) => (
+    <button className="btn btn-secondary btn-sm" disabled={busy} onClick={(e) => { e.stopPropagation(); handleValidate(r); }}>{r.status === 'DISPUTED' ? 'Re-validate' : 'Validate'}</button>
+  );
+  const lockBtn = (r) => (
+    <button className="btn btn-success btn-sm" disabled={busy} onClick={(e) => { e.stopPropagation(); handleLock(r); }}>Lock</button>
+  );
+  const recordBtn = (r) => (
+    <button className="btn btn-outline btn-sm" title="Source document, 15-minute blocks and the counterparty's answer" onClick={(e) => { e.stopPropagation(); setRecordId(r.id); }}>Record</button>
+  );
+  const pct = (v) => (v != null ? `${fmtNumber(v)}%` : '-');
+
   const columns = [
     { key: 'contract_no', header: 'Contract & Plant', render: (r) => {
       const plant = r.contract_no?.includes('NJHPS') ? 'Nathpa Jhakri HEP' : r.contract_no?.includes('RHPS') ? 'Rampur HEP' : null;
       return (
         <div>
           <div style={{ fontWeight: 600, color: 'var(--slate-900)' }}>{r.contract_no}</div>
-          {plant && <div style={{ fontSize: 13.5, color: 'var(--slate-500)', fontWeight: 500 }}>{plant}</div>}
+          {plant && <div style={{ fontSize: 14, color: 'var(--slate-500)', fontWeight: 500 }}>{plant}</div>}
         </div>
       );
     }},
     { key: 'period_month', header: 'Period' },
-    { key: 'billing_family_ref', header: 'BFR', render: (r) => (
-      <BfrChip bfr={r.billing_family_ref} onClick={() => setTrailEnergyId(r.id)} />
-    )},
     { key: 'data_type', header: 'Type', render: (r) => <Badge status={r.data_type} /> },
-    { key: 'source', header: 'Source' },
+    // CUF rides under the energy; source, BFR, availability and notes are in the record.
     { key: 'energy_mwh', header: 'Energy (MWh)', render: (r) => (
-      <span style={{ fontWeight: 700, color: 'var(--on-blue)' }}>{fmtNumber(r.energy_mwh)}</span>
+      <div>
+        <span style={{ fontWeight: 700, color: 'var(--on-blue)' }}>{fmtNumber(r.energy_mwh)}</span>
+        {r.cuf_percent != null && <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>CUF {fmtNumber(r.cuf_percent)}%</div>}
+      </div>
     )},
-    { key: 'cuf_percent', header: 'CUF %', render: (r) => (
-      <span>
-        {r.cuf_percent != null ? `${fmtNumber(r.cuf_percent)}%` : '-'}
-        {Number(r.curtailment_hours) > 0 && <div style={{ fontSize: 13.5, color: 'var(--slate-500)' }} title={r.curtailment_ref || ''}>{fmtNumber(r.curtailment_hours)} h curtailed</div>}
-      </span>
+    { key: 'status', header: 'Status', render: (r) => (
+      <div>
+        <Badge status={r.status} />
+        {r.status === 'DISPUTED' && r.deviation_notes && (
+          <div title={r.deviation_notes} style={{ fontSize: 14, color: 'var(--slate-500)', marginTop: 4, maxWidth: 260, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{r.deviation_notes}</div>
+        )}
+      </div>
     ) },
-    { key: 'availability_percent', header: 'Availability %', render: (r) => r.availability_percent != null ? `${fmtNumber(r.availability_percent)}%` : '-' },
-    { key: 'peak_availability_percent', header: 'Peak Avail. %', render: (r) => r.peak_availability_percent != null ? `${fmtNumber(r.peak_availability_percent)}%` : '-' },
-    { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
     // What the seller or buyer has said to the figure: accepted, objected, or not yet answered.
     { key: 'response', header: 'Counterparty', render: (r) => (r.is_superseded ? <span style={{ color: 'var(--slate-500)', fontSize: 15 }}>Replaced by final</span> : <ResponseBadge row={r} />) },
-    { key: 'deviation_notes', header: 'Notes', render: (r) => r.deviation_notes || '-' },
-    ...(actsAs(user, CAN_WRITE) ? [{
-      key: 'actions', header: 'Actions', render: (r) => (
-        <div className="cell-actions">
-          {actsAs(user, CAN_CHECK) && ['DRAFT', 'DISPUTED'].includes(r.status) && !r.is_superseded && <button className="btn btn-secondary btn-sm" disabled={busy} onClick={(e) => { e.stopPropagation(); handleValidate(r); }}>{r.status === 'DISPUTED' ? 'Re-validate' : 'Validate'}</button>}
-          {actsAs(user, CAN_CHECK) && ['VALIDATED', 'DISPUTED'].includes(r.status) && !r.is_superseded && <button className="btn btn-success btn-sm" disabled={busy} onClick={(e) => { e.stopPropagation(); handleLock(r); }}>Lock</button>}
-          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); setTrailEnergyId(r.id); }}>Trail</button>
-          <button className="btn btn-outline btn-sm" title="Source document, 15-minute blocks and the counterparty's answer" onClick={(e) => { e.stopPropagation(); setRecordId(r.id); }}>Record</button>
-          {actsAs(user, CAN_MAKE) && !r.is_superseded && <button className="btn btn-outline btn-sm" title="SLDC/RLDC-certified curtailment hours, taken out of CUF's possible generation"
-            onClick={(e) => { e.stopPropagation(); setCurtail({ row: r, hours: r.curtailment_hours ?? '', reference: r.curtailment_ref || '' }); }}>Curtailment</button>}
-        </div>
-      ),
-    }] : [{
-      key: 'actions', header: 'Actions', render: (r) => (
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); setTrailEnergyId(r.id); }}>Trail</button>
-          <button className="btn btn-outline btn-sm" title="Source document, 15-minute blocks and the counterparty's answer" onClick={(e) => { e.stopPropagation(); setRecordId(r.id); }}>Record</button>
-        </div>
-      ),
-    }]),
+    // One action per row: the checker's next step, else the record. Trail,
+    // Curtailment and the second checker step are in the record.
+    { key: 'actions', header: 'Actions', render: (r) => (
+      <div className="cell-actions">
+        {canValidate(r) ? validateBtn(r) : canLock(r) ? lockBtn(r) : recordBtn(r)}
+      </div>
+    ) },
   ];
+
+  const detailRow = recordId ? rows.find((r) => r.id === recordId) : null;
 
   return (
     <div>
@@ -229,20 +278,20 @@ export default function EnergyData() {
         subtitle="Record metered generation, validate against contracted parameters and lock for billing"
         actions={view === 'main' && (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {actsAs(user, CAN_MAKE) && (
+              <>
+                <button className="btn btn-primary" onClick={() => { setAccountResult(null); setShowAccountUpload(true); }}>Upload JMR / SEA</button>
+                <button className="btn btn-secondary" onClick={openCreate}>+ Record Energy Data</button>
+              </>
+            )}
             <button
               type="button"
-              className="btn btn-primary"
+              className="btn btn-secondary"
               disabled={pdfLoading}
               onClick={downloadEnergyPdf}
             >
               {pdfLoading ? 'Preparing PDF…' : 'Download PDF Report'}
             </button>
-            {actsAs(user, CAN_MAKE) && (
-              <>
-                <button className="btn btn-secondary" onClick={() => { setAccountResult(null); setShowAccountUpload(true); }}>Upload JMR / SEA</button>
-                <button className="btn btn-secondary" onClick={openCreate}>+ Record Energy Data</button>
-              </>
-            )}
           </div>
         )}
       />
@@ -265,7 +314,16 @@ export default function EnergyData() {
         </div>
       )}
 
-      <EnergyOverview contractId={filters.contract_id} period={filters.period_month} status={filters.status} rows={rows} vertical="REIA" />
+      {(() => {
+        const overview = <EnergyOverview contractId={filters.contract_id} period={filters.period_month} status={filters.status} rows={rows} vertical="REIA" />;
+        // Simple view: the list first; the month-on-month figures one click away.
+        return simple ? (
+          <details className="calm-more">
+            <summary>Energy and CUF, month on month <small>totals, trend and what awaits an answer</small></summary>
+            <div className="calm-more-body">{overview}</div>
+          </details>
+        ) : overview;
+      })()}
 
       <div className="filters-bar">
         <select value={filters.contract_id} onChange={(e) => setFilters({ ...filters, contract_id: e.target.value })}>
@@ -291,7 +349,7 @@ export default function EnergyData() {
 
       <div id="energy-records-table" style={{ minHeight: 320 }}>
         <Card>
-          <Table columns={columns} rows={loading ? [] : rows} emptyMessage={loading ? 'Loading...' : 'No energy data records found.'} />
+          <Table columns={columns} onRowClick={(r) => setRecordId(r.id)} caption="Energy records" rows={loading ? [] : rows} emptyMessage={loading ? 'Loading…' : 'No energy data records found.'} />
         </Card>
       </div>
 
@@ -299,15 +357,15 @@ export default function EnergyData() {
       )}
 
       <Modal open={showCreate} onClose={() => setShowCreate(false)} title="Record Energy Data" width={560}>
-        <form onSubmit={handleCreate}>
-          <Field label="Contract">
+        <form onSubmit={handleCreate} onBlur={checkOnBlur} noValidate>
+          <Field label="Contract" required>
             <select required value={form.contract_id} onChange={(e) => setForm({ ...form, contract_id: e.target.value })}>
-              <option value="">Select contract...</option>
+              <option value="">Select contract…</option>
               {contracts.filter(recordable).map((c) => <option key={c.id} value={c.id}>{c.contract_no} ({c.project_type} · {fmtNumber(capacityOf(c))} MW)</option>)}
             </select>
           </Field>
           <div className="form-grid">
-            <Field label="Period (Month)">
+            <Field label="Period (Month)" required>
               <input required type="month" max={lastMonth()} value={form.period_month} onChange={(e) => setForm({ ...form, period_month: e.target.value })} />
             </Field>
             <Field label="Data Type">
@@ -321,8 +379,8 @@ export default function EnergyData() {
                 {['MANUAL', 'REA', 'RLDC', 'SLDC', 'JMR'].map((s) => <option key={s} value={s}>{s}</option>)}
               </select>
             </Field>
-            <Field label="Energy (MWh)">
-              <input required type="number" step="0.01" value={form.energy_mwh} onChange={(e) => setForm({ ...form, energy_mwh: e.target.value })} />
+            <Field label="Energy (MWh)" required>
+              <input required type="number" min="0" step="0.01" value={form.energy_mwh} onChange={(e) => setForm({ ...form, energy_mwh: e.target.value })} />
             </Field>
             {(() => {
               const c = contracts.find((x) => x.id === form.contract_id);
@@ -339,20 +397,26 @@ export default function EnergyData() {
                 </Field>
               );
             })()}
-            <Field label="Availability (%)">
-              <input type="number" step="0.01" value={form.availability_percent} onChange={(e) => setForm({ ...form, availability_percent: e.target.value })} />
-            </Field>
-            {/* Only a contract with a peak obligation is billed on this, but the
-                account reports it either way, so it is recorded either way. */}
-            <Field label="Peak-window Availability (%)">
-              <input
-                type="number" step="0.01" min="0" max="100"
-                placeholder="As the energy account reports the peak window"
-                value={form.peak_availability_percent}
-                onChange={(e) => setForm({ ...form, peak_availability_percent: e.target.value })}
-              />
-            </Field>
           </div>
+          <details className="calm-more" open={moreOpen || !!(form.availability_percent || form.peak_availability_percent)} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
+            <summary>Availability figures <small>only if the energy account reports them</small></summary>
+            <div className="calm-more-body form-grid">
+              <Field label="Availability (%)">
+                <input type="number" step="0.01" onInvalid={(e) => { setMoreOpen(true); const d = e.currentTarget.closest('details'); if (d) d.open = true; }} value={form.availability_percent} onChange={(e) => setForm({ ...form, availability_percent: e.target.value })} />
+              </Field>
+              {/* Only a contract with a peak obligation is billed on this, but the
+                  account reports it either way, so it is recorded either way. */}
+              <Field label="Peak-window Availability (%)">
+                <input
+                  type="number" step="0.01" min="0" max="100"
+                  onInvalid={(e) => { setMoreOpen(true); const d = e.currentTarget.closest('details'); if (d) d.open = true; }}
+                  placeholder="As the energy account reports the peak window"
+                  value={form.peak_availability_percent}
+                  onChange={(e) => setForm({ ...form, peak_availability_percent: e.target.value })}
+                />
+              </Field>
+            </div>
+          </details>
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowCreate(false)}>Cancel</button>
             <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
@@ -367,6 +431,33 @@ export default function EnergyData() {
             onDone={(result) => { setShowAccountUpload(false); setAccountResult(result); load(); }}
           />
         )}
+      </Modal>
+
+      {/* The record: the figures the list leaves out, then what can be done to
+          it, then the source document, blocks and the counterparty's answer. */}
+      <Modal open={!!recordId} onClose={() => setRecordId(null)} title="Energy record" width={940}>
+        {detailRow && (
+          <div style={{ marginBottom: 18 }}>
+            {/* Only what the record's own Summary below leaves out: contract,
+                status, energy, type, source, CUF, availability and notes are there. */}
+            <div className="detail-grid mb-0">
+              <div className="detail-item"><span className="detail-label">BFR</span><span className="detail-value"><BfrChip bfr={detailRow.billing_family_ref} onClick={() => setTrailEnergyId(detailRow.id)} /></span></div>
+              <div className="detail-item"><span className="detail-label">Peak Avail. %</span><span className="detail-value">{pct(detailRow.peak_availability_percent)}</span></div>
+              <div className="detail-item"><span className="detail-label">Curtailed</span><span className="detail-value" title={detailRow.curtailment_ref || ''}>{Number(detailRow.curtailment_hours) > 0 ? `${fmtNumber(detailRow.curtailment_hours)} h${detailRow.curtailment_ref ? ` · ${detailRow.curtailment_ref}` : ''}` : '-'}</span></div>
+              <div className="detail-item"><span className="detail-label">Counterparty</span><span className="detail-value">{detailRow.is_superseded ? <span style={{ color: 'var(--slate-500)', fontSize: 15 }}>Replaced by final</span> : <ResponseBadge row={detailRow} />}</span></div>
+            </div>
+            <div className="cell-actions" style={{ marginTop: 16, flexWrap: 'wrap' }}>
+              {canValidate(detailRow) && validateBtn(detailRow)}
+              {canLock(detailRow) && lockBtn(detailRow)}
+              {canCurtail(detailRow) && (
+                <button className="btn btn-outline btn-sm" title="SLDC/RLDC-certified curtailment hours, taken out of CUF's possible generation"
+                  onClick={(e) => { e.stopPropagation(); setCurtail({ row: detailRow, hours: detailRow.curtailment_hours ?? '', reference: detailRow.curtailment_ref || '' }); }}>Curtailment</button>
+              )}
+              <button className="btn btn-outline btn-sm" onClick={(e) => { e.stopPropagation(); setTrailEnergyId(detailRow.id); }}>Trail</button>
+            </div>
+          </div>
+        )}
+        {recordId && <EnergyRecordDetail key={recordId} id={recordId} onChanged={load} />}
       </Modal>
 
       <Modal open={!!curtail} onClose={() => setCurtail(null)} title="Certified curtailment hours" width={520}>
@@ -425,9 +516,6 @@ export default function EnergyData() {
         {trailEnergyId && <SettlementTrailPanel energyId={trailEnergyId} />}
       </Modal>
 
-      <Modal open={!!recordId} onClose={() => setRecordId(null)} title="Energy record" width={940}>
-        {recordId && <EnergyRecordDetail key={recordId} id={recordId} onChanged={load} />}
-      </Modal>
 
       <AlertPopup
         open={!!popup}

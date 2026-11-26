@@ -310,7 +310,10 @@ export default function Login() {
                   </div>
                   <input
                     id="login-email"
+                    name="email"
                     type="email"
+                    autoComplete="username"
+                    spellCheck={false}
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -325,7 +328,7 @@ export default function Login() {
                       fontSize: 15.5,
                       outline: 'none',
                       boxSizing: 'border-box',
-                      transition: 'all 0.2s',
+                      transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
                     }}
                     onFocus={(e) => {
                       setInputFocus('email');
@@ -353,7 +356,9 @@ export default function Login() {
                   </div>
                   <input
                     id="login-password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -368,7 +373,7 @@ export default function Login() {
                       fontSize: 15.5,
                       outline: 'none',
                       boxSizing: 'border-box',
-                      transition: 'all 0.2s',
+                      transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
                     }}
                     onFocus={(e) => {
                       setInputFocus('password');
@@ -418,13 +423,13 @@ export default function Login() {
                   justifyContent: 'center',
                   gap: 8,
                   boxShadow: '0 2px 8px rgba(4, 31, 75, 0.25)',
-                  transition: 'all 0.2s',
+                  transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
                   opacity: loading ? 0.8 : 1
                 }}
                 onMouseOver={(e) => { if(!loading) e.currentTarget.style.background = isDark ? '#1d4ed8' : '#020f26'; }}
                 onMouseOut={(e) => { if(!loading) e.currentTarget.style.background = isDark ? '#2563eb' : '#041F4B'; }}
               >
-                {loading ? 'Authenticating...' : <>Sign In <ArrowRight size={16} /></>}
+                {loading ? 'Authenticating…' : <>Sign In <ArrowRight size={16} /></>}
               </button>
             </form>
 
@@ -494,8 +499,12 @@ export default function Login() {
             <p style={{ color: isDark ? '#94a3b8' : 'var(--slate-600)', fontSize: 15.5, lineHeight: 1.5, marginBottom: 24 }}>
               To reset your password, please enter your registered work email address. We will send you a secure reset link.
             </p>
-            <input 
-              type="email" 
+            <input
+              type="email"
+              name="reset-email"
+              aria-label="Registered work email"
+              autoComplete="email"
+              spellCheck={false}
               placeholder="you@sjvn.in" 
               style={{
                 width: '100%', padding: '12px 16px', 

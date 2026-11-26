@@ -42,7 +42,7 @@ export default function CollectiveMarketAnalyticsWidget() {
             </thead>
             <tbody>
               {traded.length === 0 ? (
-                <tr><td className="empty-cell" colSpan={6}>The report for this month carries no exchange prices.</td></tr>
+                <tr><td className="empty-cell" colSpan={6}>The report for this month carries no exchange prices. Pick another month above.</td></tr>
               ) : traded.map((s) => (
                 <tr key={`${s.exchange}-${s.product}`}>
                   <td>{s.exchange}</td>
@@ -57,12 +57,16 @@ export default function CollectiveMarketAnalyticsWidget() {
           </table>
         </div>
         {chart.length > 0 && (
-          <div style={{ width: '100%', height: 260, marginTop: 16 }}>
+          <div
+            style={{ width: '100%', height: 260, marginTop: 16 }}
+            role="img"
+            aria-label={`Bar chart of the weighted average price in ₹/kWh by exchange and product for ${periodLabel(data.period)}; the same figures are in the table above.`}
+          >
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chart} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                 <CartesianGrid stroke="var(--border)" vertical={false} />
-                <XAxis dataKey="segment" tick={{ fontSize: 14.5, fill: 'var(--text-muted)' }} interval={0} />
-                <YAxis tick={{ fontSize: 14.5, fill: 'var(--text-muted)' }} width={40} tickFormatter={(v) => `₹${v}`} />
+                <XAxis dataKey="segment" tick={{ fontSize: 14, fill: 'var(--text-muted)' }} interval={0} />
+                <YAxis tick={{ fontSize: 14, fill: 'var(--text-muted)' }} width={40} tickFormatter={(v) => `₹${v}`} />
                 <Tooltip formatter={(v) => [`₹${Number(v).toFixed(2)}/kWh`, 'Weighted average']} />
                 <Bar dataKey="weighted_avg" name="Weighted average" fill="var(--primary)" maxBarSize={24} radius={[4, 4, 0, 0]} isAnimationActive={false} />
               </BarChart>
@@ -75,7 +79,7 @@ export default function CollectiveMarketAnalyticsWidget() {
 
       <Card title={`RECs traded on the exchanges — ${periodLabel(data.period)}`}>
         {rec.length === 0 ? (
-          <div className="audit-placeholder">The report for this month carries no REC trades.</div>
+          <div className="audit-placeholder">The report for this month carries no REC trades. Pick another month above.</div>
         ) : (
           <div className="report-table-wrap">
             <table className="report-table">

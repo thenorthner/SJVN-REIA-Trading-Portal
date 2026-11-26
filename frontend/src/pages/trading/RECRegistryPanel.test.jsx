@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 
 // A REC lot used to go from APPLIED straight to ISSUED, so an application the
 // NLDC had sat on for a month looked exactly like one filed yesterday. The
@@ -65,7 +66,13 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-const render = async () => { await act(async () => { root.render(<RECManagement />); }); };
+let lastSearch = '';
+function LocationProbe() { lastSearch = useLocation().search; return null; }
+const render = async (url = '/trading/rec') => {
+  await act(async () => {
+    root.render(<MemoryRouter initialEntries={[url]}><RECManagement /><LocationProbe /></MemoryRouter>);
+  });
+};
 const button = (text) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === text);
 const click = async (text) => {
   const el = button(text);
@@ -129,6 +136,17 @@ describe('REC registry application', () => {
     await openLot();
     expect(host.textContent).not.toMatch(/NLDC REC Registry application/);
     expect(host.textContent).toMatch(/registry reference/i);
+  });
+
+  it('keeps the lot filters in the address', async () => {
+    await render('/trading/rec?status=APPLIED');
+    const status = host.querySelector('select[name="status"]');
+    expect(status.value).toBe('APPLIED');
+    await setValue(host.querySelector('select[name="position"]'), [...host.querySelector('select[name="position"]').options].map((o) => o.value).find(Boolean));
+    expect(lastSearch).toMatch(/status=APPLIED/);
+    expect(lastSearch).toMatch(/position=/);
+    await click('Clear');
+    expect(lastSearch).toBe('');
   });
 
   it('lists the applications somebody has to chase, worst first', async () => {

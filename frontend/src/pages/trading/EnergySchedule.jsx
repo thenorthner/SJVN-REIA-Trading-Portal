@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { PortfolioSelect, usePortfolios } from '../../context/PortfolioContext.jsx';
 import { api } from '../../api/client.js';
 import { PageHeader, Card, Badge, Table, fmtNumber } from '../../components/ui.jsx';
+import { useUrlState } from '../../lib/useUrlState.js';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
 function isoDaysAgo(n) {
@@ -26,6 +27,11 @@ function downloadCsv(filename, rows) {
   URL.revokeObjectURL(url);
 }
 
+// Numeric columns read right-aligned in even-width digits, header included.
+const NUM = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+const numHead = (label) => <span style={NUM}>{label}</span>;
+const num = (v) => <span style={NUM}>{v}</span>;
+
 function statusBadge(status) {
   if (status === 'CLEARED') return <Badge type="success">Cleared</Badge>;
   if (status === 'PARTIALLY_CLEARED') return <Badge type="warning">Partial</Badge>;
@@ -38,8 +44,10 @@ export default function EnergySchedule({ product = 'DAM' }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [viewMode, setViewMode] = useState('BLOCK');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  // Aggregation and delivery date sit in the address, so a reload or a shared
+  // link opens the same day.
+  const [viewMode, setViewMode] = useUrlState('view', 'BLOCK');
+  const [date, setDate] = useUrlState('date', new Date().toISOString().split('T')[0]);
   const [recent, setRecent] = useState([]);
   const { activeId: clientId, active: activeClient } = usePortfolios();
 
@@ -99,13 +107,13 @@ export default function EnergySchedule({ product = 'DAM' }) {
   }, [blocks, viewMode]);
 
   const columns = [
-    { key: 'block_no', label: viewMode === 'BLOCK' ? 'Block (1-96)' : 'Hour (1-24)' },
+    { key: 'block_no', label: viewMode === 'BLOCK' ? 'Block (1–96)' : 'Hour (1–24)' },
     { key: 'time_label', label: 'Time Window' },
-    { key: 'bid_mw', label: 'Bid (MW)', render: (r) => fmtNumber(r.bid_mw, 2) },
-    { key: 'cleared_mw', label: 'Cleared (MW)', render: (r) => <strong>{fmtNumber(r.cleared_mw, 2)}</strong> },
-    { key: 'scheduled_mwh', label: 'Energy (MWh)', render: (r) => fmtNumber(r.scheduled_mwh, 3) },
-    { key: 'cleared_price', label: 'MCP (₹/kWh)', render: (r) => (r.cleared_price == null ? '—' : fmtNumber(r.cleared_price, 2)) },
-    { key: 'trade_value', label: 'Value (₹)', render: (r) => (r.trade_value ? fmtNumber(r.trade_value, 2) : '—') },
+    { key: 'bid_mw', label: 'Bid (MW)', header: numHead('Bid (MW)'), render: (r) => num(fmtNumber(r.bid_mw, 2)) },
+    { key: 'cleared_mw', label: 'Cleared (MW)', header: numHead('Cleared (MW)'), render: (r) => num(<strong>{fmtNumber(r.cleared_mw, 2)}</strong>) },
+    { key: 'scheduled_mwh', label: 'Energy (MWh)', header: numHead('Energy (MWh)'), render: (r) => num(fmtNumber(r.scheduled_mwh, 3)) },
+    { key: 'cleared_price', label: 'MCP (₹/kWh)', header: numHead('MCP (₹/kWh)'), render: (r) => num(r.cleared_price == null ? '—' : fmtNumber(r.cleared_price, 2)) },
+    { key: 'trade_value', label: 'Value (₹)', header: numHead('Value (₹)'), render: (r) => num(r.trade_value ? fmtNumber(r.trade_value, 2) : '—') },
     { key: 'status', label: 'Block', render: (r) => statusBadge(r.status) },
   ];
 
@@ -127,7 +135,7 @@ export default function EnergySchedule({ product = 'DAM' }) {
       <PageHeader
         title={`${product} Energy Schedule`}
         actions={
-          <button className="btn btn-outline" onClick={exportCsv} disabled={!hasVolume}>Export CSV</button>
+          <button type="button" className="btn btn-outline" onClick={exportCsv} disabled={!hasVolume}>Export CSV</button>
         }
       />
 
@@ -135,7 +143,7 @@ export default function EnergySchedule({ product = 'DAM' }) {
         <div style={{ display: 'flex', gap: 20, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div>
             <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="energyschedule-trading-date">Delivery Date</label>
-            <input id="energyschedule-trading-date" type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input id="energyschedule-trading-date" name="delivery_date" type="date" autoComplete="off" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
           <div>
             <label style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }} htmlFor="energyschedule-portfolio-id">Client</label>
@@ -144,8 +152,8 @@ export default function EnergySchedule({ product = 'DAM' }) {
           <div style={{ marginLeft: 'auto' }}>
             <span style={{ display: 'block', fontSize: 15, fontWeight: 'bold', marginBottom: 5 }}>Aggregation</span>
             <div role="group" aria-label="Aggregation Level" style={{ display: 'flex', gap: 5 }}>
-              <button type="button" className={`btn btn-sm ${viewMode === 'BLOCK' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setViewMode('BLOCK')}>15-min (96)</button>
-              <button type="button" className={`btn btn-sm ${viewMode === 'HOURLY' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setViewMode('HOURLY')}>Hourly (24)</button>
+              <button type="button" aria-pressed={viewMode === 'BLOCK'} className={`btn btn-sm ${viewMode === 'BLOCK' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setViewMode('BLOCK')}>15-min (96)</button>
+              <button type="button" aria-pressed={viewMode === 'HOURLY'} className={`btn btn-sm ${viewMode === 'HOURLY' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setViewMode('HOURLY')}>Hourly (24)</button>
             </div>
           </div>
         </div>
@@ -157,7 +165,7 @@ export default function EnergySchedule({ product = 'DAM' }) {
             <strong>Client:</strong> {activeClient?.name || 'All clients'}<br />
             <strong>Delivery:</strong> {date}
           </div>
-          <div style={{ textAlign: 'right' }}>
+          <div style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
             <div><strong>Cleared:</strong> {fmtNumber(data?.summary?.cleared_mwh || 0, 3)} MWh</div>
             <div><strong>Value:</strong> ₹{fmtNumber(data?.summary?.cleared_value || 0, 2)}</div>
             <div style={{ fontSize: 15, color: 'var(--slate-700)', marginTop: 4 }}>
@@ -166,13 +174,13 @@ export default function EnergySchedule({ product = 'DAM' }) {
           </div>
         </div>
 
-        {error && <div style={{ padding: 12, color: 'var(--on-red)', background: 'var(--t-red-50)', borderRadius: 4, marginBottom: 12 }}>{error}</div>}
+        {error && <div role="alert" style={{ padding: 12, color: 'var(--on-red)', background: 'var(--t-red-50)', borderRadius: 4, marginBottom: 12 }}>{error}</div>}
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>Loading schedule…</div>
+          <div role="status" style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>Loading schedule…</div>
         ) : !hasVolume ? (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>
-            No {product} bids filed for this delivery date{activeClient ? ` (${activeClient.name})` : ''}.
+            No {product} bids filed for this delivery date{activeClient ? ` (${activeClient.name})` : ''}. Pick another date or client{recent.length > 0 ? ', or open one of the days below' : ''}.
             {recent.length > 0 && (
               <div style={{ marginTop: 12 }}>
                 Cleared days:{' '}

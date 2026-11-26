@@ -5,7 +5,7 @@ export default function OpenAccessInvoiceViewer() {
   return (
     <ViewBillInvoiceLedger
       billType="EXCHANGE_OA"
-      title="Buyer :: Invoice Details"
+      title="Buyer Invoice Details — Open Access"
     />
   );
 }

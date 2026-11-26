@@ -30,7 +30,7 @@ const hydroClaimsGuide = {
       { k: 'FERV', v: 'Foreign exchange rate variation on foreign currency debt/capex' },
       { k: 'OTHER', v: 'Other legitimate expenses allowed by CERC tariff orders' },
       { k: 'TCS Rate', v: 'Statutory rate (0.1% default under Section 206C(1H))' },
-      { k: 'Claim Bill No.', v: 'Sequential station bill (HADD... or HTCS...)' },
+      { k: 'Claim Bill No.', v: 'Sequential station bill (HADD… or HTCS…)' },
       { k: 'Segregation', v: 'Maker cannot approve; standard two-step verification' },
     ],
   },

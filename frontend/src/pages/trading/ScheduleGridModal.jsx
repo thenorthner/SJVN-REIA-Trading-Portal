@@ -53,17 +53,17 @@ export function ScheduleGridModal({ tx, onClose, onSubmit }) {
   return (
     <Modal open={true} onClose={onClose} title={`96-Block Schedule: ${tx.id}`} width={900}>
       <form onSubmit={handleSubmit}>
-        <div style={{ display: 'flex', gap: 15, marginBottom: 20, alignItems: 'flex-end' }}>
+        <div style={{ display: 'flex', gap: 15, marginBottom: 20, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <Field label="Schedule Date" required>
-            <input type="date" className="input" value={scheduleDate} onChange={e => setScheduleDate(e.target.value)} required />
+            <input type="date" name="schedule_date" autoComplete="off" className="input" value={scheduleDate} onChange={e => setScheduleDate(e.target.value)} required />
           </Field>
           
-          <div style={{ borderLeft: '1px solid var(--slate-100)', paddingLeft: 15, display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+          <div style={{ borderLeft: '1px solid var(--slate-100)', paddingLeft: 15, display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
             <Field label="Bulk Fill (MW)">
-              <input type="number" step="0.1" className="input" value={bulkMw} onChange={e => setBulkMw(e.target.value)} placeholder="e.g. 50" style={{ width: 120 }} />
+              <input type="number" name="bulk_mw" autoComplete="off" inputMode="decimal" step="0.1" className="input" value={bulkMw} onChange={e => setBulkMw(e.target.value)} placeholder="e.g. 50…" style={{ width: 120 }} />
             </Field>
             <button type="button" className="btn btn-outline" onClick={handleApplyAll}>Apply to All 96</button>
-            <button type="button" className="btn btn-outline" onClick={handleApplyPeak}>Apply to Peak (6-10 AM/PM)</button>
+            <button type="button" className="btn btn-outline" onClick={handleApplyPeak}>Apply to Peak (6–10 AM and PM)</button>
           </div>
         </div>
 
@@ -71,7 +71,7 @@ export function ScheduleGridModal({ tx, onClose, onSubmit }) {
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
             <thead style={{ position: 'sticky', top: 0, background: 'var(--slate-50)', borderBottom: '2px solid var(--slate-200)' }}>
               <tr>
-                <th scope="col" style={{ padding: '8px 12px' }}>Block #</th>
+                <th scope="col" style={{ padding: '8px 12px', textAlign: 'right' }}>Block #</th>
                 <th scope="col" style={{ padding: '8px 12px' }}>Time Range</th>
                 <th scope="col" style={{ padding: '8px 12px' }}>Approved MW</th>
               </tr>
@@ -79,14 +79,18 @@ export function ScheduleGridModal({ tx, onClose, onSubmit }) {
             <tbody>
               {blocks.map((b, i) => (
                 <tr key={i} style={{ borderBottom: '1px solid var(--slate-200)' }}>
-                  <td style={{ padding: '4px 12px', color: 'var(--slate-500)' }}>{i + 1}</td>
-                  <td style={{ padding: '4px 12px', fontWeight: '500' }}>{b.time_block}</td>
+                  <td style={{ padding: '4px 12px', color: 'var(--slate-500)', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{i + 1}</td>
+                  <td style={{ padding: '4px 12px', fontWeight: '500', fontVariantNumeric: 'tabular-nums' }}>{b.time_block}</td>
                   <td style={{ padding: '4px 12px' }}>
                     <input 
-                      type="number" 
-                      step="0.1" 
-                      className="input" 
-                      style={{ padding: '4px 8px', height: 'auto', width: 120 }}
+                      type="number"
+                      name={`approved_mw_${i + 1}`}
+                      aria-label={`Approved MW, block ${i + 1} (${b.time_block})`}
+                      autoComplete="off"
+                      inputMode="decimal"
+                      step="0.1"
+                      className="input"
+                      style={{ padding: '4px 8px', height: 'auto', width: 120, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
                       value={b.approved_mw}
                       onChange={e => setBlocks(blocks.map((row, idx) => (
                         idx === i ? { ...row, approved_mw: e.target.value } : row
@@ -100,12 +104,12 @@ export function ScheduleGridModal({ tx, onClose, onSubmit }) {
         </div>
 
         {error && (
-          <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 4, color: 'var(--red-deep)', fontSize: 14.5 }}>
+          <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--t-red-50)', border: '1px solid var(--t-red-line)', borderRadius: 4, color: 'var(--red-deep)', fontSize: 14 }} role="alert">
             {error}
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 20 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginTop: 20, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 15, color: 'var(--slate-500)' }}>
             Contracted quantum: <strong>{contracted} MW</strong> — no block may exceed this.
           </span>

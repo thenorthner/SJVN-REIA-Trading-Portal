@@ -50,7 +50,7 @@ export default function StaffUsers() {
   const rank = useCallback((m) => (d?.role_order || []).indexOf(m.role), [d]);
 
   if (error && !d) return <div className="elite-team-container"><div className="form-error">{error}</div></div>;
-  if (!d) return <div className="elite-team-container" style={{ textAlign: 'center', padding: '3rem', color: 'var(--slate-400)' }}>Loading users...</div>;
+  if (!d) return <div className="elite-team-container" style={{ textAlign: 'center', padding: '3rem', color: 'var(--slate-400)' }}>Loading users…</div>;
 
   const t = d.totals;
   const done = (fresh, message) => { setD(fresh.team || fresh); setModal(null); if (message) setFlash(message); };

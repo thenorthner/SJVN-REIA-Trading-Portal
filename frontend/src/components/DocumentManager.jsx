@@ -248,7 +248,7 @@ function ExcelViewer({ blob, fileName }) {
   if (loading) {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>
-        <div style={{ fontSize: 18, marginBottom: 8 }}>📊 Loading spreadsheet...</div>
+        <div style={{ fontSize: 18, marginBottom: 8 }}>📊 Loading spreadsheet…</div>
         <div style={{ fontSize: 15 }}>Parsing workbook sheets and formulas</div>
       </div>
     );
@@ -298,7 +298,7 @@ function ExcelViewer({ blob, fileName }) {
                 background: activeSheet === s ? 'var(--primary, #0284c7)' : 'var(--surface, var(--surface))',
                 color: activeSheet === s ? '#ffffff' : 'var(--text, #1e293b)',
                 cursor: 'pointer',
-                transition: 'all 0.15s ease'
+                transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease'
               }}
             >
               📄 {s}
@@ -310,7 +310,7 @@ function ExcelViewer({ blob, fileName }) {
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input
             type="text"
-            placeholder="Search within sheet..."
+            placeholder="Search within sheet…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             style={{
@@ -514,7 +514,7 @@ export function PreviewModal({ open, versionId, fileName, onClose }) {
     <Modal open={open} onClose={onClose} title={state.name ? `Preview — ${state.name}` : 'Document Preview'} width={modalWidth}>
       {state.loading && (
         <div style={{ padding: 40, textAlign: 'center', color: 'var(--slate-500)' }}>
-          <div style={{ fontSize: 16, marginBottom: 8 }}>Loading preview...</div>
+          <div style={{ fontSize: 16, marginBottom: 8 }}>Loading preview…</div>
         </div>
       )}
       {!state.loading && state.error && (
@@ -639,7 +639,7 @@ export function DocumentManager({ moduleName, entityId, contractId, category = n
       </div>
       <div className="card-body" style={{ padding: 0 }}>
         {loading ? (
-          <div style={{ padding: 20 }}>Loading documents...</div>
+          <div style={{ padding: 20 }}>Loading documents…</div>
         ) : (
           // The wrapper scrolls a wide table inside the card instead of letting
           // its right-hand columns run out past the card's edge in a narrow modal.
@@ -984,7 +984,7 @@ export function UploadModal({ open, onClose, onSuccess, moduleName, entityId, co
             {availableTypes.map((t) => (
               <option key={t.value} value={t.value}>{t.label}</option>
             ))}
-            {!presetLocked && <option value="__NEW__">+ Add New Document Type...</option>}
+            {!presetLocked && <option value="__NEW__">+ Add New Document Type…</option>}
           </select>
           {showAddDocType && (
             <div style={{ marginTop: 8, padding: 12, background: 'var(--slate-50)', borderRadius: 6, border: '1px solid var(--slate-300)' }}>
@@ -1012,7 +1012,7 @@ export function UploadModal({ open, onClose, onSuccess, moduleName, entityId, co
                   disabled={newTypeSaving || !newTypeLabel.trim()}
                   onClick={handleCreateNewDocType}
                 >
-                  {newTypeSaving ? 'Saving...' : 'Save & Select'}
+                  {newTypeSaving ? 'Saving…' : 'Save & Select'}
                 </button>
               </div>
             </div>
@@ -1042,7 +1042,7 @@ export function UploadModal({ open, onClose, onSuccess, moduleName, entityId, co
         <div className="form-actions" style={{ marginTop: 24 }}>
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={uploading}>Cancel</button>
           <button type="submit" className="btn btn-primary" disabled={uploading || !file}>
-            {uploading ? 'Uploading...' : 'Upload'}
+            {uploading ? 'Uploading…' : 'Upload'}
           </button>
         </div>
       </form>

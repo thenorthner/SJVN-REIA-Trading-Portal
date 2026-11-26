@@ -127,9 +127,9 @@ function Summary({ d, run, onPreview, setError }) {
       ) : (
         <>
           <p style={{ margin: 0, fontSize: 14.5, color: 'var(--slate-500)' }}>
-            {d.can_manage ? 'No source document is attached to this period yet.' : 'SJVN has not attached the source document for this period yet. You can ask for it in a message to the desk, or through an objection or a notice on the contract.'}
+            {isSjvn(d) ? 'No source document is attached to this period yet.' : 'SJVN has not attached the source document for this period yet. You can ask for it in a message to the desk, or through an objection or a notice on the contract.'}
           </p>
-          {!d.can_manage && (
+          {!isSjvn(d) && (
             <button type="button" className="btn btn-outline btn-sm" style={{ marginTop: 10 }} onClick={askForSource}>
               Ask SJVN for the source document
             </button>
@@ -208,7 +208,7 @@ function Blocks({ d, reload, setError }) {
       {!has ? (
         <div className="empty-cell" style={{ padding: 28 }}>
           No 15-minute data has been loaded for this period.
-          {!d.can_manage && <div style={{ marginTop: 6, fontSize: 15 }}>The monthly figure above is what is billed. Block-wise data appears here once SJVN loads the SLDC / RLDC block statement.</div>}
+          {!isSjvn(d) && <div style={{ marginTop: 6, fontSize: 15 }}>The monthly figure above is what is billed. Block-wise data appears here once SJVN loads the SLDC / RLDC block statement.</div>}
         </div>
       ) : (
         <>
@@ -309,7 +309,7 @@ function Response({ d, run, onPreview, setError, disputesPath }) {
     <div>
       {!d.response_status && (
         <p style={{ margin: '0 0 12px', fontSize: 15, color: 'var(--slate-600)', lineHeight: 1.5 }}>
-          {d.can_manage
+          {isSjvn(d)
             ? 'The counterparty has not yet answered this figure.'
             : d.status === 'DRAFT'
               ? 'SJVN is still preparing this period. You can answer it once it has been validated.'
@@ -373,7 +373,7 @@ function Response({ d, run, onPreview, setError, disputesPath }) {
         </form>
       )}
 
-      {!d.can_manage && (
+      {!isSjvn(d) && (
         <div style={{ marginTop: 18, fontSize: 14.5, color: 'var(--slate-600)' }}>
           <div className="section-title">Dispute on the bill</div>
           {disputeUrl
@@ -400,6 +400,14 @@ function Response({ d, run, onPreview, setError, disputesPath }) {
     </div>
   );
 }
+
+/**
+ * SJVN's own view of the record, whether or not this user may change it. The
+ * API says which side the viewer is on; a read-only SJVN role (Management,
+ * Finance, an administrator) reads the desk's view without its buttons, not the
+ * counterparty's. Older answers without `side` fall back to can_manage.
+ */
+export const isSjvn = (d) => (d?.side ? d.side === 'SJVN' : !!d?.can_manage);
 
 /**
  * @param id            the energy record
@@ -436,12 +444,12 @@ export default function EnergyRecordDetail({ id, onChanged, startTab = 'SUMMARY'
 
   if (!d) return <div style={{ padding: 24 }}>{error || 'Loading…'}</div>;
   const openObjection = d.response_status === 'OBJECTED' && !d.objection_outcome;
-  const needsAnswer = d.can_manage ? openObjection : d.can_respond && !d.response_status && d.status === 'VALIDATED';
+  const needsAnswer = isSjvn(d) ? d.can_manage && openObjection : d.can_respond && !d.response_status && d.status === 'VALIDATED';
 
   return (
     <div>
       <div className="nb-tabs" role="tablist">
-        {[['SUMMARY', 'Summary & source'], ['BLOCKS', `15-minute blocks${d.blocks.count ? '' : ' (none)'}`], ['RESPONSE', d.can_manage ? 'Counterparty\'s answer' : 'Accept or object']].map(([key, label]) => (
+        {[['SUMMARY', 'Summary & source'], ['BLOCKS', `15-minute blocks${d.blocks.count ? '' : ' (none)'}`], ['RESPONSE', isSjvn(d) ? 'Counterparty\'s answer' : 'Accept or object']].map(([key, label]) => (
           <button key={key} type="button" role="tab" aria-selected={tab === key} className={`nb-tab ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}>
             {label}{key === 'RESPONSE' && needsAnswer && <span className="cw-dot">1</span>}
           </button>

@@ -716,8 +716,10 @@ export const SJVN_ASSETS = [
     name: 'REIA Pan-India Bidding Mandate',
     hindiName: 'REIA राष्ट्रीय नवीकरणीय निविदा पोर्टफोलियो',
     type: 'REIA',
-    capacity: '2,400+ MW',
-    capacityNum: 2400,
+    // No published source for a tendered-MW total, so none is shown. The
+    // mandate is never added into SJVN's own MW (see mwOf), so 0 changes no sum.
+    capacity: 'Solar · Wind · Hybrid',
+    capacityNum: 0,
     config: 'Solar · Wind · RTC Hybrid ISTS Tenders',
     location: 'Pan-India ISTS Sub-stations (RJ, GJ, MP, MH, AP, TN)',
     state: 'Pan-India (ISTS)',
@@ -952,7 +954,7 @@ export default function IndiaAssetMap() {
             onClick={() => handleSectorClick('REIA')}
           >
             <Zap size={14} />
-            <span>{lang === 'hi' ? 'REIA निविदा (2,400+ MW)' : 'REIA Mandate'}</span>
+            <span>{lang === 'hi' ? 'REIA निविदा' : 'REIA Mandate'}</span>
           </button>
         </div>
 
@@ -1022,7 +1024,7 @@ export default function IndiaAssetMap() {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={lang === 'hi' ? 'परियोजना, राज्य, या नदी खोजें (उदा. ओंकारेश्वर, बिहार, असम, पवन)...' : 'Search projects, states, rivers (e.g. Omkareshwar, Assam, Buxar)...'}
+            placeholder={lang === 'hi' ? 'परियोजना, राज्य, या नदी खोजें (उदा. ओंकारेश्वर, बिहार, असम, पवन)…' : 'Search projects, states, rivers (e.g. Omkareshwar, Assam, Buxar)…'}
             style={{
               width: '100%',
               padding: '6px 10px',
@@ -1499,7 +1501,7 @@ export default function IndiaAssetMap() {
                   background: isSelected ? 'rgba(56, 189, 248, 0.16)' : 'var(--surface, #1e293b)',
                   border: isSelected ? '1px solid #38bdf8' : '1px solid rgba(255, 255, 255, 0.07)',
                   cursor: 'pointer',
-                  transition: 'all 0.2s ease',
+                  transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
                   boxShadow: isSelected ? '0 0 14px rgba(56, 189, 248, 0.18)' : 'none'
                 }}
               >

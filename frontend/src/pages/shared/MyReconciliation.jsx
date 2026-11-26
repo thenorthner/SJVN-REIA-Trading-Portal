@@ -94,7 +94,7 @@ export default function MyReconciliation({ subtitle, contractHeader, partyName, 
     <div>
       <PageHeader title="Reconciliation Statements" subtitle={subtitle} />
       <Card>
-        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading...' : 'No reconciliation statements yet.'} />
+        <Table columns={columns} rows={loading ? [] : rows} onRowClick={openDetail} emptyMessage={loading ? 'Loading…' : 'No reconciliation statements yet.'} />
       </Card>
 
       <Modal open={!!detail} onClose={() => setDetail(null)} title={detail?.recon_no || 'Statement'} width={860}>

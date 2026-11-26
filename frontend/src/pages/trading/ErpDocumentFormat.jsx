@@ -41,10 +41,10 @@ export default function ErpDocumentFormat({ kind, title, subtitle, filename, car
       <Card title="Selection Criteria">
         <div className="report-criteria">
           <Field label="Document Date">
-            <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+            <input type="date" name="docDate" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           {date && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDate('')}>Clear</button>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDate('')}>Clear Date</button>
           )}
         </div>
         <p className="report-count">

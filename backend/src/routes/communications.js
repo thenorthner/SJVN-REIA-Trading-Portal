@@ -39,54 +39,64 @@ function stripHtml(html) {
   return String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-function resolveRecipients(targetGroups) {
-  let groups = [];
+// The groups a broadcast can go to. A parent ticked in the picker ("By
+// Portfolio", "By Operational Role") stands for all of its children.
+const GROUP_CHILDREN = {
+  portfolio: ['client_sjvn', 'client_ntpc', 'client_discom'],
+  role: ['role_trader', 'role_plant', 'role_billing'],
+};
+export const KNOWN_GROUPS = new Set([
+  ...Object.keys(GROUP_CHILDREN),
+  ...Object.values(GROUP_CHILDREN).flat(),
+]);
+
+function parseGroups(targetGroups) {
+  let groups;
   try {
     groups = typeof targetGroups === 'string' ? JSON.parse(targetGroups) : targetGroups;
-    if (!Array.isArray(groups)) groups = [String(targetGroups)];
   } catch {
-    groups = [String(targetGroups)];
+    groups = [targetGroups];
+  }
+  if (!Array.isArray(groups)) groups = [groups];
+  return groups.map((g) => String(g ?? '').trim()).filter(Boolean);
+}
+
+/** Group ids the platform cannot resolve. A broadcast naming any is refused. */
+export function unknownGroups(targetGroups) {
+  return parseGroups(targetGroups).filter((g) => !KNOWN_GROUPS.has(g));
+}
+
+/**
+ * Who a broadcast reaches. Only the known groups resolve, each to its own
+ * audience. There is deliberately no fallback: an unknown group (the old
+ * region ids reg_*, for one) or a group with nobody in it used to send the
+ * mail to every user and every approved entity on the platform.
+ */
+export function resolveRecipients(targetGroups) {
+  const groups = new Set();
+  for (const g of parseGroups(targetGroups)) {
+    (GROUP_CHILDREN[g] || [g]).forEach((c) => groups.add(c));
   }
 
   const users = db.prepare('SELECT id, name, email, role, linked_entity_id FROM users WHERE is_active = 1').all();
-  const entities = db.prepare('SELECT id, name, corporate_email as email, entity_type, category FROM entities WHERE status = "APPROVED"').all();
+  const entities = db.prepare('SELECT id, name, corporate_email as email, entity_type, category FROM entities WHERE status = \'APPROVED\'').all();
 
   const recipientMap = new Map();
+  const addUsers = (roles) => users.filter((u) => roles.includes(u.role)).forEach((u) => recipientMap.set(u.email, u));
+  const addEntities = (type) => entities
+    .filter((e) => e.entity_type === type)
+    .forEach((e) => recipientMap.set(e.email, { id: e.id, name: e.name, email: e.email, role: type }));
 
-  for (const g of groups) {
-    if (g === 'client_sjvn' || g === 'portfolio') {
-      users.filter(u => ['SJVN_ADMIN', 'REIA_MAKER', 'TRADING_USER', 'FINANCE_USER', 'MANAGEMENT'].includes(u.role)).forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g === 'client_ntpc') {
-      entities.filter(e => e.entity_type === 'SELLER' || (e.name && e.name.toLowerCase().includes('ntpc'))).forEach(e => recipientMap.set(e.email, { id: e.id, name: e.name, email: e.email, role: 'SELLER' }));
-      users.filter(u => u.role === 'SELLER').forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g === 'client_discom') {
-      entities.filter(e => e.entity_type === 'BUYER' || (e.name && e.name.toLowerCase().includes('discom'))).forEach(e => recipientMap.set(e.email, { id: e.id, name: e.name, email: e.email, role: 'BUYER' }));
-      users.filter(u => u.role === 'BUYER').forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g === 'role_trader' || g === 'role') {
-      users.filter(u => ['TRADING_USER', 'TRADING_CLIENT'].includes(u.role)).forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g === 'role_plant') {
-      users.filter(u => ['REIA_MAKER', 'SELLER'].includes(u.role)).forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g === 'role_billing') {
-      users.filter(u => ['FINANCE_USER', 'BUYER'].includes(u.role)).forEach(u => recipientMap.set(u.email, u));
-    }
-    if (g.startsWith('reg_') || g === 'region') {
-      users.forEach(u => recipientMap.set(u.email, u));
-      entities.forEach(e => recipientMap.set(e.email, { id: e.id, name: e.name, email: e.email, role: e.entity_type }));
-    }
-  }
+  if (groups.has('client_sjvn')) addUsers(['SJVN_ADMIN', 'REIA_MAKER', 'TRADING_USER', 'FINANCE_USER', 'MANAGEMENT']);
+  // "Sellers / Generators (Approved)": approved seller entities and seller users.
+  if (groups.has('client_ntpc')) { addEntities('SELLER'); addUsers(['SELLER']); }
+  // "Buyers / State DISCOMs (Approved)".
+  if (groups.has('client_discom')) { addEntities('BUYER'); addUsers(['BUYER']); }
+  if (groups.has('role_trader')) addUsers(['TRADING_USER', 'TRADING_CLIENT']);
+  if (groups.has('role_plant')) addUsers(['REIA_MAKER', 'SELLER']);
+  if (groups.has('role_billing')) addUsers(['FINANCE_USER', 'BUYER']);
 
-  // Fallback: if no specific group matched, send to all internal + active clients
-  if (recipientMap.size === 0) {
-    users.forEach(u => recipientMap.set(u.email, u));
-    entities.forEach(e => recipientMap.set(e.email, { id: e.id, name: e.name, email: e.email, role: e.entity_type }));
-  }
-
-  return Array.from(recipientMap.values()).filter(r => r.email && r.email.includes('@'));
+  return Array.from(recipientMap.values()).filter((r) => r.email && r.email.includes('@'));
 }
 
 // POST /api/communications/broadcast
@@ -96,6 +106,13 @@ router.post('/broadcast', requireAuth, requireRole(...BROADCAST_WRITE), upload.a
     
     if (!subject || !body_html || !target_groups) {
       return res.status(400).json({ error: 'Missing required fields (subject, body, target_groups)' });
+    }
+    const unknown = unknownGroups(target_groups);
+    if (unknown.length) {
+      return res.status(400).json({ error: `Unknown recipient group(s): ${unknown.join(', ')}. Pick groups from the list.` });
+    }
+    if (resolveRecipients(target_groups).length === 0) {
+      return res.status(400).json({ error: 'Nobody is in the chosen recipient groups, so nothing was sent.' });
     }
 
     const parsedChannels = channels ? (typeof channels === 'string' ? JSON.parse(channels) : channels) : ['email', 'in_app'];

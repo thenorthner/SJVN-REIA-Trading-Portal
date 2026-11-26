@@ -7,7 +7,7 @@ import { REIA_BETA, inReiaBeta } from '../reiaBeta.js';
 export default function ProtectedRoute({ children, roles, requiresKyc }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <div className="page-loading">Loading...</div>;
+  if (loading) return <div className="page-loading">Loading…</div>;
   // The page that was asked for goes along, so signing in lands on it.
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />;
   // Role powers may open or close a page for this role (lib/rolePages.js).

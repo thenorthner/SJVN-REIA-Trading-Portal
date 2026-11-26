@@ -57,15 +57,17 @@ export default function BidForecastPanel({ exchange, product, deliveryDate, bloc
     let live = true;
     api.marketForecast.forDate({ exchange, product, date: deliveryDate })
       .then((d) => { if (live) setData(d); })
-      .catch((err) => { if (live) setError(err?.response?.data?.error || 'The price forecast could not be loaded.'); });
+      .catch((err) => { if (live) setError(err?.response?.data?.error || 'The price forecast could not be loaded. Reload the page to try again, or open Market Price Forecasting.'); });
     return () => { live = false; };
   }, [exchange, product, deliveryDate, applicable]);
 
   if (!applicable) return null;
 
   const box = {
-    border: '1px solid var(--border)', borderLeft: '3px solid var(--amber)', borderRadius: 'var(--radius-sm)',
-    background: 'var(--surface)', padding: '10px 14px', marginBottom: 20, fontSize: 14.5,
+    // A neutral accent: the forecast is reference, not a warning. Amber is kept
+    // for the line that says the forecast is built on stale prices.
+    border: '1px solid var(--border)', borderLeft: '3px solid var(--primary)', borderRadius: 'var(--radius-sm)',
+    background: 'var(--surface)', padding: '10px 14px', marginBottom: 20, fontSize: 15,
   };
 
   if (error) return <div style={box} role="status" className="audit-muted">{error}</div>;
@@ -110,11 +112,11 @@ export default function BidForecastPanel({ exchange, product, deliveryDate, bloc
         {forecast.lower != null && <span>80% range {rs(forecast.lower)} – {rs(forecast.upper)}</span>}
         {ceiling}
       </div>
-      <div className="audit-muted" style={{ marginTop: 4 }}>
+      <div className="audit-muted" style={{ marginTop: 4, fontSize: 14 }}>
         {run.model_label}, from {exchange} {product} prices up to {fmtDate(run.cutoff_date)}
         {' '}({forecast.horizon} day{forecast.horizon === 1 ? '' : 's'} ahead)
         {run.backtest_mape != null ? ` · backtest error ${Number(run.backtest_mape).toFixed(1)}%` : ''}
-        {' · '}<Link to="/trading/market-forecasting">details</Link>
+        {' · '}<Link to="/trading/market-forecasting">forecast details</Link>
       </div>
       {run.data_age_days > 3 && (
         <div style={{ marginTop: 4, color: 'var(--amber-strong)' }}>
@@ -122,7 +124,8 @@ export default function BidForecastPanel({ exchange, product, deliveryDate, bloc
         </div>
       )}
       {blockHints.length > 0 && (
-        <table className="report-table" style={{ marginTop: 8 }}>
+        <div style={{ overflowX: 'auto', marginTop: 8 }}>
+        <table className="report-table">
           <thead>
             <tr>
               <th scope="col">Block</th>
@@ -142,9 +145,10 @@ export default function BidForecastPanel({ exchange, product, deliveryDate, bloc
             ))}
           </tbody>
         </table>
+        </div>
       )}
       {blocks.length > 0 && !blockHints.length && !(data.blocks || []).length && (
-        <div className="audit-muted" style={{ marginTop: 4 }}>
+        <div className="audit-muted" style={{ marginTop: 4, fontSize: 14 }}>
           No block-wise forecast for this day — block prices need the exchange's block-wise price files loaded before the forecast.
         </div>
       )}

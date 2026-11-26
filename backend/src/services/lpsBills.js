@@ -144,7 +144,10 @@ export function draftLpsBillForPayment({ source, amount, paymentId, payDate, use
       VALUES (?, ?, ?, 'SUPPLEMENTARY', ?, ?, 0, 0, 0, ?, ?, ?, 0, ?, 'DRAFT', ?, ?, ?, ?)
     `).run(id, invoiceNo, source.contract_id, source.direction, period, amt, amt, JSON.stringify(breakdown),
       computeDueDate(billDate, contract), source.id, buildBillingFamilyRef(contract.contract_no, period, source.direction),
-      user?.name || 'system', user?.id || null);
+      // The system raises this bill from the payment; whoever recorded the
+      // payment did not prepare it (they are in the audit entry below). Put on
+      // them, a single Finance user could never approve its Finance level.
+      'System (late payment)', null);
     db.prepare(`INSERT INTO invoice_approvals (id, invoice_id, level, status) VALUES (?, ?, 1, 'PENDING')`).run(newId('APR'), id);
   })();
   pushNotification({

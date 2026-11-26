@@ -43,13 +43,13 @@ export default function REAReconciliationGrid() {
       <Card title="Selection Criteria">
         <div className="report-criteria">
           <Field label="Month">
-            <select className="input" value={month} onChange={(e) => setMonth(e.target.value)}>
+            <select className="input" name="month" value={month} onChange={(e) => setMonth(e.target.value)}>
               <option value="">All months</option>
               {months.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </Field>
           <Field label="Entity Name">
-            <select className="input" value={entity} onChange={(e) => setEntity(e.target.value)}>
+            <select className="input" name="entity" value={entity} onChange={(e) => setEntity(e.target.value)}>
               <option value="">All entities</option>
               {entities.map((e) => <option key={e} value={e}>{e}</option>)}
             </select>
@@ -88,7 +88,11 @@ export default function REAReconciliationGrid() {
               {loading ? (
                 <tr><td colSpan={9} className="empty-cell">Loading the reconciliation…</td></tr>
               ) : shown.length === 0 ? (
-                <tr><td colSpan={9} className="empty-cell">No applications on record for this selection</td></tr>
+                <tr><td colSpan={9} className="empty-cell">
+                  {rows.length > 0
+                    ? 'No applications match this month and entity. Choose All months or All entities to widen the selection.'
+                    : 'No applications are on the REA/SEA register yet.'}
+                </td></tr>
               ) : shown.map((r, i) => {
                 const gap = (Number(r.approved) || 0) - (Number(r.rea) || 0);
                 return (

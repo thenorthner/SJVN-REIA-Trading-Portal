@@ -28,7 +28,7 @@ const cell = (row, key) => (row?.[key] == null ? '' : row[key]);
  * @param {Array<object>} props.rows
  * @param {Array<{label,span}>} [props.bands]  grouping bands drawn above the column row
  */
-export default function FormatReport({ filename, columns, rows, bands, emptyText = 'No data available in table' }) {
+export default function FormatReport({ filename, columns, rows, bands, emptyText = 'No rows for these criteria. Change the criteria above to load rows.' }) {
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
@@ -75,13 +75,16 @@ export default function FormatReport({ filename, columns, rows, bands, emptyText
     <>
       <div className="report-toolbar">
         <div className="export-group">
-          <button type="button" className="btn btn-sm btn-navy" onClick={exportCsv}>CSV</button>
-          <button type="button" className="btn btn-sm btn-navy" onClick={exportExcel}>Excel</button>
+          <button type="button" className="btn btn-sm btn-navy" onClick={exportCsv}>Export CSV</button>
+          <button type="button" className="btn btn-sm btn-navy" onClick={exportExcel}>Export Excel</button>
         </div>
         <label className="report-search">
           Search:
           <input
             type="search"
+            name="report_search"
+            autoComplete="off"
+            spellCheck={false}
             className="input"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -103,20 +106,31 @@ export default function FormatReport({ filename, columns, rows, bands, emptyText
                 <th
                   key={c.key}
                   className={`sortable${sortKey === c.key ? ' sorted' : ''}`}
-                  onClick={() => toggleSort(c.key)}
                   aria-sort={sortKey === c.key ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
                   scope="col"
                 >
-                  {c.code && <span className="col-code">{c.code}</span>}
-                  {c.label}
-                  <span className="sort-arrow">{sortKey === c.key && sortDir === 'desc' ? '▼' : '▲'}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleSort(c.key)}
+                    style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'inherit', cursor: 'pointer', width: '100%' }}
+                  >
+                    {c.code && <span className="col-code">{c.code}</span>}
+                    {c.label}
+                    <span className="sort-arrow" aria-hidden="true">{sortKey === c.key && sortDir === 'desc' ? '▼' : '▲'}</span>
+                  </button>
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {filtered.length === 0 ? (
-              <tr><td className="empty-cell" colSpan={columns.length}>{emptyText}</td></tr>
+              <tr>
+                <td className="empty-cell" colSpan={columns.length}>
+                  {rows.length > 0 && search.trim()
+                    ? `No row contains “${search.trim()}”. Clear the search to see all ${rows.length} rows.`
+                    : emptyText}
+                </td>
+              </tr>
             ) : filtered.map((r, idx) => (
               <tr key={r.id || idx}>
                 {columns.map((c) => (

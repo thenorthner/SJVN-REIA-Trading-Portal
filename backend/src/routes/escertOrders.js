@@ -5,6 +5,17 @@ import { newId } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { getParam } from '../mastersService.js';
 
+// The desk's registry snapshot from Masters → System Parameters. A configured 0
+// is a real balance; the old `|| 4250` turned it back into 4250. When the
+// parameter is missing the balance is unknown (null) and a sell is refused.
+function registryBalance() {
+  const raw = getParam('escert_registry_available', null);
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : null;
+}
+
+
 const router = Router();
 router.use(requireAuth);
 
@@ -18,7 +29,7 @@ router.get('/meta', requireRole(...ROLE_GROUPS.TRADING_ALL), (_req, res) => {
     rec_types: REC_TYPES,
     price_band: bands?.ESCERT || null,
     // Desk inventory snapshot until registry holdings are wired live.
-    registry_available: Number(getParam('escert_registry_available', 4250)) || 4250,
+    registry_available: registryBalance(),
   });
 });
 
@@ -74,8 +85,10 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   }
 
   if (b.side === 'Sell') {
-    const available = Number(getParam('escert_registry_available', 4250)) || 4250;
-    if (quantity > available) {
+    const available = registryBalance();
+    if (available === null) {
+      errors.push('The ESCert registry balance is not set (Masters → System Parameters → escert_registry_available), so a sell cannot be checked');
+    } else if (quantity > available) {
       errors.push(`Insufficient registry balance: selling ${quantity} but only ${available} ESCerts available`);
     }
   }

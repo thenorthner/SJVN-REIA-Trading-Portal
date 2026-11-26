@@ -226,7 +226,7 @@ export default function LatePaymentSurchargeLadder3D({
                 padding: '16px 18px',
                 position: 'relative',
                 cursor: 'pointer',
-                transition: 'all 0.25s ease',
+                transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
                 boxShadow: isCurrentActive ? `0 0 20px ${tier.color}35` : 'none',
               }}
             >

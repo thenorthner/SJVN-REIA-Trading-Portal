@@ -1,63 +1,72 @@
 import React from 'react';
+import { FileText, Receipt } from 'lucide-react';
 import { Table, fmtNumber } from './ui.jsx';
-import { showAlert } from '../lib/dialogs.js';
 import { reiaTerm } from '../reiaBeta.js';
+
+// Amount columns line up on the decimal point so a column can be read down.
+const num = { display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
+// The header of an amount column sits over its figures, not at the far left.
+const numHead = (text) => <span style={{ display: 'block', textAlign: 'right' }}>{text}</span>;
 
 export default function TaxInvoiceLedgerTable({ records, marketSegment }) {
   const isCert = ['REC', 'ESCERT'].includes(marketSegment);
   
   const columns = [
     { key: 'deliveryDate', label: 'Delivery Date' },
-    { key: 'energyType', label: 'Energy Type', render: r => <span style={{ fontWeight: 'bold', color: marketSegment === 'GTAM' || marketSegment === 'REC' ? '#27ae60' : 'var(--slate-700)' }}>{r.energyType || marketSegment}</span> },
-    { key: 'totalObligation', label: isCert ? 'Cert Qty' : 'Volume (MWh)', render: r => <strong>{fmtNumber(r.totalObligation || r.energyMUs)}</strong> },
-    { key: 'totalAmount', label: 'Gross Revenue (₹)', render: r => <span>{fmtNumber(r.totalAmount || r.grossValue)}</span> },
-    { key: 'margin', label: reiaTerm('Trading Margin'), render: r => <span>{fmtNumber(r.margin)}</span> },
-    { key: 'igst', label: 'IGST', render: r => <span>{fmtNumber(r.igst)}</span> },
-    { key: 'cgst', label: 'CGST', render: r => <span>{fmtNumber(r.cgst)}</span> },
-    { key: 'sgst', label: 'SGST', render: r => <span>{fmtNumber(r.sgst)}</span> },
-    { key: 'grandTotal', label: 'Grand Total (₹)', render: r => (
-      <div title={`Gross Value: ₹ ${fmtNumber(r.totalAmount || r.grossValue)}\n${reiaTerm('Trading Margin')}: ₹ ${fmtNumber(r.margin)}\nGST (18%): ₹ ${fmtNumber((r.igst || 0) + (r.cgst || 0) + (r.sgst || 0))}\n-------------------\nTotal Invoice: ₹ ${fmtNumber(r.grandTotal)}`} style={{ textDecoration: 'underline', textDecorationStyle: 'dotted', cursor: 'help', fontWeight: 'bold' }}>
+    { key: 'energyType', label: 'Energy Type', render: r => <span style={{ fontWeight: 'bold', color: 'var(--text)' }}>{r.energyType || marketSegment}</span> },
+    { key: 'totalObligation', label: isCert ? 'Cert Qty' : 'Volume (MWh)', header: numHead(isCert ? 'Cert Qty' : 'Volume (MWh)'), render: r => <strong style={num}>{fmtNumber(r.totalObligation || r.energyMUs)}</strong> },
+    { key: 'totalAmount', label: 'Gross Revenue (₹)', header: numHead('Gross Revenue (₹)'), render: r => <span style={num}>{fmtNumber(r.totalAmount || r.grossValue)}</span> },
+    { key: 'margin', label: reiaTerm('Trading Margin'), header: numHead(reiaTerm('Trading Margin')), render: r => <span style={num}>{fmtNumber(r.margin)}</span> },
+    { key: 'igst', label: 'IGST', header: numHead('IGST'), render: r => <span style={num}>{fmtNumber(r.igst)}</span> },
+    { key: 'cgst', label: 'CGST', header: numHead('CGST'), render: r => <span style={num}>{fmtNumber(r.cgst)}</span> },
+    { key: 'sgst', label: 'SGST', header: numHead('SGST'), render: r => <span style={num}>{fmtNumber(r.sgst)}</span> },
+    { key: 'grandTotal', label: 'Grand Total (₹)', header: numHead('Grand Total (₹)'), render: r => (
+      <span title={`Gross Value: ₹ ${fmtNumber(r.totalAmount || r.grossValue)}\n${reiaTerm('Trading Margin')}: ₹ ${fmtNumber(r.margin)}\nGST: ₹ ${fmtNumber((r.igst || 0) + (r.cgst || 0) + (r.sgst || 0))}\n-------------------\nTotal Invoice: ₹ ${fmtNumber(r.grandTotal)}`} style={{ ...num, textDecoration: 'underline', textDecorationStyle: 'dotted', cursor: 'help', fontWeight: 'bold' }}>
         {fmtNumber(r.grandTotal)}
-      </div>
+      </span>
     )},
-    { key: 'deduction', label: 'Deductions', render: r => <span style={{ color: 'var(--on-red)' }}>{fmtNumber(r.deduction)}</span> },
-    { key: 'netTotal', label: 'Net Payout (₹)', render: r => <span style={{ color: '#27ae60', fontWeight: 'bold', fontSize: 16 }}>{fmtNumber(r.netTotal || r.netAmount)}</span> },
+    { key: 'deduction', label: 'Deductions', header: numHead('Deductions'), render: r => <span style={num}>{fmtNumber(r.deduction)}</span> },
+    { key: 'netTotal', label: 'Net Payout (₹)', header: numHead('Net Payout (₹)'), render: r => <span style={{ ...num, color: 'var(--text)', fontWeight: 'bold' }}>{fmtNumber(r.netTotal || r.netAmount)}</span> },
     { key: 'sapStatus', label: 'SAP FI Status', render: r => (
-      <span style={{ fontSize: 14.5, background: r.sapStatus === 'POSTED' ? 'var(--t-green-50)' : 'var(--t-amber-50)', color: r.sapStatus === 'POSTED' ? 'var(--on-green)' : '#f57c00', border: `1px solid ${r.sapStatus === 'POSTED' ? 'var(--t-green-100)' : 'var(--t-amber-100)'}`, padding: '2px 6px', borderRadius: 12 }}>
+      <span style={{ fontSize: 14, background: r.sapStatus === 'POSTED' ? 'var(--t-green-50)' : 'var(--t-amber-50)', color: r.sapStatus === 'POSTED' ? 'var(--on-green)' : 'var(--on-amber)', border: `1px solid ${r.sapStatus === 'POSTED' ? 'var(--t-green-100)' : 'var(--t-amber-100)'}`, padding: '2px 6px', borderRadius: 12 }}>
         {r.sapStatus === 'POSTED' ? 'Posted' : 'Pending'}
       </span>
     )},
     { key: 'cert', label: 'Voucher', render: () => (
+      // No invoice PDF or registry slip is linked to these rows yet, so the
+      // buttons say so instead of looking clickable and doing nothing.
       <div style={{ display: 'flex', gap: 5 }}>
-        <button className="btn btn-sm btn-outline" title="View Tax Invoice PDF" aria-label="View Tax Invoice PDF"></button>
-        {isCert && <button className="btn btn-sm btn-outline" title="View Registry Slip" aria-label="View Registry Slip"></button>}
+        <button type="button" className="btn btn-sm btn-outline" disabled title="No tax invoice PDF is linked to this row yet" aria-label="View Tax Invoice PDF"><FileText size={14} aria-hidden="true" /></button>
+        {isCert && <button type="button" className="btn btn-sm btn-outline" disabled title="No registry slip is linked to this row yet" aria-label="View Registry Slip"><Receipt size={14} aria-hidden="true" /></button>}
       </div>
     )}
   ];
 
-  const handleSapPost = () => {
-    // Nothing posts to SAP: there is no FI integration. Saying a batch was
-    // initiated would leave finance believing entries are on their way.
-    showAlert(
-      'Not posted.\n\n'
-      + 'SAP FI posting is not integrated yet, so no journal entry was created for '
-      + `the ${records.filter(r => r.sapStatus !== 'POSTED').length} pending ${marketSegment} invoice(s).`
-    );
-  };
+  // SAP FI posting (ZERP_CB_FI) is not connected yet, so the button is shown
+  // disabled with the reason beside it rather than inviting a click.
+  const SAP_NOT_CONNECTED = 'SAP FI posting is not connected yet';
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 15, padding: '10px 15px', background: 'var(--slate-50)', border: '1px solid var(--slate-100)', borderRadius: 6 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 15, padding: '10px 15px', background: 'var(--slate-50)', border: '1px solid var(--slate-100)', borderRadius: 6 }}>
         <div>
-          <strong style={{ fontSize: 15.5 }}>Commercial Tax Ledger</strong>
-          <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{marketSegment} Segment • Standardized Formula: (Gross + Margin + GST) - Deductions - TDS</div>
+          <strong style={{ fontSize: 15 }}>Commercial Tax Ledger</strong>
+          <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>{marketSegment} Segment · Grand Total = Gross Revenue + {reiaTerm('Trading Margin')} + GST (IGST + CGST + SGST) · Net Payout = Grand Total − Deductions</div>
         </div>
-        <button onClick={handleSapPost} className="btn btn-primary" style={{ background: '#f39c12', borderColor: '#e67e22', display: 'flex', alignItems: 'center', gap: 8, fontWeight: 'bold' }}>
-          <span></span> Generate SAP Journal Entry
-        </button>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+          <button type="button" className="btn btn-outline" disabled title={SAP_NOT_CONNECTED} aria-describedby="sap-journal-reason" data-testid="sap-journal-btn">
+            Generate SAP Journal Entry
+          </button>
+          <span id="sap-journal-reason" style={{ fontSize: 14, color: 'var(--text-muted)' }}>{SAP_NOT_CONNECTED}</span>
+        </div>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <Table columns={columns} data={records} />
+        <Table
+          columns={columns}
+          data={records}
+          caption={`${marketSegment} commercial tax ledger`}
+          emptyMessage={`No ${marketSegment} tax invoices are listed in this ledger yet.`}
+        />
       </div>
     </div>
   );

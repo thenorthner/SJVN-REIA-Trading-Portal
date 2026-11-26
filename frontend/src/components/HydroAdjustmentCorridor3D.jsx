@@ -167,7 +167,7 @@ export default function HydroAdjustmentCorridor3D({
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -195,7 +195,7 @@ export default function HydroAdjustmentCorridor3D({
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -230,7 +230,7 @@ export default function HydroAdjustmentCorridor3D({
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -258,7 +258,7 @@ export default function HydroAdjustmentCorridor3D({
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
-            transition: 'all 0.2s',
+            transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

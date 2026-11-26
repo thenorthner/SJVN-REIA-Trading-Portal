@@ -188,7 +188,7 @@ export default function MyEnergyData({ title, subtitle, contractType, contractLa
       <Card>
         <Table
           columns={columns} rows={loading ? [] : shown} onRowClick={(r) => setOpen({ id: r.id, tab: 'SUMMARY' })}
-          emptyMessage={loading ? 'Loading...' : onlyAwaiting ? 'Nothing is waiting for your confirmation.' : 'No energy data records found.'}
+          emptyMessage={loading ? 'Loading…' : onlyAwaiting ? 'Nothing is waiting for your confirmation.' : 'No energy data records found.'}
         />
       </Card>
 

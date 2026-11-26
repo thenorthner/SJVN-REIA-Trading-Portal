@@ -20,7 +20,7 @@ export default function Top10GDAMParticipantsChart() {
       {data?.period && (
         <>
           <Card><div className="report-criteria"><PeriodSelect data={data} onChange={setPeriod} /></div></Card>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(420px, 100%), 1fr))', gap: 16 }}>
             <ParticipantsCard period={data.period} segment="GDAM" side="SELL" />
             <ParticipantsCard period={data.period} segment="GDAM" side="BUY" />
           </div>

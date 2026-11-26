@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import api from '../../api/client.js';
@@ -7,6 +7,7 @@ import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
 import { fmtDateTime } from '../../datetime.js';
 import { askText } from '../../lib/dialogs.js';
+import { useUrlState } from '../../lib/useUrlState.js';
 
 const STATUSES = ['APPLIED', 'ISSUED', 'LISTED', 'SOLD', 'REDEEMED', 'CANCELLED'];
 
@@ -57,6 +58,9 @@ const EMPTY_STEP = {
 
 const today = () => new Date().toISOString().split('T')[0];
 
+// Figures in a table column line up on the right so digits compare by place.
+const num = (v) => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{v}</span>;
+
 export default function RECManagement() {
   const { user } = useAuth();
   const canWrite = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
@@ -65,7 +69,15 @@ export default function RECManagement() {
   const [summary, setSummary] = useState({});
   const [reference, setReference] = useState({ multipliers: {}, next_sessions: [] });
   const [issuable, setIssuable] = useState([]);
-  const [filters, setFilters] = useState({ status: '', vintage_month: '', technology: '', position: '' });
+  // The lot filters live in the address, so a reload or a shared link opens the same view.
+  const [fStatus, setFStatus] = useUrlState('status', '');
+  const [fVintage, setFVintage] = useUrlState('vintage_month', '');
+  const [fTechnology, setFTechnology] = useUrlState('technology', '');
+  const [fPosition, setFPosition] = useUrlState('position', '');
+  const filters = useMemo(
+    () => ({ status: fStatus, vintage_month: fVintage, technology: fTechnology, position: fPosition }),
+    [fStatus, fVintage, fTechnology, fPosition],
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -281,29 +293,29 @@ export default function RECManagement() {
       key: 'issued_qty',
       header: 'Issued',
       render: (r) => (r.position === 'NOT_ISSUED'
-        ? <span style={{ color: 'var(--text-light)' }}>{fmtNumber(r.applied_qty, 0)} applied</span>
-        : fmtNumber(r.issued_qty, 0)),
+        ? num(<span style={{ color: 'var(--text-light)' }}>{fmtNumber(r.applied_qty, 0)} applied</span>)
+        : num(fmtNumber(r.issued_qty, 0))),
     },
-    { key: 'sold_qty', header: 'Sold', render: (r) => fmtNumber(r.sold_qty, 0) },
-    { key: 'redeemed_qty', header: 'Redeemed', render: (r) => (r.redeemed_qty ? fmtNumber(r.redeemed_qty, 0) : '—') },
-    { key: 'held_qty', header: 'Held', render: (r) => <strong>{fmtNumber(r.held_qty, 0)}</strong> },
-    { key: 'avg_realisation', header: 'Avg ₹/REC', render: (r) => (r.avg_realisation ? fmtCurrency(r.avg_realisation) : '—') },
-    { key: 'realised_revenue', header: 'Revenue', render: (r) => (r.realised_revenue ? fmtCurrency(r.realised_revenue) : '—') },
+    { key: 'sold_qty', header: 'Sold', render: (r) => num(fmtNumber(r.sold_qty, 0)) },
+    { key: 'redeemed_qty', header: 'Redeemed', render: (r) => num(r.redeemed_qty ? fmtNumber(r.redeemed_qty, 0) : '—') },
+    { key: 'held_qty', header: 'Held', render: (r) => num(<strong>{fmtNumber(r.held_qty, 0)}</strong>) },
+    { key: 'avg_realisation', header: 'Avg ₹/REC', render: (r) => num(r.avg_realisation ? fmtCurrency(r.avg_realisation) : '—') },
+    { key: 'realised_revenue', header: 'Revenue', render: (r) => num(r.realised_revenue ? fmtCurrency(r.realised_revenue) : '—') },
     {
       key: 'profit',
       header: 'Profit',
-      render: (r) => (
+      render: (r) => num(
         <span style={{ color: r.profit > 0 ? 'var(--green)' : r.profit < 0 ? 'var(--red)' : 'var(--text-light)', fontWeight: 600 }}>
           {r.profit ? fmtCurrency(r.profit) : '—'}
-        </span>
+        </span>,
       ),
     },
     {
       key: 'holding_age_days',
       header: 'Age',
       render: (r) => (r.holding_age_days == null
-        ? '—'
-        : <span style={{ color: r.holding_age_days > 180 ? 'var(--amber)' : 'inherit' }}>{r.holding_age_days}d</span>),
+        ? num('—')
+        : num(<span style={{ color: r.holding_age_days > 180 ? 'var(--amber)' : 'inherit' }}>{r.holding_age_days}d</span>)),
     },
     { key: 'position', header: 'Position', render: (r) => <Badge type={POSITION_TONE[r.position]}>{POSITION_LABEL[r.position] || r.position}</Badge> },
     { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
@@ -313,16 +325,16 @@ export default function RECManagement() {
     { key: 'txn_no', header: 'Txn No.' },
     { key: 'trade_date', header: 'Date' },
     { key: 'txn_type', header: 'Type', render: (t) => <Badge type={t.txn_type === 'SALE' ? 'success' : 'primary'}>{t.txn_type}</Badge> },
-    { key: 'quantity', header: 'RECs', render: (t) => fmtNumber(t.quantity, 0) },
-    { key: 'rate_per_rec', header: '₹/REC', render: (t) => (t.rate_per_rec ? fmtCurrency(t.rate_per_rec) : '—') },
-    { key: 'amount', header: 'Amount', render: (t) => (t.amount ? fmtCurrency(t.amount) : '—') },
+    { key: 'quantity', header: 'RECs', render: (t) => num(fmtNumber(t.quantity, 0)) },
+    { key: 'rate_per_rec', header: '₹/REC', render: (t) => num(t.rate_per_rec ? fmtCurrency(t.rate_per_rec) : '—') },
+    { key: 'amount', header: 'Amount', render: (t) => num(t.amount ? fmtCurrency(t.amount) : '—') },
     { key: 'platform', header: 'Platform', render: (t) => t.platform || '—' },
     { key: 'counterparty', header: 'Counterparty', render: (t) => t.buyer || t.obligated_entity || '—' },
     { key: 'reference', header: 'Reference', render: (t) => <span style={{ fontSize: 14.5 }}>{t.reference || '—'}</span> },
     ...(canWrite ? [{
       key: 'actions',
       header: '',
-      render: (t) => <button className="btn btn-xs btn-ghost" disabled={!!t.reverses_txn_id} title={t.reverses_txn_id ? 'This is itself a reversal' : 'Post an offsetting entry'} onClick={() => reverseTxn(t)}>Reverse</button>,
+      render: (t) => <button type="button" className="btn btn-xs btn-ghost" disabled={!!t.reverses_txn_id} title={t.reverses_txn_id ? 'This is itself a reversal' : 'Post an offsetting entry'} onClick={() => reverseTxn(t)}>Reverse</button>,
     }] : []),
   ];
 
@@ -334,7 +346,7 @@ export default function RECManagement() {
       <PageHeader
         title="REC Management"
         subtitle="Renewable Energy Certificates — issuance against injected energy, exchange trading and RPO redemption"
-        actions={canWrite && <button className="btn btn-primary" onClick={() => openLotFrom(null)}>+ New REC Lot</button>}
+        actions={canWrite && <button type="button" className="btn btn-primary" onClick={() => openLotFrom(null)}>+ New REC Lot</button>}
       />
 
       {error && <div className="form-error">{error}</div>}
@@ -344,10 +356,9 @@ export default function RECManagement() {
         <StatCard
           label="Held (Unsold)"
           value={fmtNumber(summary.held_recs || 0, 0)}
-          tone="blue"
           hint={summary.last_traded_rate ? `≈ ${fmtCurrency(summary.held_value_at_last_price)} at last cleared ${fmtCurrency(summary.last_traded_rate)}` : 'No trade price yet'}
         />
-        <StatCard label="Sold" value={fmtNumber(summary.sold_recs || 0, 0)} tone="green" hint={`Redeemed ${fmtNumber(summary.redeemed_recs || 0, 0)} against RPO`} />
+        <StatCard label="Sold" value={fmtNumber(summary.sold_recs || 0, 0)} hint={`Redeemed ${fmtNumber(summary.redeemed_recs || 0, 0)} against RPO`} />
         <StatCard label="REC Revenue" value={fmtCurrency(summary.rec_revenue || 0)} hint={`Avg realisation ${fmtCurrency(summary.avg_realisation || 0)}/REC`} />
         <StatCard
           label="Realised Profit"
@@ -403,15 +414,15 @@ export default function RECManagement() {
               { key: 'contract_no', header: 'Contract' },
               { key: 'period_month', header: 'Vintage' },
               { key: 'technology', header: 'Technology' },
-              { key: 'energy_mwh', header: 'Injected (MWh)', render: (r) => fmtNumber(r.energy_mwh, 0) },
-              { key: 'certificate_multiplier', header: 'Multiplier', render: (r) => `${r.certificate_multiplier}×` },
-              { key: 'eligible_recs', header: 'Eligible RECs', render: (r) => fmtNumber(r.eligible_recs, 0) },
-              { key: 'already_claimed', header: 'Claimed', render: (r) => fmtNumber(r.already_claimed, 0) },
-              { key: 'issuable_recs', header: 'Issuable', render: (r) => <strong>{fmtNumber(r.issuable_recs, 0)}</strong> },
+              { key: 'energy_mwh', header: 'Injected (MWh)', render: (r) => num(fmtNumber(r.energy_mwh, 0)) },
+              { key: 'certificate_multiplier', header: 'Multiplier', render: (r) => num(`${r.certificate_multiplier}×`) },
+              { key: 'eligible_recs', header: 'Eligible RECs', render: (r) => num(fmtNumber(r.eligible_recs, 0)) },
+              { key: 'already_claimed', header: 'Claimed', render: (r) => num(fmtNumber(r.already_claimed, 0)) },
+              { key: 'issuable_recs', header: 'Issuable', render: (r) => num(<strong>{fmtNumber(r.issuable_recs, 0)}</strong>) },
               ...(canWrite ? [{
                 key: 'actions',
                 header: '',
-                render: (r) => <WriteOnly><button className="btn btn-xs btn-primary" onClick={() => openLotFrom(r)}>Apply</button></WriteOnly>,
+                render: (r) => <WriteOnly><button type="button" className="btn btn-xs btn-primary" aria-label={`Apply for ${fmtNumber(r.issuable_recs, 0)} RECs, ${r.contract_no} ${r.period_month}`} onClick={() => openLotFrom(r)}>Apply</button></WriteOnly>,
               }] : []),
             ]}
             rows={issuable}
@@ -463,21 +474,21 @@ export default function RECManagement() {
       </div>
 
       <div className="filters-bar">
-        <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+        <select name="status" aria-label="Status" value={filters.status} onChange={(e) => setFStatus(e.target.value)}>
           <option value="">All statuses</option>
           {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
         </select>
-        <select value={filters.position} onChange={(e) => setFilters({ ...filters, position: e.target.value })}>
+        <select name="position" aria-label="Position" value={filters.position} onChange={(e) => setFPosition(e.target.value)}>
           <option value="">All positions</option>
           {POSITIONS.map((s) => <option key={s} value={s}>{POSITION_LABEL[s]}</option>)}
         </select>
-        <select value={filters.technology} onChange={(e) => setFilters({ ...filters, technology: e.target.value })}>
+        <select name="technology" aria-label="Technology" value={filters.technology} onChange={(e) => setFTechnology(e.target.value)}>
           <option value="">All technologies</option>
           {TECHNOLOGIES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
-        <input type="month" value={filters.vintage_month} onChange={(e) => setFilters({ ...filters, vintage_month: e.target.value })} />
+        <input type="month" name="vintage_month" aria-label="Vintage month" value={filters.vintage_month} onChange={(e) => setFVintage(e.target.value)} />
         {Object.values(filters).some(Boolean) && (
-          <button className="btn btn-ghost btn-sm" onClick={() => setFilters({ status: '', vintage_month: '', technology: '', position: '' })}>Clear</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setFStatus(''); setFVintage(''); setFTechnology(''); setFPosition(''); }}>Clear</button>
         )}
       </div>
 
@@ -486,19 +497,23 @@ export default function RECManagement() {
           columns={columns}
           rows={loading ? [] : rows}
           onRowClick={openDetail}
-          emptyMessage={loading ? 'Loading...' : 'No REC lots yet.'}
+          emptyMessage={loading ? 'Loading…' : (Object.values(filters).some(Boolean)
+            ? 'No REC lots match these filters. Clear them to see every lot.'
+            : canWrite
+              ? 'No REC lots yet. Add one with New REC Lot, or apply against a vintage under Ready for Issuance when one is listed.'
+              : 'No REC lots yet. The trading desk records them here once it applies for certificates.')}
         />
       </Card>
 
-      <Modal open={showLot} onClose={() => setShowLot(false)} title="New REC Lot" width={560}>
+      <Modal open={showLot} onClose={() => setShowLot(false)} title="New REC Lot" width="form">
         {lotError && <div className="form-error">{lotError}</div>}
         <form onSubmit={saveLot}>
           <div className="form-grid">
             <Field label="Station / Source">
-              <input required value={lotForm.source} placeholder="e.g. NJHPS (Nathpa Jhakri)" onChange={(e) => setLotForm({ ...lotForm, source: e.target.value })} />
+              <input required name="source" autoComplete="off" value={lotForm.source} placeholder="e.g. NJHPS (Nathpa Jhakri)…" onChange={(e) => setLotForm({ ...lotForm, source: e.target.value })} />
             </Field>
             <Field label="Technology">
-              <select value={lotForm.technology} onChange={(e) => setLotForm({ ...lotForm, technology: e.target.value })}>
+              <select name="technology" value={lotForm.technology} onChange={(e) => setLotForm({ ...lotForm, technology: e.target.value })}>
                 {TECHNOLOGIES.map((t) => <option key={t} value={t}>{t}</option>)}
               </select>
             </Field>
@@ -506,25 +521,25 @@ export default function RECManagement() {
 
           <div className="form-grid">
             <Field label="Vintage Month">
-              <input required type="month" value={lotForm.vintage_month} onChange={(e) => setLotForm({ ...lotForm, vintage_month: e.target.value })} />
+              <input required type="month" name="vintage_month" autoComplete="off" value={lotForm.vintage_month} onChange={(e) => setLotForm({ ...lotForm, vintage_month: e.target.value })} />
             </Field>
             <Field label="Injected Energy (MWh)">
-              <input type="number" step="0.01" min="0" value={lotForm.energy_mwh} onChange={(e) => setLotForm({ ...lotForm, energy_mwh: e.target.value })} />
+              <input type="number" name="energy_mwh" inputMode="decimal" autoComplete="off" step="0.01" min="0" value={lotForm.energy_mwh} onChange={(e) => setLotForm({ ...lotForm, energy_mwh: e.target.value })} />
             </Field>
           </div>
 
           <div className="form-grid">
             <Field label="Application Date">
-              <input type="date" value={lotForm.application_date} onChange={(e) => setLotForm({ ...lotForm, application_date: e.target.value })} />
+              <input type="date" name="application_date" autoComplete="off" value={lotForm.application_date} onChange={(e) => setLotForm({ ...lotForm, application_date: e.target.value })} />
             </Field>
             <Field label="Issuance Cost / REC (₹)">
-              <input type="number" step="0.01" min="0" value={lotForm.issue_cost_per_rec} onChange={(e) => setLotForm({ ...lotForm, issue_cost_per_rec: e.target.value })} />
+              <input type="number" name="issue_cost_per_rec" inputMode="decimal" autoComplete="off" step="0.01" min="0" value={lotForm.issue_cost_per_rec} onChange={(e) => setLotForm({ ...lotForm, issue_cost_per_rec: e.target.value })} />
             </Field>
           </div>
 
           {!lotForm.energy_mwh && (
             <Field label="Quantity (RECs) — only if injected energy is unknown">
-              <input type="number" min="1" value={lotForm.quantity} onChange={(e) => setLotForm({ ...lotForm, quantity: e.target.value })} />
+              <input type="number" name="quantity" inputMode="numeric" autoComplete="off" min="1" value={lotForm.quantity} onChange={(e) => setLotForm({ ...lotForm, quantity: e.target.value })} />
             </Field>
           )}
 
@@ -533,7 +548,7 @@ export default function RECManagement() {
             {lotForm.energy_mwh ? ` = ${fmtNumber(lotForm.energy_mwh, 0)} MWh × ${multiplierPreview}× multiplier (${lotForm.technology})` : ''}
           </div>
 
-          <Field label="Notes"><input value={lotForm.notes} onChange={(e) => setLotForm({ ...lotForm, notes: e.target.value })} /></Field>
+          <Field label="Notes"><input name="notes" autoComplete="off" value={lotForm.notes} onChange={(e) => setLotForm({ ...lotForm, notes: e.target.value })} /></Field>
 
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowLot(false)}>Cancel</button>
@@ -553,7 +568,7 @@ export default function RECManagement() {
                 value={fmtNumber(detail.position === 'NOT_ISSUED' ? detail.applied_qty : detail.issued_qty, 0)}
                 hint={detail.energy_mwh ? `${fmtNumber(detail.energy_mwh, 0)} MWh × ${detail.certificate_multiplier}×` : detail.status}
               />
-              <StatCard label="Held" value={fmtNumber(detail.held_qty, 0)} tone="blue" hint={detail.holding_age_days != null ? `${detail.holding_age_days} days since issuance` : 'Not issued yet'} />
+              <StatCard label="Held" value={fmtNumber(detail.held_qty, 0)} hint={detail.holding_age_days != null ? `${detail.holding_age_days} days since issuance` : 'Not issued yet'} />
               <StatCard label="Realised Revenue" value={fmtCurrency(detail.realised_revenue)} hint={detail.avg_realisation ? `Avg ${fmtCurrency(detail.avg_realisation)}/REC` : 'No sales yet'} />
               <StatCard
                 label="Realised Profit"
@@ -573,6 +588,7 @@ export default function RECManagement() {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
                 {!detail.issuance_date && detail.status !== 'CANCELLED' && (
                   <button
+                    type="button"
                     className="btn btn-primary"
                     disabled={busy}
                     onClick={() => runOnDetail(() => api.rec.issue(detail.id, { issuance_date: today() }), 'Failed to record issuance.')}
@@ -582,8 +598,8 @@ export default function RECManagement() {
                 )}
                 {detail.held_qty > 0 && (
                   <>
-                    <button className="btn btn-primary" onClick={() => openTxn('SALE')}>Sell on Exchange</button>
-                    <button className="btn btn-outline" onClick={() => openTxn('REDEMPTION')}>Redeem against RPO</button>
+                    <button type="button" className="btn btn-primary" onClick={() => openTxn('SALE')}>Sell on Exchange</button>
+                    <button type="button" className="btn btn-outline" onClick={() => openTxn('REDEMPTION')}>Redeem against RPO</button>
                   </>
                 )}
               </div>
@@ -593,7 +609,7 @@ export default function RECManagement() {
               <Card
                 title="NLDC REC Registry application"
                 actions={canWrite && (
-                  <button className="btn btn-sm btn-outline" onClick={() => openStep()}>
+                  <button type="button" className="btn btn-sm btn-outline" onClick={() => openStep()}>
                     {detail.registry_stage ? 'Record a step / follow-up' : 'Record the JMR'}
                   </button>
                 )}
@@ -636,10 +652,10 @@ export default function RECManagement() {
               title="Documents"
               actions={canWrite && (
                 <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+                  <select name="doc_type" aria-label="Document type" value={docType} onChange={(e) => setDocType(e.target.value)}>
                     {DOC_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                   </select>
-                  <input type="file" aria-label="Attach a document" onChange={(e) => { uploadDoc(e.target.files?.[0]); e.target.value = ''; }} />
+                  <input type="file" name="document" aria-label="Attach a document" onChange={(e) => { uploadDoc(e.target.files?.[0]); e.target.value = ''; }} />
                 </span>
               )}
             >
@@ -648,11 +664,11 @@ export default function RECManagement() {
                   { key: 'created_at', header: 'Uploaded', render: (d) => fmtDateTime(d.created_at) },
                   { key: 'doc_type', header: 'Type', render: (d) => DOC_TYPES.find(([v]) => v === d.doc_type)?.[1] || d.doc_type },
                   { key: 'file_name', header: 'File', render: (d) => <button type="button" className="btn btn-xs btn-ghost" onClick={() => openDoc(d)}>{d.file_name}</button> },
-                  { key: 'size_bytes', header: 'Size', render: (d) => (d.size_bytes ? `${Math.max(1, Math.round(d.size_bytes / 1024))} KB` : '—') },
+                  { key: 'size_bytes', header: 'Size', render: (d) => num(d.size_bytes ? `${Math.max(1, Math.round(d.size_bytes / 1024))} KB` : '—') },
                   { key: 'uploaded_by', header: 'By', render: (d) => d.uploaded_by || '—' },
                 ]}
                 rows={detail.documents || []}
-                emptyMessage="No papers attached to this lot."
+                emptyMessage={canWrite ? 'No papers attached to this lot. Choose a document type and attach the file above.' : 'No papers attached to this lot yet.'}
               />
             </Card>
 
@@ -667,11 +683,11 @@ export default function RECManagement() {
         )}
       </Modal>
 
-      <Modal open={showStep} onClose={() => setShowStep(false)} title="Registry application — record a step" width={560}>
+      <Modal open={showStep} onClose={() => setShowStep(false)} title="Registry application — record a step" width="form">
         {stepError && <div className="form-error">{stepError}</div>}
         <form onSubmit={saveStep}>
           <Field label="What happened">
-            <select value={stepForm.stage} onChange={(e) => setStepForm({ ...stepForm, stage: e.target.value })}>
+            <select name="stage" value={stepForm.stage} onChange={(e) => setStepForm({ ...stepForm, stage: e.target.value })}>
               {REGISTRY_STAGES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </Field>
@@ -679,22 +695,25 @@ export default function RECManagement() {
           {stepForm.stage === 'JMR_RECEIVED' && (
             <div className="form-grid">
               <Field label="JMR Reference">
-                <input required value={stepForm.jmr_reference} placeholder="e.g. JMR/CSPP/2026-08" onChange={(e) => setStepForm({ ...stepForm, jmr_reference: e.target.value })} />
+                <input required type="text" name="jmr_reference" autoComplete="off" spellCheck={false} value={stepForm.jmr_reference} placeholder="e.g. JMR/CSPP/2026-08…" onChange={(e) => setStepForm({ ...stepForm, jmr_reference: e.target.value })} />
               </Field>
               <Field label="JMR Date">
-                <input type="date" value={stepForm.jmr_date} onChange={(e) => setStepForm({ ...stepForm, jmr_date: e.target.value })} />
+                <input type="date" name="jmr_date" autoComplete="off" value={stepForm.jmr_date} onChange={(e) => setStepForm({ ...stepForm, jmr_date: e.target.value })} />
               </Field>
             </div>
           )}
 
           {stepForm.stage !== 'JMR_RECEIVED' && stepForm.stage !== 'FOLLOW_UP' && (
             <Field label="NLDC REC Registry Application No.">
-              <input required value={stepForm.application_no} placeholder="e.g. NLDC/REC/2026/1142" onChange={(e) => setStepForm({ ...stepForm, application_no: e.target.value })} />
+              <input required type="text" name="application_no" autoComplete="off" spellCheck={false} value={stepForm.application_no} placeholder="e.g. NLDC/REC/2026/1142…" onChange={(e) => setStepForm({ ...stepForm, application_no: e.target.value })} />
             </Field>
           )}
 
           <Field label={stepForm.stage === 'QUERY_RAISED' ? 'What the query is' : stepForm.stage === 'FOLLOW_UP' ? 'What the follow-up was' : 'Note (optional)'}>
             <input
+              type="text"
+              name="note"
+              autoComplete="off"
               required={stepForm.stage === 'QUERY_RAISED' || stepForm.stage === 'FOLLOW_UP'}
               value={stepForm.note}
               onChange={(e) => setStepForm({ ...stepForm, note: e.target.value })}
@@ -702,7 +721,7 @@ export default function RECManagement() {
           </Field>
 
           <Field label="Follow up by (optional)">
-            <input type="date" min={today()} value={stepForm.next_follow_up_date} onChange={(e) => setStepForm({ ...stepForm, next_follow_up_date: e.target.value })} />
+            <input type="date" name="next_follow_up_date" autoComplete="off" min={today()} value={stepForm.next_follow_up_date} onChange={(e) => setStepForm({ ...stepForm, next_follow_up_date: e.target.value })} />
           </Field>
 
           <p className="inline-note">
@@ -712,7 +731,7 @@ export default function RECManagement() {
 
           <div className="form-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setShowStep(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Record</button>
+            <button type="submit" className="btn btn-primary">Record Step</button>
           </div>
         </form>
       </Modal>
@@ -721,16 +740,16 @@ export default function RECManagement() {
         open={showTxn}
         onClose={() => setShowTxn(false)}
         title={txnForm.txn_type === 'SALE' ? 'Sell RECs on Exchange' : 'Redeem RECs against RPO'}
-        width={520}
+        width="form"
       >
         {txnError && <div className="form-error">{txnError}</div>}
         <form onSubmit={saveTxn}>
           <div className="form-grid">
             <Field label={`Quantity (max ${fmtNumber(detail?.held_qty || 0, 0)})`}>
-              <input required type="number" min="1" max={detail?.held_qty || undefined} value={txnForm.quantity} onChange={(e) => setTxnForm({ ...txnForm, quantity: e.target.value })} />
+              <input required type="number" name="quantity" inputMode="numeric" autoComplete="off" min="1" max={detail?.held_qty || undefined} value={txnForm.quantity} onChange={(e) => setTxnForm({ ...txnForm, quantity: e.target.value })} />
             </Field>
             <Field label="Trade Date">
-              <input required type="date" value={txnForm.trade_date} onChange={(e) => setTxnForm({ ...txnForm, trade_date: e.target.value })} />
+              <input required type="date" name="trade_date" autoComplete="off" value={txnForm.trade_date} onChange={(e) => setTxnForm({ ...txnForm, trade_date: e.target.value })} />
             </Field>
           </div>
 
@@ -738,16 +757,16 @@ export default function RECManagement() {
             <>
               <div className="form-grid">
                 <Field label="Cleared Price (₹/REC)">
-                  <input required type="number" step="0.01" min="0.01" value={txnForm.rate_per_rec} onChange={(e) => setTxnForm({ ...txnForm, rate_per_rec: e.target.value })} />
+                  <input required type="number" name="rate_per_rec" inputMode="decimal" autoComplete="off" step="0.01" min="0.01" value={txnForm.rate_per_rec} onChange={(e) => setTxnForm({ ...txnForm, rate_per_rec: e.target.value })} />
                 </Field>
                 <Field label="Exchange">
-                  <select value={txnForm.platform} onChange={(e) => setTxnForm({ ...txnForm, platform: e.target.value })}>
+                  <select name="platform" value={txnForm.platform} onChange={(e) => setTxnForm({ ...txnForm, platform: e.target.value })}>
                     <option value="IEX">IEX</option>
                     <option value="PXIL">PXIL</option>
                   </select>
                 </Field>
               </div>
-              <Field label="Buyer"><input value={txnForm.buyer} onChange={(e) => setTxnForm({ ...txnForm, buyer: e.target.value })} /></Field>
+              <Field label="Buyer"><input name="buyer" autoComplete="off" value={txnForm.buyer} onChange={(e) => setTxnForm({ ...txnForm, buyer: e.target.value })} /></Field>
               <p className="inline-note">
                 Floor and forbearance prices were withdrawn in December 2022 — record the price the session
                 actually discovered.
@@ -755,11 +774,11 @@ export default function RECManagement() {
             </>
           ) : (
             <Field label="Obligated Entity (whose RPO this settles)">
-              <input required value={txnForm.obligated_entity} placeholder="e.g. SJVN Ltd — captive RPO FY 2026-27" onChange={(e) => setTxnForm({ ...txnForm, obligated_entity: e.target.value })} />
+              <input required name="obligated_entity" autoComplete="off" value={txnForm.obligated_entity} placeholder="e.g. SJVN Ltd — captive RPO FY 2026-27…" onChange={(e) => setTxnForm({ ...txnForm, obligated_entity: e.target.value })} />
             </Field>
           )}
 
-          <Field label="Reference"><input value={txnForm.reference} placeholder="Exchange trade / registry reference" onChange={(e) => setTxnForm({ ...txnForm, reference: e.target.value })} /></Field>
+          <Field label="Reference"><input name="reference" autoComplete="off" spellCheck={false} value={txnForm.reference} placeholder="Exchange trade / registry reference…" onChange={(e) => setTxnForm({ ...txnForm, reference: e.target.value })} /></Field>
 
           {txnForm.txn_type === 'SALE' && Number(txnForm.quantity) > 0 && Number(txnForm.rate_per_rec) > 0 && (
             <div className="audit-alert" style={{ margin: '8px 0' }}>
