@@ -44,8 +44,8 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
-const render = async () => {
-  await act(async () => { root.render(<MemoryRouter><Ledger billType="BILATERAL_SLDC" title="SLDC" /></MemoryRouter>); });
+const render = async (props = {}) => {
+  await act(async () => { root.render(<MemoryRouter><Ledger billType="BILATERAL_SLDC" title="SLDC" {...props} /></MemoryRouter>); });
 };
 const click = async (el) => { await act(async () => { el.click(); }); };
 const setValue = async (el, value) => {
@@ -80,6 +80,46 @@ describe('receipt reversal', () => {
     await click(byText('button', /^View$/));
     expect(byText('button', /^Reverse$/)).toBeUndefined();
     state.user = { role: 'FINANCE_USER' };
+  });
+
+  // The link follows FINANCE_CONFIRM (the API's group) through actsAs, so a
+  // role made on Role Powers that works as Finance draws it too, and no one
+  // outside the group does — the desk and management only read receipts.
+  it.each([
+    ['Finance', { role: 'FINANCE_USER' }, true],
+    ['a made role acting as Finance', { role: 'CUSTOM_FIN_CLERK', roles: ['CUSTOM_FIN_CLERK', 'FINANCE_USER'] }, true],
+    ['an additional charge held for Finance', { role: 'FINANCE_USER', real_role: 'TRADING_USER' }, true],
+    ['the trading desk', { role: 'TRADING_USER' }, false],
+    ['the trading admin', { role: 'TRADING_ADMIN' }, false],
+    ['management', { role: 'MANAGEMENT' }, false],
+    ['a made role acting as management', { role: 'CUSTOM_VIEWER', roles: ['CUSTOM_VIEWER', 'MANAGEMENT'] }, false],
+  ])('Reverse for %s: %s', async (_who, user, shown) => {
+    state.user = user;
+    try {
+      await render();
+      await click(byText('button', /^View$/));
+      expect(!!byText('button', /^Reverse$/)).toBe(shown);
+    } finally {
+      state.user = { role: 'FINANCE_USER' };
+    }
+  });
+
+  it('offers Payment Details to the desk and Finance, not to management', async () => {
+    const offered = async (user) => {
+      state.user = user;
+      act(() => root.unmount());
+      root = createRoot(host);
+      await render({ showPaymentColumns: true });
+      return !!byText('button', /^Payment Details$/);
+    };
+    try {
+      expect(await offered({ role: 'TRADING_USER' })).toBe(true);
+      expect(await offered({ role: 'FINANCE_USER' })).toBe(true);
+      expect(await offered({ role: 'CUSTOM_FIN_CLERK', roles: ['CUSTOM_FIN_CLERK', 'FINANCE_USER'] })).toBe(true);
+      expect(await offered({ role: 'MANAGEMENT' })).toBe(false);
+    } finally {
+      state.user = { role: 'FINANCE_USER' };
+    }
   });
 });
 

@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
+import { actsAs } from '../../lib/rolePages.js';
 import { Modal, Field, Card, Badge, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { askText } from '../../lib/dialogs.js';
 import { useUrlState } from '../../lib/useUrlState.js';
@@ -87,12 +88,15 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
   const { user } = useAuth() || {};
   // Mirrors the API: the desk edits, cancels and raises notes; Finance also
   // records receipts and raises notes; management and the administrators read.
-  const canEdit = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
-  const canPay = canEdit || user?.role === 'FINANCE_USER';
+  // The groups are the API's own (roles.js mirrors middleware/auth.js), read
+  // through actsAs so a role made on Role Powers that works as Finance or as
+  // the desk draws the same controls the API will let it use.
+  const canEdit = actsAs(user, ROLE_GROUPS.TRADING_WRITE);
+  const canPay = actsAs(user, [...ROLE_GROUPS.TRADING_WRITE, ...ROLE_GROUPS.FINANCE_CONFIRM]);
   const canNote = canPay;
   // Reversing a receipt says money is not in SJVN's bank after all: Finance's
   // call alone, as confirming it was (FINANCE_CONFIRM on the API).
-  const canReverse = user?.role === 'FINANCE_USER';
+  const canReverse = actsAs(user, ROLE_GROUPS.FINANCE_CONFIRM);
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);

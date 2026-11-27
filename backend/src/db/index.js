@@ -2261,6 +2261,48 @@ try {
 }
 
 /**
+ * CSV File Uploader, 27-Nov leftovers.
+ * - An RLDC schedule file carries every trader's approvals. Each loaded block
+ *   says which SJVN bilateral deal its approval number is (bilateral_transaction_id,
+ *   null when none), and the upload says how many rows matched and which
+ *   approvals did not, so a typo in our own approval number shows.
+ * - A row a later upload replaces is kept (csv_upload_superseded_rows), so
+ *   withdrawing that later upload puts it back.
+ */
+function migrateCsvUploadSupersede() {
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name);
+  if (!tables.includes('csv_uploads')) return;
+  const addCols = (table, defs) => {
+    if (!tables.includes(table)) return;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    for (const [name, type] of defs) {
+      if (!cols.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type};`);
+    }
+  };
+  addCols('implemented_schedule_blocks', [['bilateral_transaction_id', 'TEXT']]);
+  addCols('csv_uploads', [['rows_matched', 'INTEGER'], ['unmatched_approvals', 'TEXT'], ['rows_restored', 'INTEGER']]);
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS csv_upload_superseded_rows (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      row_table TEXT NOT NULL,
+      row_id TEXT NOT NULL,
+      original_upload_id TEXT,
+      superseded_by_upload_id TEXT NOT NULL,
+      row_json TEXT NOT NULL,
+      superseded_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_csv_superseded_by ON csv_upload_superseded_rows(superseded_by_upload_id);
+    CREATE INDEX IF NOT EXISTS idx_csv_superseded_orig ON csv_upload_superseded_rows(original_upload_id);
+  `);
+}
+
+try {
+  migrateCsvUploadSupersede();
+} catch (e) {
+  console.error('CSV upload supersede migration failed:', e.message);
+}
+
+/**
  * TDS withholding on trading invoices. Energy sales attract Section 194Q (0.1%
  * of gross value); open-access / transmission charges attract 194C (2% for a
  * company, 1% for an individual or HUF). These

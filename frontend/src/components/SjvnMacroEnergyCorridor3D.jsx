@@ -64,23 +64,23 @@ export default function SjvnMacroEnergyCorridor3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 20%, #0c1d2e 0%, #040810 100%)',
+      background: 'radial-gradient(circle at 50% 20%, var(--viz3d-bg-fleet-from) 0%, var(--viz3d-bg-fleet-to) 100%)',
       borderRadius: 14,
-      border: '1px solid #1e3a8a',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-edge-navy)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 24,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-text)',
     }}>
       {/* Background Subtle Grid Pattern */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(59, 130, 246, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(59, 130, 246, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-blue-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-blue-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -94,33 +94,33 @@ export default function SjvnMacroEnergyCorridor3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #1d4ed8, #0284c7)',
+            background: 'linear-gradient(135deg, var(--viz3d-blue-700), var(--viz3d-sky-600))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(29, 78, 216, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-blue-700) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text-strong)' }}>
                 SJVN Fleet-Wide Hydro-Thermal Macro Energy Corridor
               </span>
               <span style={{
-                background: 'rgba(29, 78, 216, 0.2)',
-                color: '#60a5fa',
-                border: '1px solid rgba(29, 78, 216, 0.4)',
+                background: 'color-mix(in srgb, var(--viz3d-blue-700) 20%, transparent)',
+                color: 'var(--viz3d-blue-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-blue-700) 40%, transparent)',
                 fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
@@ -130,7 +130,7 @@ export default function SjvnMacroEnergyCorridor3D({
                 EXECUTIVE FLEET STREAM
               </span>
             </div>
-            <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
               {fleet.map((s) => `${s.name} (${s.capacity_mw} MW)`).join(' + ') || 'No stations on record'} ➔ Grid Injection ➔ Revenue Realization
             </div>
           </div>
@@ -150,9 +150,9 @@ export default function SjvnMacroEnergyCorridor3D({
               style={{
                 fontSize: 15,
                 padding: '4px 10px',
-                background: filterVertical === tab.id ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255, 255, 255, 0.04)',
-                borderColor: filterVertical === tab.id ? '#3b82f6' : 'rgba(255, 255, 255, 0.1)',
-                color: filterVertical === tab.id ? '#dbeafe' : '#94a3b8',
+                background: filterVertical === tab.id ? 'color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent)' : 'color-mix(in srgb, var(--viz3d-line) 4%, transparent)',
+                borderColor: filterVertical === tab.id ? 'var(--viz3d-blue-500)' : 'color-mix(in srgb, var(--viz3d-line) 10%, transparent)',
+                color: filterVertical === tab.id ? 'var(--viz3d-blue-100)' : 'var(--viz3d-text-muted)',
               }}
               onClick={() => setFilterVertical(tab.id)}
             >
@@ -175,33 +175,33 @@ export default function SjvnMacroEnergyCorridor3D({
         <div
           onClick={() => setActiveStage(activeStage === 1 ? null : 1)}
           style={{
-            background: 'linear-gradient(180deg, rgba(17, 24, 39, 0.8) 0%, rgba(10, 15, 26, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 1 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-card-gray) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-card-deep) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 1 ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 1 ? '0 0 20px rgba(56, 189, 248, 0.25)' : 'none',
+            boxShadow: activeStage === 1 ? '0 0 20px color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 15, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-sky-400)', letterSpacing: '0.04em' }}>
               STAGE 1: GENERATION FLEET
             </span>
-            <span style={{ fontSize: 15, color: '#94a3b8' }}>{filteredStations.length} Units</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>{filteredStations.length} Units</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Live Installed Capacity</div>
-          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text-strong)' }}>Live Installed Capacity</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
             Average PAFM: {kpis?.avgPafmPct != null ? `${kpis.avgPafmPct}%` : '—'}
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 15, color: '#94a3b8' }}>Installed Capacity</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#38bdf8', fontVariantNumeric: 'tabular-nums' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-inset) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Installed Capacity</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--viz3d-sky-400)', fontVariantNumeric: 'tabular-nums' }}>
               {fmtNumber(totalCapacityMw, 0)} <span style={{ fontSize: 15, fontWeight: 500 }}>MW</span>
             </div>
-            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)', marginTop: 3 }}>
               {filteredStations.length} station{filteredStations.length === 1 ? '' : 's'} on record
             </div>
           </div>
@@ -211,33 +211,33 @@ export default function SjvnMacroEnergyCorridor3D({
         <div
           onClick={() => setActiveStage(activeStage === 2 ? null : 2)}
           style={{
-            background: 'linear-gradient(180deg, rgba(17, 24, 39, 0.8) 0%, rgba(10, 15, 26, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 2 ? '#a855f7' : 'rgba(168, 85, 247, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-card-gray) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-card-deep) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 2 ? 'var(--viz3d-purple-500)' : 'color-mix(in srgb, var(--viz3d-purple-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 2 ? '0 0 20px rgba(168, 85, 247, 0.25)' : 'none',
+            boxShadow: activeStage === 2 ? '0 0 20px color-mix(in srgb, var(--viz3d-purple-500) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 15, fontWeight: 700, color: '#c084fc', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-purple-400)', letterSpacing: '0.04em' }}>
               STAGE 2: GRID INJECTION
             </span>
-            <span style={{ fontSize: 15, color: '#94a3b8' }}>Monthly Scheduled</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Monthly Scheduled</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Ex-Bus Energy Supply</div>
-          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text-strong)' }}>Ex-Bus Energy Supply</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
             NRPC & ERPC Certified REA
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 15, color: '#94a3b8' }}>Gross Energy Scheduled</div>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#c084fc', fontVariantNumeric: 'tabular-nums' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-inset) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Gross Energy Scheduled</div>
+            <div style={{ fontSize: 20, fontWeight: 700, color: 'var(--viz3d-purple-400)', fontVariantNumeric: 'tabular-nums' }}>
               {fmtNumber(totalGenMu, 1)} <span style={{ fontSize: 15, fontWeight: 500 }}>MU</span>
             </div>
-            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)', marginTop: 3 }}>
               Latest billed month · Hydro: {fmtNumber(muOf('HYDRO'), 1)} MU{mwOf('THERMAL') > 0 ? ` | Thermal: ${fmtNumber(muOf('THERMAL'), 1)} MU` : ''}
             </div>
           </div>
@@ -247,33 +247,33 @@ export default function SjvnMacroEnergyCorridor3D({
         <div
           onClick={() => setActiveStage(activeStage === 3 ? null : 3)}
           style={{
-            background: 'linear-gradient(180deg, rgba(17, 24, 39, 0.8) 0%, rgba(10, 15, 26, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 3 ? 'var(--t-amber-100)' : 'rgba(251, 191, 36, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-card-gray) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-card-deep) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 3 ? 'var(--t-amber-100)' : 'color-mix(in srgb, var(--viz3d-amber-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 3 ? '0 0 20px rgba(251, 191, 36, 0.25)' : 'none',
+            boxShadow: activeStage === 3 ? '0 0 20px color-mix(in srgb, var(--viz3d-amber-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 15, fontWeight: 700, color: '#fbbf24', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-amber-400)', letterSpacing: '0.04em' }}>
               STAGE 3: COMMERCIAL DEMAND
             </span>
-            <span style={{ fontSize: 15, color: '#94a3b8' }}>Monthly Billed</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Monthly Billed</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Two-Part Tariff Revenue</div>
-          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text-strong)' }}>Two-Part Tariff Revenue</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
             Capacity + Energy Charges
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 15, color: '#94a3b8' }}>Total Monthly Demand</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24', fontVariantNumeric: 'tabular-nums' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-inset) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Total Monthly Demand</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-amber-400)', fontVariantNumeric: 'tabular-nums' }}>
               ₹{fmtNumber(totalBillingCr, 1)} <span style={{ fontSize: 15, fontWeight: 500 }}>Cr</span>
             </div>
-            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)', marginTop: 3 }}>
               Latest billed month · {kpis?.beneficiariesCount ?? 0} beneficiaries
             </div>
           </div>
@@ -283,44 +283,44 @@ export default function SjvnMacroEnergyCorridor3D({
         <div
           onClick={() => setActiveStage(activeStage === 4 ? null : 4)}
           style={{
-            background: 'linear-gradient(180deg, rgba(17, 24, 39, 0.8) 0%, rgba(10, 15, 26, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 4 ? 'var(--t-green-100)' : 'rgba(74, 222, 128, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-card-gray) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-card-deep) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 4 ? 'var(--t-green-100)' : 'color-mix(in srgb, var(--viz3d-green-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 4 ? '0 0 20px rgba(74, 222, 128, 0.25)' : 'none',
+            boxShadow: activeStage === 4 ? '0 0 20px color-mix(in srgb, var(--viz3d-green-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 15, fontWeight: 700, color: '#4ade80', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-green-400)', letterSpacing: '0.04em' }}>
               STAGE 4: CASH REALIZATION
             </span>
             <span style={{
               fontSize: 15,
               fontWeight: 700,
-              background: 'rgba(74, 222, 128, 0.2)',
-              color: '#4ade80',
+              background: 'color-mix(in srgb, var(--viz3d-green-400) 20%, transparent)',
+              color: 'var(--viz3d-green-400)',
               padding: '1px 6px',
               borderRadius: 4,
             }}>
               {avgCollectionEff != null ? `${avgCollectionEff.toFixed(1)}% RECOVERY` : 'NOT BILLED'}
             </span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Collections & Aging</div>
-          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text-strong)' }}>Collections & Aging</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
             Realized: ₹{fmtNumber(totalRealizedCr, 1)} Cr
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-inset) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
-              <span style={{ color: '#94a3b8' }}>Realized Collections:</span>
-              <span style={{ fontWeight: 700, color: '#4ade80' }}>₹{fmtNumber(totalRealizedCr, 1)} Cr</span>
+              <span style={{ color: 'var(--viz3d-text-muted)' }}>Realized Collections:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-green-400)' }}>₹{fmtNumber(totalRealizedCr, 1)} Cr</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
-              <span style={{ color: '#94a3b8' }}>Overdue (past due date):</span>
-              <span style={{ fontWeight: 700, color: totalOverdueCr > 0 ? '#f87171' : '#4ade80' }}>
+              <span style={{ color: 'var(--viz3d-text-muted)' }}>Overdue (past due date):</span>
+              <span style={{ fontWeight: 700, color: totalOverdueCr > 0 ? 'var(--viz3d-red-400)' : 'var(--viz3d-green-400)' }}>
                 ₹{fmtNumber(totalOverdueCr, 1)} Cr
               </span>
             </div>
@@ -332,11 +332,11 @@ export default function SjvnMacroEnergyCorridor3D({
       <div style={{
         marginTop: 18,
         paddingTop: 14,
-        borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+        borderTop: '1px solid color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
-        <div style={{ fontSize: 15, fontWeight: 600, color: '#94a3b8', marginBottom: 10 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-text-muted)', marginBottom: 10 }}>
           SJVN Operating Units Breakdown:
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
@@ -345,8 +345,8 @@ export default function SjvnMacroEnergyCorridor3D({
               key={st.id}
               onClick={() => setSelectedStation(selectedStation?.id === st.id ? null : st)}
               style={{
-                background: selectedStation?.id === st.id ? 'rgba(59, 130, 246, 0.2)' : 'rgba(255, 255, 255, 0.03)',
-                border: `1px solid ${selectedStation?.id === st.id ? '#3b82f6' : 'rgba(255, 255, 255, 0.08)'}`,
+                background: selectedStation?.id === st.id ? 'color-mix(in srgb, var(--viz3d-blue-500) 20%, transparent)' : 'color-mix(in srgb, var(--viz3d-line) 3%, transparent)',
+                border: `1px solid ${selectedStation?.id === st.id ? 'var(--viz3d-blue-500)' : 'color-mix(in srgb, var(--viz3d-line) 8%, transparent)'}`,
                 borderRadius: 8,
                 padding: '10px 12px',
                 cursor: 'pointer',
@@ -354,21 +354,21 @@ export default function SjvnMacroEnergyCorridor3D({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: 15, fontWeight: 700, color: '#f8fafc' }}>{st.name}</span>
+                <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-text)' }}>{st.name}</span>
                 <span style={{
                   fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 6px',
                   borderRadius: 4,
-                  background: st.vertical === 'HYDRO' ? 'rgba(56, 189, 248, 0.2)' : 'rgba(249, 115, 22, 0.2)',
-                  color: st.vertical === 'HYDRO' ? '#38bdf8' : '#fb923c',
+                  background: st.vertical === 'HYDRO' ? 'color-mix(in srgb, var(--viz3d-sky-400) 20%, transparent)' : 'color-mix(in srgb, var(--viz3d-orange-500) 20%, transparent)',
+                  color: st.vertical === 'HYDRO' ? 'var(--viz3d-sky-400)' : 'var(--viz3d-orange-400)',
                 }}>
                   {st.capacity_mw} MW
                 </span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8', marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 4 }}>
                 <span>{st.latest_month ? `Billed ${st.latest_month}: ₹${fmtNumber(st.monthly_billing_cr, 1)} Cr` : 'Not billed yet'}</span>
-                <span style={{ color: st.overdue_dues_cr > 0 ? '#f87171' : '#4ade80' }}>
+                <span style={{ color: st.overdue_dues_cr > 0 ? 'var(--viz3d-red-400)' : 'var(--viz3d-green-400)' }}>
                   {st.overdue_dues_cr > 0 ? `Overdue: ₹${fmtNumber(st.overdue_dues_cr, 1)} Cr` : 'Nothing overdue'}
                 </span>
               </div>
@@ -381,34 +381,34 @@ export default function SjvnMacroEnergyCorridor3D({
       {activeStage && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(10, 15, 26, 0.95)',
-          border: '1px solid rgba(59, 130, 246, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-card-deep) 95%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
           fontSize: 15,
-          color: '#cbd5e1',
+          color: 'var(--viz3d-text-soft)',
           lineHeight: 1.5,
           position: 'relative',
           zIndex: 2,
         }}>
           {activeStage === 1 && (
             <div>
-              <strong style={{ color: '#38bdf8' }}>Fleet Generation Capacity:</strong> {fleetSentence(fleet)}
+              <strong style={{ color: 'var(--viz3d-sky-400)' }}>Fleet Generation Capacity:</strong> {fleetSentence(fleet)}
             </div>
           )}
           {activeStage === 2 && (
             <div>
-              <strong style={{ color: '#c084fc' }}>Ex-Bus Dispatch:</strong> Regional Energy Accounts (NRPC REA for Hydro & ERPC REA for Thermal) certify ex-bus generation schedules, reflecting Northern and Eastern grid off-take shares.
+              <strong style={{ color: 'var(--viz3d-purple-400)' }}>Ex-Bus Dispatch:</strong> Regional Energy Accounts (NRPC REA for Hydro & ERPC REA for Thermal) certify ex-bus generation schedules, reflecting Northern and Eastern grid off-take shares.
             </div>
           )}
           {activeStage === 3 && (
             <div>
-              <strong style={{ color: '#fbbf24' }}>Commercial Revenue Stream:</strong> Comprises CERC two-part tariff billing: Annual Fixed Capacity Charges recovered against plant availability factor (PAFM), and Energy Charges based on design hydrology / variable fuel costs.
+              <strong style={{ color: 'var(--viz3d-amber-400)' }}>Commercial Revenue Stream:</strong> Comprises CERC two-part tariff billing: Annual Fixed Capacity Charges recovered against plant availability factor (PAFM), and Energy Charges based on design hydrology / variable fuel costs.
             </div>
           )}
           {activeStage === 4 && (
             <div>
-              <strong style={{ color: '#4ade80' }}>Collections & Aging Security:</strong> Billed DISCOMs settle within the 45-day net due date window. Overdue dues exceeding 45 days attract Late Payment Surcharge (LPS) and are eligible for LC encashment and power regulation.
+              <strong style={{ color: 'var(--viz3d-green-400)' }}>Collections & Aging Security:</strong> Billed DISCOMs settle within the 45-day net due date window. Overdue dues exceeding 45 days attract Late Payment Surcharge (LPS) and are eligible for LC encashment and power regulation.
             </div>
           )}
         </div>

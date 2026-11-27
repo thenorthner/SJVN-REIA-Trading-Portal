@@ -72,12 +72,12 @@ export default function ThermalAdjustmentCorridor3D({
       marginBottom: 20,
     }}>
       <div style={{
-        background: 'linear-gradient(145deg, #0f0702 0%, #1c0f06 45%, #080301 100%)',
+        background: 'linear-gradient(145deg, var(--viz3d-panel-ember-1) 0%, var(--viz3d-panel-ember-2) 45%, var(--viz3d-panel-ember-3) 100%)',
         borderRadius: 16,
-        border: '1px solid rgba(245, 158, 11, 0.28)',
-        boxShadow: '0 16px 40px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+        border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 28%, transparent)',
+        boxShadow: '0 16px 40px color-mix(in srgb, var(--viz3d-shade) 75%, transparent), inset 0 1px 0 color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         padding: '22px 24px',
-        color: '#f8fafc',
+        color: 'var(--viz3d-slate-50)',
         position: 'relative',
         overflow: 'hidden',
       }}>
@@ -88,7 +88,7 @@ export default function ThermalAdjustmentCorridor3D({
           right: -60,
           width: 260,
           height: 260,
-          background: 'radial-gradient(circle, rgba(245, 158, 11, 0.15) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-amber-500) 15%, transparent) 0%, transparent 70%)',
           borderRadius: '50%',
           pointerEvents: 'none',
         }} />
@@ -98,7 +98,7 @@ export default function ThermalAdjustmentCorridor3D({
           left: -60,
           width: 220,
           height: 220,
-          background: 'radial-gradient(circle, rgba(239, 68, 68, 0.12) 0%, transparent 70%)',
+          background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-red-500) 12%, transparent) 0%, transparent 70%)',
           borderRadius: '50%',
           pointerEvents: 'none',
         }} />
@@ -111,7 +111,7 @@ export default function ThermalAdjustmentCorridor3D({
           flexWrap: 'wrap',
           gap: 12,
           paddingBottom: 16,
-          borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+          borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
           position: 'relative',
           zIndex: 2,
         }}>
@@ -120,44 +120,44 @@ export default function ThermalAdjustmentCorridor3D({
               width: 44,
               height: 44,
               borderRadius: 12,
-              background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.3) 0%, rgba(217, 119, 6, 0.1) 100%)',
-              border: '1px solid rgba(245, 158, 11, 0.45)',
+              background: 'linear-gradient(135deg, color-mix(in srgb, var(--viz3d-amber-500) 30%, transparent) 0%, color-mix(in srgb, var(--viz3d-amber-600) 10%, transparent) 100%)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 45%, transparent)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              color: '#fbbf24',
-              boxShadow: '0 4px 12px rgba(245, 158, 11, 0.25)',
+              color: 'var(--viz3d-amber-400)',
+              boxShadow: '0 4px 12px color-mix(in srgb, var(--viz3d-amber-500) 25%, transparent)',
             }}>
               <RotateCw size={22} />
             </div>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <h3 style={{ fontSize: 16.5, fontWeight: 700, margin: 0, color: '#ffffff', letterSpacing: '-0.01em' }}>
+                <h3 style={{ fontSize: 16.5, fontWeight: 700, margin: 0, color: 'var(--viz3d-ink-strong)', letterSpacing: '-0.01em' }}>
                   Thermal True-Up &amp; Supplementary Adjustment Corridor
                 </h3>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 999,
-                  background: 'rgba(245, 158, 11, 0.15)',
-                  color: '#fcd34d',
-                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                  background: 'color-mix(in srgb, var(--viz3d-amber-500) 15%, transparent)',
+                  color: 'var(--viz3d-amber-300)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 35%, transparent)',
                   letterSpacing: '0.04em',
                   textTransform: 'uppercase',
                 }}>
                   CERC THERMAL TRUE-UP (REG 10 &amp; 42)
                 </span>
               </div>
-              <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 3 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 3 }}>
                 Provisional Invoiced Baseline &rarr; Capital Cost &amp; Fuel True-up &rarr; Carrying Cost Corridor &rarr; Thermal Discom Net Adjustment
               </div>
             </div>
           </div>
 
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 13, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Order Reference</div>
-            <div style={{ fontSize: 15, fontWeight: 700, color: '#fbbf24', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Order Reference</div>
+            <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-amber-400)', fontFamily: 'monospace' }}>
               {orderRef}
             </div>
           </div>
@@ -178,32 +178,32 @@ export default function ThermalAdjustmentCorridor3D({
             onMouseEnter={() => setActiveStep(1)}
             onMouseLeave={() => setActiveStep(null)}
             style={{
-              background: activeStep === 1 ? 'rgba(30, 41, 59, 0.8)' : 'rgba(15, 23, 42, 0.65)',
+              background: activeStep === 1 ? 'color-mix(in srgb, var(--viz3d-surface-slate-2) 80%, transparent)' : 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: `1px solid ${activeStep === 1 ? '#f59e0b' : 'rgba(255, 255, 255, 0.1)'}`,
+              border: `1px solid ${activeStep === 1 ? 'var(--viz3d-amber-500)' : 'color-mix(in srgb, var(--viz3d-glass) 10%, transparent)'}`,
               padding: '16px 18px',
               transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 1 ? 'translateY(-3px)' : 'none',
-              boxShadow: activeStep === 1 ? '0 10px 24px rgba(245, 158, 11, 0.15)' : 'none',
+              boxShadow: activeStep === 1 ? '0 10px 24px color-mix(in srgb, var(--viz3d-amber-500) 15%, transparent)' : 'none',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-slate-400)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 STAGE 1: BASELINE
               </span>
-              <span style={{ fontSize: 12.5, color: 'var(--slate-500)' }}>Original</span>
+              <span style={{ fontSize: 15, color: 'var(--viz3d-slate-500)' }}>Original</span>
             </div>
-            <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff', marginBottom: 4 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)', marginBottom: 4 }}>
               Provisional Thermal Billing
             </div>
-            <div style={{ fontSize: 13.5, color: '#94a3b8', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginBottom: 12 }}>
               Period: {periodSpan}
             </div>
-            <div style={{ fontSize: 13, color: 'var(--slate-500)' }}>Billed AFC Aggregate:</div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: '#ffffff', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-500)' }}>Billed AFC Aggregate:</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--viz3d-ink-strong)', fontFamily: 'monospace' }}>
               {fmtCurrency(fallback.baseline_billed)}
             </div>
-            <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 4 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 4 }}>
               Provisional REA &amp; ECR Invoices
             </div>
           </div>
@@ -213,39 +213,39 @@ export default function ThermalAdjustmentCorridor3D({
             onMouseEnter={() => setActiveStep(2)}
             onMouseLeave={() => setActiveStep(null)}
             style={{
-              background: activeStep === 2 ? 'rgba(30, 41, 59, 0.8)' : 'rgba(15, 23, 42, 0.65)',
+              background: activeStep === 2 ? 'color-mix(in srgb, var(--viz3d-surface-slate-2) 80%, transparent)' : 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: `1px solid ${activeStep === 2 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
+              border: `1px solid ${activeStep === 2 ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)'}`,
               padding: '16px 18px',
               transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 2 ? 'translateY(-3px)' : 'none',
-              boxShadow: activeStep === 2 ? '0 10px 24px rgba(56, 189, 248, 0.15)' : 'none',
+              boxShadow: activeStep === 2 ? '0 10px 24px color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)' : 'none',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#38bdf8', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-sky-400)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 STAGE 2: CERC DELTA
               </span>
-              <span style={{ fontSize: 12.5, color: '#38bdf8' }}>Approved Order</span>
+              <span style={{ fontSize: 15, color: 'var(--viz3d-sky-400)' }}>Approved Order</span>
             </div>
-            <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff', marginBottom: 4 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)', marginBottom: 4 }}>
               Thermal Tariff True-Up
             </div>
-            <div style={{ fontSize: 13.5, color: '#94a3b8', marginBottom: 8 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginBottom: 8 }}>
               Capex, Coal &amp; RoE Restatement
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13.5, fontFamily: 'monospace' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 15, fontFamily: 'monospace' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Capital Capex:</span>
-                <span style={{ color: '#38bdf8', fontWeight: 600 }}>+{fmtCurrency(fallback.capital_addition)}</span>
+                <span style={{ color: 'var(--viz3d-slate-400)' }}>Capital Capex:</span>
+                <span style={{ color: 'var(--viz3d-sky-400)', fontWeight: 600 }}>+{fmtCurrency(fallback.capital_addition)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Coal Cost True-Up:</span>
-                <span style={{ color: '#fbbf24', fontWeight: 600 }}>+{fmtCurrency(fallback.coal_trueup)}</span>
+                <span style={{ color: 'var(--viz3d-slate-400)' }}>Coal Cost True-Up:</span>
+                <span style={{ color: 'var(--viz3d-amber-400)', fontWeight: 600 }}>+{fmtCurrency(fallback.coal_trueup)}</span>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: '#94a3b8' }}>Aux Norms Delta:</span>
-                <span style={{ color: '#f87171', fontWeight: 600 }}>{fmtCurrency(fallback.normative_delta)}</span>
+                <span style={{ color: 'var(--viz3d-slate-400)' }}>Aux Norms Delta:</span>
+                <span style={{ color: 'var(--viz3d-red-400)', fontWeight: 600 }}>{fmtCurrency(fallback.normative_delta)}</span>
               </div>
             </div>
           </div>
@@ -255,32 +255,32 @@ export default function ThermalAdjustmentCorridor3D({
             onMouseEnter={() => setActiveStep(3)}
             onMouseLeave={() => setActiveStep(null)}
             style={{
-              background: activeStep === 3 ? 'rgba(30, 41, 59, 0.8)' : 'rgba(15, 23, 42, 0.65)',
+              background: activeStep === 3 ? 'color-mix(in srgb, var(--viz3d-surface-slate-2) 80%, transparent)' : 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: `1px solid ${activeStep === 3 ? 'var(--t-amber-100)' : 'rgba(251, 191, 36, 0.3)'}`,
+              border: `1px solid ${activeStep === 3 ? 'var(--viz3d-amber-400)' : 'color-mix(in srgb, var(--viz3d-amber-400) 30%, transparent)'}`,
               padding: '16px 18px',
               transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 3 ? 'translateY(-3px)' : 'none',
-              boxShadow: activeStep === 3 ? '0 10px 24px rgba(251, 191, 36, 0.15)' : 'none',
+              boxShadow: activeStep === 3 ? '0 10px 24px color-mix(in srgb, var(--viz3d-amber-400) 15%, transparent)' : 'none',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#fbbf24', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-amber-400)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 STAGE 3: CARRYING COST
               </span>
-              <span style={{ fontSize: 12.5, color: '#fbbf24' }}>MCLR + 350 bps</span>
+              <span style={{ fontSize: 15, color: 'var(--viz3d-amber-400)' }}>MCLR + 350 bps</span>
             </div>
-            <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff', marginBottom: 4 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)', marginBottom: 4 }}>
               Interest Compounding
             </div>
-            <div style={{ fontSize: 13.5, color: '#94a3b8', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginBottom: 12 }}>
               Statutory Rate: {fallback.carrying_cost_rate}% p.a.
             </div>
-            <div style={{ fontSize: 13, color: 'var(--slate-500)' }}>Carrying Interest Claim:</div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: '#fbbf24', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-500)' }}>Carrying Interest Claim:</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--viz3d-amber-400)', fontFamily: 'monospace' }}>
               +{fmtCurrency(fallback.carrying_cost_amount)}
             </div>
-            <div style={{ fontSize: 13, color: '#94a3b8', marginTop: 4 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 4 }}>
               CERC Reg 10(7) compliant
             </div>
           </div>
@@ -290,32 +290,32 @@ export default function ThermalAdjustmentCorridor3D({
             onMouseEnter={() => setActiveStep(4)}
             onMouseLeave={() => setActiveStep(null)}
             style={{
-              background: activeStep === 4 ? 'rgba(6, 78, 59, 0.4)' : 'rgba(6, 78, 59, 0.25)',
+              background: activeStep === 4 ? 'color-mix(in srgb, var(--viz3d-emerald-900) 40%, transparent)' : 'color-mix(in srgb, var(--viz3d-emerald-900) 25%, transparent)',
               borderRadius: 12,
-              border: `1px solid ${activeStep === 4 ? '#34d399' : 'rgba(52, 211, 153, 0.4)'}`,
+              border: `1px solid ${activeStep === 4 ? 'var(--viz3d-emerald-400)' : 'color-mix(in srgb, var(--viz3d-emerald-400) 40%, transparent)'}`,
               padding: '16px 18px',
               transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
               transform: activeStep === 4 ? 'translateY(-3px)' : 'none',
-              boxShadow: activeStep === 4 ? '0 10px 24px rgba(52, 211, 153, 0.2)' : 'none',
+              boxShadow: activeStep === 4 ? '0 10px 24px color-mix(in srgb, var(--viz3d-emerald-400) 20%, transparent)' : 'none',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-emerald-400)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 STAGE 4: ARREAR BILL
               </span>
-              <span style={{ fontSize: 12.5, color: '#34d399' }}>Recovery</span>
+              <span style={{ fontSize: 15, color: 'var(--viz3d-emerald-400)' }}>Recovery</span>
             </div>
-            <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff', marginBottom: 4 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)', marginBottom: 4 }}>
               Net Supplementary Bill
             </div>
-            <div style={{ fontSize: 13.5, color: '#94a3b8', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginBottom: 12 }}>
               Across {beneficiaries.length} Thermal Off-takers
             </div>
-            <div style={{ fontSize: 13, color: 'var(--slate-500)' }}>Total Arrear Payable:</div>
-            <div style={{ fontSize: 19, fontWeight: 800, color: '#34d399', fontFamily: 'monospace' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-500)' }}>Total Arrear Payable:</div>
+            <div style={{ fontSize: 19, fontWeight: 800, color: 'var(--viz3d-emerald-400)', fontFamily: 'monospace' }}>
               {fmtCurrency(totalAdjustment)}
             </div>
-            <div style={{ fontSize: 13, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-emerald-400)', marginTop: 4, fontWeight: 600 }}>
               Ready for approval dispatch
             </div>
           </div>
@@ -323,26 +323,26 @@ export default function ThermalAdjustmentCorridor3D({
 
         {/* Regulatory Note */}
         <div style={{
-          background: 'rgba(245, 158, 11, 0.08)',
-          border: '1px solid rgba(245, 158, 11, 0.22)',
+          background: 'color-mix(in srgb, var(--viz3d-amber-500) 8%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 22%, transparent)',
           borderRadius: 8,
           padding: '10px 14px',
-          fontSize: 14,
-          color: '#cbd5e1',
+          fontSize: 15,
+          color: 'var(--viz3d-slate-300)',
           marginBottom: 16,
           display: 'flex',
           alignItems: 'center',
           gap: 10,
         }}>
-          <AlertCircle size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
+          <AlertCircle size={16} color="var(--viz3d-amber-500)" style={{ flexShrink: 0 }} />
           <span>
-            <strong style={{ color: '#fcd34d' }}>CERC Thermal Regulatory Truing:</strong> Final tariff orders determine approved capital expenditures, coal landed price reconciliations, auxiliary power consumption norms, and tax adjustments for retrospective recovery.
+            <strong style={{ color: 'var(--viz3d-amber-300)' }}>CERC Thermal Regulatory Truing:</strong> Final tariff orders determine approved capital expenditures, coal landed price reconciliations, auxiliary power consumption norms, and tax adjustments for retrospective recovery.
           </span>
         </div>
 
         {/* Thermal Beneficiaries Matrix */}
         <div>
-          <div style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8', marginBottom: 10 }}>
+          <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)', marginBottom: 10 }}>
             Thermal Beneficiary Supplementary Arrear Apportionment (STPP Buxar 1,320 MW):
           </div>
           <div style={{
@@ -354,9 +354,9 @@ export default function ThermalAdjustmentCorridor3D({
               <div
                 key={idx}
                 style={{
-                  background: 'rgba(15, 23, 42, 0.65)',
+                  background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
                   borderRadius: 8,
-                  border: '1px solid rgba(255, 255, 255, 0.08)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
                   padding: '10px 12px',
                   display: 'flex',
                   alignItems: 'center',
@@ -365,17 +365,17 @@ export default function ThermalAdjustmentCorridor3D({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#ffffff' }}>{b.name}</div>
-                  <div style={{ fontSize: 14.5, fontWeight: 700, color: '#34d399', fontFamily: 'monospace', marginTop: 2 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>{b.name}</div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-emerald-400)', fontFamily: 'monospace', marginTop: 2 }}>
                     +{fmtCurrency(b.net_delta)}
                   </div>
                 </div>
                 <span style={{
-                  fontSize: 13.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   fontFamily: 'monospace',
-                  color: '#fbbf24',
-                  background: 'rgba(245, 158, 11, 0.12)',
+                  color: 'var(--viz3d-amber-400)',
+                  background: 'color-mix(in srgb, var(--viz3d-amber-500) 12%, transparent)',
                   padding: '3px 8px',
                   borderRadius: 6,
                 }}>

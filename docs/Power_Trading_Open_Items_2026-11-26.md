@@ -72,6 +72,14 @@ Each month's CERC report is one document with versions, so the document manager 
 The rows were deleted. The loader now skips region and total rows.
 *Decision:* the table is state-wise, and region totals stored beside the states would double-count.
 
+**2.8 RLDC schedule rows are matched to SJVN's bilateral approvals (27 Nov).**
+Each row of an RLDC schedule file is matched by its approval number to an SJVN bilateral deal (the deal's NOAR approval, or its LoA number when it has none, as the bilateral bill reads it). Unmatched rows do not refuse the file. The upload result, the upload list and the RLDC uploader screen show how many rows matched and list the approval numbers that did not, so a typo in our own number is visible. Each row keeps the deal it matched (`bilateral_transaction_id`). Billing reads only rows matched to the deal being billed. Rows are matched again when a bill reads them and when the list is opened, so a deal entered or corrected after the upload picks its rows up.
+*Decision:* the RLDC file is RLDC's record and carries every trader's approvals, so it is loaded whole. Cancelled deals do not match. If two live deals for the day carry the same approval number, neither is matched and the screen says so, because billing both would bill the energy twice.
+
+**2.9 Withdrawing an upload brings back the rows it replaced (27 Nov).**
+When an upload replaces rows (exchange charges, RLDC schedule, refunds), the replaced rows are kept in `csv_upload_superseded_rows`. Withdrawing the later upload puts them back, including refund rows loaded by the ISET import. An upload whose rows a later upload replaced cannot be withdrawn until that later upload is: uploads are withdrawn newest first, and the refusal names the later upload. The existing rule stays: a withdrawal is refused while a bill in force used the upload. Rows replaced before 27 Nov were not kept; the withdrawal says how many, and the earlier file has to be uploaded again.
+*Decision:* CEA and MMR are not covered. A CEA month is a manual re-upload that is not an upload record and cannot be withdrawn. An MMR upload is versioned in the document manager and is not withdrawn (2.4, 2.6).
+
 ## 3. Open Access
 
 **3.1 Rate master has maker-checker.**
@@ -105,8 +113,23 @@ All labels of 12.5 to 14.5 px were raised to 15 px, to follow the readable type-
 
 | Item | Why it is left |
 |---|---|
-| RLDC schedule rows are not checked against SJVN's bilateral approvals | An RLDC file can carry other traders' approvals. Rows that match no SJVN deal are simply not used. |
-| Withdrawing an upload does not restore the rows it replaced | Those rows no longer exist. Re-upload the earlier file instead. |
-| The 3D dashboard panels still use their own fixed dark colours, not theme tokens | They are a self-contained dark visual. Converting them is a separate theming pass across all the 3D components. |
 | Two old "name only" uploads remain on the list | They hold no rows, so there is nothing to withdraw. |
-| Starting the server on a test database writes a snapshot into the real `backend/backups` folder and prunes the oldest snapshot there | This behaviour existed before this work. It happened once during the empty-database check on 27 Nov: the test snapshot was deleted afterwards, but one old snapshot of the dummy database had already been pruned. Fix: point `SJVN_BACKUP_DIR` beside `SJVN_DB_PATH`, or skip backups when `SJVN_DB_PATH` is set. This is a deployment decision, so it was not changed here. |
+
+---
+
+## Leftovers closed 27-Nov
+
+| Item | What changed | Decision |
+|---|---|---|
+| RLDC rows matched to SJVN's bilateral approvals | Each implemented-schedule row carries the deal it matches (`bilateral_transaction_id`); each upload records `rows_matched` and `unmatched_approvals`. A bill reads only rows matched to the deal being billed. See 2.8. | Match on the NOAR number (or LoA when there is none), ignoring case and outer spaces; cancelled deals never match; two live deals on one number match neither, so energy is never billed twice. Matched again on read, so a deal entered later picks up its rows. |
+| Replaced rows kept, and put back on withdrawal | Replaced charges, RLDC and refund rows move to `csv_upload_superseded_rows` instead of being deleted. Withdrawing an upload puts them back; uploads are withdrawn newest first. See 2.9. | A side table keeps live tables holding only rows in force, so no report needs a new filter. Rows replaced before 27 Nov were already deleted and are reported as not restorable. |
+| 3D panels on theme tokens | All 15 hydro, thermal, LPS and flow 3D panels now read `--viz3d-*` tokens, defined once each for light (`:root`) and dark (`[data-theme="dark"]`) in `styles.css`. Dark looks as before; light turns each panel light with text at 4.5:1 or better. All their text is 15 px or more. Three guard tests fail on a colour literal, an undefined or doubly defined token, or small text. | Three lanes wrote three additive token blocks; checked 27 Nov: 133 tokens in each theme, none defined twice, every token used is defined. |
+| LPS ladder panel figures | The panel said the base rate was SBI MCLR + 350 bps with a cap of base + 300 bps, and used 12% to 15%. It now says MCLR + 5%, rising 0.5% a month and never more than 3% above base, and works out the surcharge month by month from 15% (the `lps_annual_pct` default) up to 18%. | MoP LPS Rules 2022. Each day is charged at the rate of its own month of delay, the same way the bills charge it. |
+| Receipt Reverse link | Shown by the API's own `FINANCE_CONFIRM` group through `actsAs`, so a made role acting as Finance or an additional charge held for Finance sees it; the role-group parity test now covers `FINANCE_CONFIRM`. Payment Details uses `TRADING_WRITE` + `FINANCE_CONFIRM` on both ends. | Reversing a receipt is Finance's call alone, the same as confirming it. |
+
+**Test boots and backups (fixed 27 Nov, 21d8bc9):** a server started with `SJVN_DB_PATH` and no `SJVN_BACKUP_DIR` now keeps its snapshots in a `backups` folder beside that database, so it can no longer prune the real `backend/backups` (one old dummy-DB snapshot had been lost before the fix).
+
+**Final gate (27 Nov):** full backend suite 279 files / 3608 tests passed; full frontend suite 70 files / 550 tests passed; `npm run build:full` built; the backend booted twice on a fresh empty database in a temp folder (database and backups both there), `/api/health` answered ok, and the new table and columns were present. The temp folder was deleted.
+
+Not checked by eye in a running browser: the light-mode look of the 3D panels rests on computed contrast tests.
+

@@ -52,23 +52,23 @@ export default function ThermalUrsMarketDiversion3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 20%, #0d1e1f 0%, #030a0a 100%)',
+      background: 'radial-gradient(circle at 50% 20%, var(--viz3d-panel-teal-1) 0%, var(--viz3d-panel-teal-2) 100%)',
       borderRadius: 14,
-      border: '1px solid #115e59',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-teal-800)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 22,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
     }}>
       {/* Background Matrix Grid */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(20, 184, 166, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(20, 184, 166, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-teal-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-teal-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -82,34 +82,34 @@ export default function ThermalUrsMarketDiversion3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #0d9488, #14b8a6)',
+            background: 'linear-gradient(135deg, var(--viz3d-teal-600), var(--viz3d-teal-500))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(20, 184, 166, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-teal-500) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                 Thermal Beneficiary Dispatch & URS Power Market Diversion
               </span>
               <span style={{
-                background: 'rgba(20, 184, 166, 0.15)',
-                color: '#2dd4bf',
-                border: '1px solid rgba(20, 184, 166, 0.4)',
-                fontSize: 13.5,
+                background: 'color-mix(in srgb, var(--viz3d-teal-500) 15%, transparent)',
+                color: 'var(--viz3d-teal-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-teal-500) 40%, transparent)',
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -118,10 +118,10 @@ export default function ThermalUrsMarketDiversion3D({
                 CERC URS SHARING RULE
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               {/* Example figures, not the station's account: under the station's
                   name they read as its own coal and URS (Thermal QA run 19). */}
-              <span style={{ fontWeight: 700, color: '#fbbf24' }}>Illustration — example figures, not {station?.station_name || 'this station'}'s account.</span>{' '}Surrendered Discom Capacity (URS) ➔ Power Exchange (IEX RTM) Dispatch ➔ 50:50 Shared Benefit Gain
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-amber-400)' }}>Illustration — example figures, not {station?.station_name || 'this station'}'s account.</span>{' '}Surrendered Discom Capacity (URS) ➔ Power Exchange (IEX RTM) Dispatch ➔ 50:50 Shared Benefit Gain
             </div>
           </div>
         </div>
@@ -134,11 +134,11 @@ export default function ThermalUrsMarketDiversion3D({
               type="button"
               className={`btn btn-xs ${selectedCaseIdx === idx ? 'btn-primary' : 'btn-ghost'}`}
               style={{
-                fontSize: 13.5,
+                fontSize: 15,
                 padding: '4px 10px',
-                background: selectedCaseIdx === idx ? 'rgba(20, 184, 166, 0.3)' : 'rgba(255, 255, 255, 0.04)',
-                borderColor: selectedCaseIdx === idx ? '#14b8a6' : 'rgba(255, 255, 255, 0.1)',
-                color: selectedCaseIdx === idx ? '#ccfbf1' : '#94a3b8',
+                background: selectedCaseIdx === idx ? 'color-mix(in srgb, var(--viz3d-teal-500) 30%, transparent)' : 'color-mix(in srgb, var(--viz3d-glass) 4%, transparent)',
+                borderColor: selectedCaseIdx === idx ? 'var(--viz3d-teal-500)' : 'color-mix(in srgb, var(--viz3d-glass) 10%, transparent)',
+                color: selectedCaseIdx === idx ? 'var(--viz3d-teal-100)' : 'var(--viz3d-slate-400)',
               }}
               onClick={() => setSelectedCaseIdx(idx)}
             >
@@ -161,33 +161,33 @@ export default function ThermalUrsMarketDiversion3D({
         <div
           onClick={() => setActiveStage(activeStage === 1 ? null : 1)}
           style={{
-            background: 'linear-gradient(180deg, rgba(13, 30, 31, 0.8) 0%, rgba(5, 15, 16, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 1 ? '#2dd4bf' : 'rgba(45, 212, 191, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-teal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-teal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 1 ? 'var(--viz3d-teal-400)' : 'color-mix(in srgb, var(--viz3d-teal-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 1 ? '0 0 20px rgba(45, 212, 191, 0.25)' : 'none',
+            boxShadow: activeStage === 1 ? '0 0 20px color-mix(in srgb, var(--viz3d-teal-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#2dd4bf', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-teal-400)', letterSpacing: '0.04em' }}>
               STAGE 1: SURRENDER GATE
             </span>
-            <span style={{ fontSize: 13.5, color: '#94a3b8' }}>ERPC SLDC</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>ERPC SLDC</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Un-requisitioned Surplus</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>{uCase.discom.split(' ')[0]} Off-Take Delta</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Un-requisitioned Surplus</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>{uCase.discom.split(' ')[0]} Off-Take Delta</div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}>
-              <span style={{ color: '#94a3b8' }}>Allocated / Scheduled:</span>
-              <span style={{ color: '#f8fafc', fontWeight: 600 }}>{uCase.allocated_mw} MW / {uCase.scheduled_mw} MW</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Allocated / Scheduled:</span>
+              <span style={{ color: 'var(--viz3d-slate-50)', fontWeight: 600 }}>{uCase.allocated_mw} MW / {uCase.scheduled_mw} MW</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-              <span style={{ color: '#94a3b8' }}>Surrendered Power:</span>
-              <span style={{ fontWeight: 700, color: '#f87171' }}>{uCase.surrendered_urs_mw} MW ({fmtNumber(uCase.surrendered_mwh, 0)} MWh)</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Surrendered Power:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-red-400)' }}>{uCase.surrendered_urs_mw} MW ({fmtNumber(uCase.surrendered_mwh, 0)} MWh)</span>
             </div>
           </div>
         </div>
@@ -196,35 +196,35 @@ export default function ThermalUrsMarketDiversion3D({
         <div
           onClick={() => setActiveStage(activeStage === 2 ? null : 2)}
           style={{
-            background: 'linear-gradient(180deg, rgba(13, 30, 31, 0.8) 0%, rgba(5, 15, 16, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 2 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-teal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-teal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 2 ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 2 ? '0 0 20px rgba(56, 189, 248, 0.25)' : 'none',
+            boxShadow: activeStage === 2 ? '0 0 20px color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-sky-400)', letterSpacing: '0.04em' }}>
               STAGE 2: EXCHANGE DISPATCH
             </span>
-            <span style={{ fontSize: 13.5, color: '#94a3b8' }}>IEX RTM</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>IEX RTM</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Power Exchange Clearing</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Power Exchange Clearing</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
             Station ECR: ₹{uCase.ecr_variable_cost}/kWh
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}>
-              <span style={{ color: '#94a3b8' }}>RTM Clearing Price:</span>
-              <span style={{ fontWeight: 700, color: '#4ade80' }}>₹{uCase.rtm_clearing_price} / kWh</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>RTM Clearing Price:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-green-400)' }}>₹{uCase.rtm_clearing_price} / kWh</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-              <span style={{ color: '#94a3b8' }}>Gross Realized:</span>
-              <span style={{ fontWeight: 700, color: '#f8fafc' }}>{fmtCurrency(grossMarketRevenue)}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Gross Realized:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-slate-50)' }}>{fmtCurrency(grossMarketRevenue)}</span>
             </div>
           </div>
         </div>
@@ -233,44 +233,44 @@ export default function ThermalUrsMarketDiversion3D({
         <div
           onClick={() => setActiveStage(activeStage === 3 ? null : 3)}
           style={{
-            background: 'linear-gradient(180deg, rgba(13, 30, 31, 0.8) 0%, rgba(5, 15, 16, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 3 ? '#eab308' : 'rgba(234, 179, 8, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-teal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-teal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 3 ? 'var(--viz3d-yellow-500)' : 'color-mix(in srgb, var(--viz3d-yellow-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 3 ? '0 0 20px rgba(234, 179, 8, 0.25)' : 'none',
+            boxShadow: activeStage === 3 ? '0 0 20px color-mix(in srgb, var(--viz3d-yellow-500) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#facc15', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-yellow-400)', letterSpacing: '0.04em' }}>
               STAGE 3: 50:50 SHARING
             </span>
             <span style={{
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 700,
-              background: 'rgba(234, 179, 8, 0.2)',
-              color: '#facc15',
+              background: 'color-mix(in srgb, var(--viz3d-yellow-500) 20%, transparent)',
+              color: 'var(--viz3d-yellow-400)',
               padding: '1px 6px',
               borderRadius: 4,
             }}>
               NET SURPLUS
             </span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Gain Sharing Settlement</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Gain Sharing Settlement</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
             Net Profit: {fmtCurrency(netSurplusGain)}
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}>
-              <span style={{ color: '#94a3b8' }}>Discom 50% Bill Rebate:</span>
-              <span style={{ fontWeight: 700, color: '#4ade80' }}>+{fmtCurrency(beneficiaryShareCredit)}</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Discom 50% Bill Rebate:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-green-400)' }}>+{fmtCurrency(beneficiaryShareCredit)}</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-              <span style={{ color: '#94a3b8' }}>SJVN 50% Margin Gain:</span>
-              <span style={{ fontWeight: 700, color: '#38bdf8' }}>+{fmtCurrency(sjvnRetainedMargin)}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>SJVN 50% Margin Gain:</span>
+              <span style={{ fontWeight: 700, color: 'var(--viz3d-sky-400)' }}>+{fmtCurrency(sjvnRetainedMargin)}</span>
             </div>
           </div>
         </div>
@@ -280,29 +280,29 @@ export default function ThermalUrsMarketDiversion3D({
       {activeStage && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(5, 15, 16, 0.95)',
-          border: '1px solid rgba(20, 184, 166, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-teal) 95%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-teal-500) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
-          fontSize: 14.5,
-          color: '#cbd5e1',
+          fontSize: 15,
+          color: 'var(--viz3d-slate-300)',
           lineHeight: 1.5,
           position: 'relative',
           zIndex: 2,
         }}>
           {activeStage === 1 && (
             <div>
-              <strong style={{ color: '#2dd4bf' }}>URS Declaration Protocol:</strong> Discoms submit their schedule before gate closure. Any capacity declared by the station but un-requisitioned by beneficiaries becomes Un-requisitioned Surplus (URS), enabling SJVN to dispatch it on exchanges without hurting plant heat rate.
+              <strong style={{ color: 'var(--viz3d-teal-400)' }}>URS Declaration Protocol:</strong> Discoms submit their schedule before gate closure. Any capacity declared by the station but un-requisitioned by beneficiaries becomes Un-requisitioned Surplus (URS), enabling SJVN to dispatch it on exchanges without hurting plant heat rate.
             </div>
           )}
           {activeStage === 2 && (
             <div>
-              <strong style={{ color: '#38bdf8' }}>Exchange Monetization:</strong> URS power is bid into IEX/PXIL Real-Time Market (RTM) or Day-Ahead Market (DAM). Generating variable cost (ECR ₹{uCase.ecr_variable_cost}/kWh) is reimbursed in full to the generating station fuel pool.
+              <strong style={{ color: 'var(--viz3d-sky-400)' }}>Exchange Monetization:</strong> URS power is bid into IEX/PXIL Real-Time Market (RTM) or Day-Ahead Market (DAM). Generating variable cost (ECR ₹{uCase.ecr_variable_cost}/kWh) is reimbursed in full to the generating station fuel pool.
             </div>
           )}
           {activeStage === 3 && (
             <div>
-              <strong style={{ color: '#facc15' }}>MoP & CERC 50:50 Gain Sharing Rule:</strong> All revenue realized over and above the station's Energy Charge Rate (ECR) is split 50:50. The original Discom receives 50% as a direct credit adjustment on their monthly fixed bill, reducing their overall power purchase cost, while SJVN earns commercial trading margin.
+              <strong style={{ color: 'var(--viz3d-yellow-400)' }}>MoP & CERC 50:50 Gain Sharing Rule:</strong> All revenue realized over and above the station's Energy Charge Rate (ECR) is split 50:50. The original Discom receives 50% as a direct credit adjustment on their monthly fixed bill, reducing their overall power purchase cost, while SJVN earns commercial trading margin.
             </div>
           )}
         </div>

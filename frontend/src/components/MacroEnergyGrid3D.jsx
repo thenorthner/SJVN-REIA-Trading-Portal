@@ -15,7 +15,7 @@ import { reiaTerm } from '../reiaBeta.js';
 // This used to be a typed-in roster of named developers and DISCOMs with
 // invented tariffs, "LC covered" tags and a fixed margin, shown on the REIA
 // dashboard as if it were the portfolio (Frontend tests review, 26-Nov).
-const COLORS = ['#10b981', '#06b6d4', '#38bdf8', '#818cf8', '#f59e0b', '#a78bfa'];
+const COLORS = ['var(--viz3d-emerald-500)', 'var(--viz3d-cyan-500)', 'var(--viz3d-sky-400)', 'var(--viz3d-indigo-400)', 'var(--viz3d-amber-500)', 'var(--viz3d-violet-400)'];
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 export function flowFromContracts(contracts) {
@@ -69,23 +69,23 @@ export default function MacroEnergyGrid3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 30%, #0c1427 0%, #050811 100%)',
+      background: 'radial-gradient(circle at 50% 30%, var(--viz3d-bg-grid-from) 0%, var(--viz3d-bg-grid-to) 100%)',
       borderRadius: 14,
-      border: '1px solid #1e293b',
-      boxShadow: '0 10px 30px rgba(0,0,0,0.5)',
+      border: '1px solid var(--viz3d-edge-slate)',
+      boxShadow: '0 10px 30px color-mix(in srgb, var(--viz3d-shade) 50%, transparent)',
       padding: '20px 22px',
       marginBottom: 20,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-text)',
     }}>
       {/* Background Cybernetic Matrix Grid */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(14, 165, 233, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(14, 165, 233, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-sky-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-sky-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -99,21 +99,21 @@ export default function MacroEnergyGrid3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #0284c7, #2563eb)',
+            background: 'linear-gradient(135deg, var(--viz3d-sky-600), var(--viz3d-blue-600))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(37, 99, 235, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-blue-600) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="2" y="3" width="20" height="14" rx="2" ry="2" />
               <line x1="8" y1="21" x2="16" y2="21" />
               <line x1="12" y1="17" x2="12" y2="21" />
@@ -121,11 +121,11 @@ export default function MacroEnergyGrid3D({
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#f8fafc' }}>
+              <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text)' }}>
                 Macro Energy & {reiaTerm('Trading Margin')} Grid
               </h3>
             </div>
-            <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
               SJVN Limited (REIA Intermediary Desk) · CERC Section 63 Regulated Portfolio
             </div>
           </div>
@@ -135,17 +135,17 @@ export default function MacroEnergyGrid3D({
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div style={{
             display: 'flex',
-            background: '#090e1a',
+            background: 'var(--viz3d-track)',
             padding: 3,
             borderRadius: 8,
-            border: '1px solid #1e293b',
+            border: '1px solid var(--viz3d-edge-slate)',
           }}>
             <button
               type="button"
               onClick={() => setMetricMode('CAPACITY')}
               style={{
-                background: metricMode === 'CAPACITY' ? 'linear-gradient(135deg, #0284c7, #2563eb)' : 'transparent',
-                color: metricMode === 'CAPACITY' ? '#fff' : '#94a3b8',
+                background: metricMode === 'CAPACITY' ? 'linear-gradient(135deg, var(--viz3d-sky-600), var(--viz3d-blue-600))' : 'transparent',
+                color: metricMode === 'CAPACITY' ? 'var(--viz3d-on-accent)' : 'var(--viz3d-text-muted)',
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
@@ -161,8 +161,8 @@ export default function MacroEnergyGrid3D({
               type="button"
               onClick={() => setMetricMode('REVENUE')}
               style={{
-                background: metricMode === 'REVENUE' ? 'linear-gradient(135deg, #059669, #10b981)' : 'transparent',
-                color: metricMode === 'REVENUE' ? '#fff' : '#94a3b8',
+                background: metricMode === 'REVENUE' ? 'linear-gradient(135deg, var(--viz3d-emerald-600), var(--viz3d-emerald-500))' : 'transparent',
+                color: metricMode === 'REVENUE' ? 'var(--viz3d-on-accent)' : 'var(--viz3d-text-muted)',
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
@@ -177,12 +177,12 @@ export default function MacroEnergyGrid3D({
           </div>
 
           <div style={{
-            background: 'rgba(56, 189, 248, 0.1)',
-            border: '1px solid rgba(56, 189, 248, 0.25)',
+            background: 'color-mix(in srgb, var(--viz3d-sky-400) 10%, transparent)',
+            border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)',
             padding: '5px 10px',
             borderRadius: 6,
             fontSize: 15,
-            color: '#38bdf8',
+            color: 'var(--viz3d-sky-400)',
             fontWeight: 600,
           }}>
             {reiaTerm('Trading Margin')}: <strong>{marginText}</strong>
@@ -209,7 +209,7 @@ export default function MacroEnergyGrid3D({
               fontSize: 15,
               fontWeight: 700,
               textTransform: 'uppercase',
-              color: '#10b981',
+              color: 'var(--viz3d-emerald-500)',
               letterSpacing: 0.6,
               marginBottom: 2,
               display: 'flex',
@@ -220,7 +220,7 @@ export default function MacroEnergyGrid3D({
             </div>
 
             {GENERATORS.length === 0 && (
-              <div style={{ fontSize: 15, color: '#94a3b8' }}>No active PPAs on record</div>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>No active PPAs on record</div>
             )}
             {GENERATORS.map((gen, idx) => {
               const isHovered = hoveredGenId === gen.id;
@@ -234,12 +234,12 @@ export default function MacroEnergyGrid3D({
                   onClick={() => setSelectedEntity(isSelected ? null : gen)}
                   style={{
                     background: isHovered || isSelected
-                      ? 'linear-gradient(145deg, rgba(16, 185, 129, 0.2), rgba(15, 23, 42, 0.95))'
-                      : 'linear-gradient(145deg, rgba(16, 185, 129, 0.08), rgba(15, 23, 42, 0.85))',
-                    border: isHovered || isSelected ? '1.5px solid #10b981' : '1px solid rgba(16, 185, 129, 0.25)',
+                      ? 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-emerald-500) 20%, transparent), color-mix(in srgb, var(--viz3d-card) 95%, transparent))'
+                      : 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-emerald-500) 8%, transparent), color-mix(in srgb, var(--viz3d-card) 85%, transparent))',
+                    border: isHovered || isSelected ? '1.5px solid var(--viz3d-emerald-500)' : '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)',
                     boxShadow: isHovered || isSelected
-                      ? '0 0 16px rgba(16, 185, 129, 0.35), 0 8px 16px rgba(0,0,0,0.6)'
-                      : '0 4px 12px rgba(0,0,0,0.4)',
+                      ? '0 0 16px color-mix(in srgb, var(--viz3d-emerald-500) 35%, transparent), 0 8px 16px color-mix(in srgb, var(--viz3d-inset) 60%, transparent)'
+                      : '0 4px 12px color-mix(in srgb, var(--viz3d-inset) 40%, transparent)',
                     borderRadius: 10,
                     padding: '10px 12px',
                     cursor: 'pointer',
@@ -248,12 +248,12 @@ export default function MacroEnergyGrid3D({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
-                    <strong style={{ fontSize: 15, color: '#f8fafc' }}>{gen.name}</strong>
+                    <strong style={{ fontSize: 15, color: 'var(--viz3d-text)' }}>{gen.name}</strong>
                     <span style={{
                       fontSize: 15,
                       fontWeight: 700,
                       color: gen.color,
-                      background: 'rgba(255,255,255,0.06)',
+                      background: 'color-mix(in srgb, var(--viz3d-line) 6%, transparent)',
                       padding: '1px 5px',
                       borderRadius: 3,
                     }}>
@@ -261,9 +261,9 @@ export default function MacroEnergyGrid3D({
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)' }}>
                     <span>{gen.contract_no}</span>
-                    <strong style={{ color: '#10b981' }}>
+                    <strong style={{ color: 'var(--viz3d-emerald-500)' }}>
                       {metricMode === 'CAPACITY' ? `${fmtNumber(gen.capacity_mw)} MW` : rate(gen.tariff)}
                     </strong>
                   </div>
@@ -277,8 +277,8 @@ export default function MacroEnergyGrid3D({
             <svg width="100%" height="100%" viewBox="0 0 100 260" preserveAspectRatio="none" style={{ overflow: 'visible' }}>
               <defs>
                 <linearGradient id="macroInflowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="100%" stopColor="#0ea5e9" />
+                  <stop offset="0%" stopColor="var(--viz3d-emerald-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-sky-500)" />
                 </linearGradient>
               </defs>
               {GENERATORS.map((gen, idx) => {
@@ -290,7 +290,7 @@ export default function MacroEnergyGrid3D({
                   <g key={gen.id}>
                     <path
                       d={`M 0 ${startY} C 50 ${startY}, 50 ${endY}, 100 ${endY}`}
-                      stroke={isHovered ? '#10b981' : 'rgba(16, 185, 129, 0.2)'}
+                      stroke={isHovered ? 'var(--viz3d-emerald-500)' : 'color-mix(in srgb, var(--viz3d-emerald-500) 20%, transparent)'}
                       strokeWidth={isHovered ? 5 : 3}
                       fill="none"
                       strokeLinecap="round"
@@ -311,9 +311,9 @@ export default function MacroEnergyGrid3D({
 
           {/* COLUMN 2: SJVN REIA CORE TRADING & MARGIN ENGINE */}
           <div style={{
-            background: 'linear-gradient(145deg, rgba(14, 165, 233, 0.16), rgba(15, 23, 42, 0.95))',
-            border: '2px solid rgba(56, 189, 248, 0.45)',
-            boxShadow: '0 0 30px rgba(14, 165, 233, 0.35), 0 15px 35px rgba(0, 0, 0, 0.7)',
+            background: 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-sky-500) 16%, transparent), color-mix(in srgb, var(--viz3d-card) 95%, transparent))',
+            border: '2px solid color-mix(in srgb, var(--viz3d-sky-400) 45%, transparent)',
+            boxShadow: '0 0 30px color-mix(in srgb, var(--viz3d-sky-500) 35%, transparent), 0 15px 35px color-mix(in srgb, var(--viz3d-shade) 70%, transparent)',
             borderRadius: 14,
             padding: 18,
             transform: 'translateZ(15px) scale(1.02)',
@@ -324,47 +324,47 @@ export default function MacroEnergyGrid3D({
               display: 'inline-flex',
               alignItems: 'center',
               gap: 6,
-              background: 'rgba(56, 189, 248, 0.2)',
-              border: '1px solid rgba(56, 189, 248, 0.4)',
+              background: 'color-mix(in srgb, var(--viz3d-sky-400) 20%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 40%, transparent)',
               padding: '3px 10px',
               borderRadius: 20,
               fontSize: 15,
               fontWeight: 800,
-              color: '#38bdf8',
+              color: 'var(--viz3d-sky-400)',
               letterSpacing: 0.6,
               marginBottom: 10,
             }}>
-              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#38bdf8', animation: 'macroPulse 1.4s infinite' }} />
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--viz3d-sky-400)', animation: 'macroPulse 1.4s infinite' }} />
               SJVN REIA CORE HUB
             </div>
 
-            <div style={{ fontSize: 16, fontWeight: 800, color: '#f8fafc', marginBottom: 2 }}>
+            <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--viz3d-text)', marginBottom: 2 }}>
               Central Intermediary Engine
             </div>
-            <div style={{ fontSize: 15, color: '#94a3b8', marginBottom: 14 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 14 }}>
               Zero-Balancing Pass-Through Synchronization
             </div>
 
             {/* Core Metrics Box */}
             <div style={{
-              background: 'rgba(0, 0, 0, 0.4)',
-              border: '1px solid rgba(56, 189, 248, 0.25)',
+              background: 'color-mix(in srgb, var(--viz3d-inset) 40%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)',
               borderRadius: 10,
               padding: '12px 14px',
               marginBottom: 12,
             }}>
-              <div style={{ fontSize: 15, color: '#94a3b8' }}>Aggregated Throughput</div>
-              <div style={{ fontSize: 24, fontWeight: 800, color: '#38bdf8', marginTop: 2 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>Aggregated Throughput</div>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--viz3d-sky-400)', marginTop: 2 }}>
                 {fmtNumber(totalCapacityMw)} MW
               </div>
-              <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)', marginTop: 3 }}>
                 Contracted under active PPAs
               </div>
             </div>
 
             <div style={{
-              background: 'rgba(16, 185, 129, 0.08)',
-              border: '1px solid rgba(16, 185, 129, 0.25)',
+              background: 'color-mix(in srgb, var(--viz3d-emerald-500) 8%, transparent)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)',
               borderRadius: 8,
               padding: '8px 10px',
               display: 'flex',
@@ -372,8 +372,8 @@ export default function MacroEnergyGrid3D({
               alignItems: 'center',
               fontSize: 15,
             }}>
-              <span style={{ color: '#94a3b8' }}>{reiaTerm('Trading Margin')} (PSA-weighted):</span>
-              <strong style={{ color: '#10b981', fontSize: 15 }}>
+              <span style={{ color: 'var(--viz3d-text-muted)' }}>{reiaTerm('Trading Margin')} (PSA-weighted):</span>
+              <strong style={{ color: 'var(--viz3d-emerald-500)', fontSize: 15 }}>
                 {marginText}
               </strong>
             </div>
@@ -384,8 +384,8 @@ export default function MacroEnergyGrid3D({
             <svg width="100%" height="100%" viewBox="0 0 100 260" preserveAspectRatio="none" style={{ overflow: 'visible' }}>
               <defs>
                 <linearGradient id="macroOutflowGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#0ea5e9" />
-                  <stop offset="100%" stopColor="#818cf8" />
+                  <stop offset="0%" stopColor="var(--viz3d-sky-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-indigo-400)" />
                 </linearGradient>
               </defs>
               {DISCOMS.map((dis, idx) => {
@@ -397,7 +397,7 @@ export default function MacroEnergyGrid3D({
                   <g key={dis.id}>
                     <path
                       d={`M 0 ${startY} C 50 ${startY}, 50 ${endY}, 100 ${endY}`}
-                      stroke={isHovered ? '#818cf8' : 'rgba(129, 140, 248, 0.2)'}
+                      stroke={isHovered ? 'var(--viz3d-indigo-400)' : 'color-mix(in srgb, var(--viz3d-indigo-400) 20%, transparent)'}
                       strokeWidth={isHovered ? 5 : 3}
                       fill="none"
                       strokeLinecap="round"
@@ -422,7 +422,7 @@ export default function MacroEnergyGrid3D({
               fontSize: 15,
               fontWeight: 700,
               textTransform: 'uppercase',
-              color: '#818cf8',
+              color: 'var(--viz3d-indigo-400)',
               letterSpacing: 0.6,
               marginBottom: 2,
               display: 'flex',
@@ -433,7 +433,7 @@ export default function MacroEnergyGrid3D({
             </div>
 
             {DISCOMS.length === 0 && (
-              <div style={{ fontSize: 15, color: '#94a3b8' }}>No active PSAs on record</div>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>No active PSAs on record</div>
             )}
             {DISCOMS.map((dis, idx) => {
               const isHovered = hoveredDiscomId === dis.id;
@@ -447,12 +447,12 @@ export default function MacroEnergyGrid3D({
                   onClick={() => setSelectedEntity(isSelected ? null : dis)}
                   style={{
                     background: isHovered || isSelected
-                      ? 'linear-gradient(145deg, rgba(129, 140, 248, 0.2), rgba(15, 23, 42, 0.95))'
-                      : 'linear-gradient(145deg, rgba(129, 140, 248, 0.08), rgba(15, 23, 42, 0.85))',
-                    border: isHovered || isSelected ? '1.5px solid #818cf8' : '1px solid rgba(129, 140, 248, 0.25)',
+                      ? 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-indigo-400) 20%, transparent), color-mix(in srgb, var(--viz3d-card) 95%, transparent))'
+                      : 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-indigo-400) 8%, transparent), color-mix(in srgb, var(--viz3d-card) 85%, transparent))',
+                    border: isHovered || isSelected ? '1.5px solid var(--viz3d-indigo-400)' : '1px solid color-mix(in srgb, var(--viz3d-indigo-400) 25%, transparent)',
                     boxShadow: isHovered || isSelected
-                      ? '0 0 16px rgba(129, 140, 248, 0.35), 0 8px 16px rgba(0,0,0,0.6)'
-                      : '0 4px 12px rgba(0,0,0,0.4)',
+                      ? '0 0 16px color-mix(in srgb, var(--viz3d-indigo-400) 35%, transparent), 0 8px 16px color-mix(in srgb, var(--viz3d-inset) 60%, transparent)'
+                      : '0 4px 12px color-mix(in srgb, var(--viz3d-inset) 40%, transparent)',
                     borderRadius: 10,
                     padding: '10px 12px',
                     cursor: 'pointer',
@@ -461,13 +461,13 @@ export default function MacroEnergyGrid3D({
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
-                    <strong style={{ fontSize: 15, color: '#f8fafc' }}>{dis.name}</strong>
+                    <strong style={{ fontSize: 15, color: 'var(--viz3d-text)' }}>{dis.name}</strong>
                     {dis.security && (
                       <span style={{
                         fontSize: 15,
                         fontWeight: 700,
-                        color: '#10b981',
-                        background: 'rgba(16, 185, 129, 0.12)',
+                        color: 'var(--viz3d-emerald-500)',
+                        background: 'color-mix(in srgb, var(--viz3d-emerald-500) 12%, transparent)',
                         padding: '1px 5px',
                         borderRadius: 3,
                       }}>
@@ -476,9 +476,9 @@ export default function MacroEnergyGrid3D({
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)' }}>
                     <span>{dis.psa_no}</span>
-                    <strong style={{ color: '#38bdf8' }}>
+                    <strong style={{ color: 'var(--viz3d-sky-400)' }}>
                       {metricMode === 'CAPACITY' ? `${fmtNumber(dis.capacity_mw)} MW (${dis.share_percent}%)` : rate(dis.landed_tariff)}
                     </strong>
                   </div>
@@ -493,8 +493,8 @@ export default function MacroEnergyGrid3D({
       {selectedEntity && (
         <div style={{
           marginTop: 18,
-          background: 'rgba(15, 23, 42, 0.95)',
-          border: '1px solid #334155',
+          background: 'color-mix(in srgb, var(--viz3d-card) 95%, transparent)',
+          border: '1px solid var(--viz3d-edge-strong)',
           borderRadius: 10,
           padding: '14px 16px',
           display: 'flex',
@@ -508,14 +508,14 @@ export default function MacroEnergyGrid3D({
         }}>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: selectedEntity.color || '#38bdf8' }} />
-              <strong style={{ color: '#f8fafc', fontSize: 15.5 }}>{selectedEntity.name}</strong>
-              <span style={{ fontSize: 15, color: '#94a3b8' }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: selectedEntity.color || 'var(--viz3d-sky-400)' }} />
+              <strong style={{ color: 'var(--viz3d-text)', fontSize: 15.5 }}>{selectedEntity.name}</strong>
+              <span style={{ fontSize: 15, color: 'var(--viz3d-text-muted)' }}>
                 ({selectedEntity.tech || 'PSA buyer'})
               </span>
             </div>
-            <div style={{ fontSize: 15, color: '#cbd5e1', marginTop: 4 }}>
-              Contract: <strong>{selectedEntity.contract_no || selectedEntity.psa_no}</strong> · Allocated Capacity: <strong style={{ color: '#38bdf8' }}>{selectedEntity.capacity_mw} MW</strong> · Tariff: <strong>{rate(selectedEntity.tariff ?? selectedEntity.landed_tariff)}</strong>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-soft)', marginTop: 4 }}>
+              Contract: <strong>{selectedEntity.contract_no || selectedEntity.psa_no}</strong> · Allocated Capacity: <strong style={{ color: 'var(--viz3d-sky-400)' }}>{selectedEntity.capacity_mw} MW</strong> · Tariff: <strong>{rate(selectedEntity.tariff ?? selectedEntity.landed_tariff)}</strong>
             </div>
           </div>
 
@@ -525,8 +525,8 @@ export default function MacroEnergyGrid3D({
                 type="button"
                 onClick={() => onOpenSettlementTrail(selectedEntity)}
                 style={{
-                  background: 'linear-gradient(135deg, #0284c7, #2563eb)',
-                  color: '#fff',
+                  background: 'linear-gradient(135deg, var(--viz3d-sky-600), var(--viz3d-blue-600))',
+                  color: 'var(--viz3d-on-accent)',
                   border: 'none',
                   padding: '6px 12px',
                   borderRadius: 6,
@@ -544,7 +544,7 @@ export default function MacroEnergyGrid3D({
               style={{
                 background: 'transparent',
                 border: 'none',
-                color: '#94a3b8',
+                color: 'var(--viz3d-text-muted)',
                 cursor: 'pointer',
                 fontSize: 15,
               }}

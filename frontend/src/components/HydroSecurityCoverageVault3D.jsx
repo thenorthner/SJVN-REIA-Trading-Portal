@@ -153,23 +153,23 @@ export default function HydroSecurityCoverageVault3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 25%, #0d1b1e 0%, #04090b 100%)',
+      background: 'radial-gradient(circle at 50% 25%, var(--viz3d-panel-teal-1) 0%, var(--viz3d-panel-teal-2) 100%)',
       borderRadius: 14,
-      border: '1px solid #134e4a',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-teal-900)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 22,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
     }}>
       {/* Background Matrix Grid */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(20, 184, 166, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(20, 184, 166, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-teal-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-teal-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -183,35 +183,35 @@ export default function HydroSecurityCoverageVault3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #0d9488, #059669)',
+            background: 'linear-gradient(135deg, var(--viz3d-teal-600), var(--viz3d-emerald-600))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(13, 148, 136, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-teal-600) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
               <path d="M7 11V7a5 5 0 0 1 10 0v4" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                 {vertical === 'THERMAL' ? 'Thermal Payment Security & LC Coverage Vault' : 'Hydro Payment Security & LC Coverage Vault'}
               </span>
               <span style={{
-                background: 'rgba(13, 148, 136, 0.2)',
-                color: '#2dd4bf',
-                border: '1px solid rgba(13, 148, 136, 0.4)',
-                fontSize: 13.5,
+                background: 'color-mix(in srgb, var(--viz3d-teal-600) 20%, transparent)',
+                color: 'var(--viz3d-teal-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-teal-600) 40%, transparent)',
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -220,7 +220,7 @@ export default function HydroSecurityCoverageVault3D({
                 CERC {coverPct}% MANDATORY COLLATERAL
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               {vertical === 'THERMAL'
                 ? 'Thermal Monthly Billing Obligation &rarr; Nationalized Bank LC Vault &rarr; 3-Tier Default & Power Regulation Risk Monitor'
                 : 'Monthly Billing Obligation &rarr; Nationalized Bank LC Vault &rarr; 3-Tier Default & Power Regulation Risk Monitor'}
@@ -230,19 +230,19 @@ export default function HydroSecurityCoverageVault3D({
 
         {/* Global Cover Ratio Badge */}
         <div style={{
-          background: overallCoverageRatio >= 100 ? 'rgba(34, 197, 94, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-          border: `1px solid ${overallCoverageRatio >= 100 ? '#22c55e' : '#ef4444'}`,
+          background: overallCoverageRatio >= 100 ? 'color-mix(in srgb, var(--viz3d-green-500) 15%, transparent)' : 'color-mix(in srgb, var(--viz3d-red-500) 15%, transparent)',
+          border: `1px solid ${overallCoverageRatio >= 100 ? 'var(--viz3d-green-500)' : 'var(--viz3d-red-500)'}`,
           borderRadius: 8,
           padding: '6px 14px',
           textAlign: 'right',
         }}>
-          <div style={{ fontSize: 13, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
             Portfolio Live Cover
           </div>
           <div style={{
             fontSize: 18,
             fontWeight: 800,
-            color: overallCoverageRatio >= 100 ? '#4ade80' : '#f87171',
+            color: overallCoverageRatio >= 100 ? 'var(--viz3d-green-400)' : 'var(--viz3d-red-400)',
             fontVariantNumeric: 'tabular-nums',
           }}>
             {overallCoverageRatio.toFixed(1)}%
@@ -260,42 +260,42 @@ export default function HydroSecurityCoverageVault3D({
         zIndex: 2,
       }}>
         <div style={{
-          background: 'rgba(15, 23, 42, 0.7)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
           borderRadius: 10,
           padding: '12px 14px',
         }}>
-          <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Total Required Collateral</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#f8fafc', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Total Required Collateral</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--viz3d-slate-50)', marginTop: 2 }}>
             {fmtCurrency(totalRequired)}
           </div>
-          <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 2 }}>Based on {coverPct}% monthly billing</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Based on {coverPct}% monthly billing</div>
         </div>
 
         <div style={{
-          background: 'rgba(15, 23, 42, 0.7)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
           borderRadius: 10,
           padding: '12px 14px',
         }}>
-          <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Live LC Vault Strength</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: '#2dd4bf', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Live LC Vault Strength</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--viz3d-teal-400)', marginTop: 2 }}>
             {fmtCurrency(totalLiveCover)}
           </div>
-          <div style={{ fontSize: 13.5, color: '#4ade80', marginTop: 2 }}>Held across nationalized banks</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-green-400)', marginTop: 2 }}>Held across nationalized banks</div>
         </div>
 
         <div style={{
-          background: 'rgba(15, 23, 42, 0.7)',
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
           borderRadius: 10,
           padding: '12px 14px',
         }}>
-          <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Portfolio Shortfall</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: totalShortfall > 0 ? '#f87171' : '#4ade80', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Portfolio Shortfall</div>
+          <div style={{ fontSize: 18, fontWeight: 700, color: totalShortfall > 0 ? 'var(--viz3d-red-400)' : 'var(--viz3d-green-400)', marginTop: 2 }}>
             {totalShortfall > 0 ? fmtCurrency(totalShortfall) : 'NIL (Fully Secured)'}
           </div>
-          <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
             {totalExpiringSoon > 0 ? `${totalExpiringSoon} LC expiring within 30 days` : 'All LCs healthy'}
           </div>
         </div>
@@ -322,9 +322,9 @@ export default function HydroSecurityCoverageVault3D({
               onClick={() => setSelectedDiscom(isSelected ? null : d)}
               style={{
                 background: isSelected
-                  ? 'linear-gradient(180deg, rgba(19, 78, 74, 0.4) 0%, rgba(15, 23, 42, 0.95) 100%)'
-                  : 'linear-gradient(180deg, rgba(15, 23, 42, 0.7) 0%, rgba(15, 23, 42, 0.9) 100%)',
-                border: `1.5px solid ${isSelected ? '#2dd4bf' : isWarning ? 'rgba(239, 68, 68, 0.4)' : isExpiring ? 'rgba(234, 179, 8, 0.4)' : 'rgba(20, 184, 166, 0.25)'}`,
+                  ? 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-teal-900) 40%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-slate) 95%, transparent) 100%)'
+                  : 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-slate) 90%, transparent) 100%)',
+                border: `1.5px solid ${isSelected ? 'var(--viz3d-teal-400)' : isWarning ? 'color-mix(in srgb, var(--viz3d-red-500) 40%, transparent)' : isExpiring ? 'color-mix(in srgb, var(--viz3d-yellow-500) 40%, transparent)' : 'color-mix(in srgb, var(--viz3d-teal-500) 25%, transparent)'}`,
                 borderRadius: 10,
                 padding: '14px 16px',
                 cursor: 'pointer',
@@ -333,20 +333,20 @@ export default function HydroSecurityCoverageVault3D({
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
                 <div>
-                  <div style={{ fontSize: 15.5, fontWeight: 700, color: '#f8fafc' }}>
+                  <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-slate-50)' }}>
                     {d.name}
                   </div>
-                  <div style={{ fontSize: 13.5, color: '#94a3b8' }}>
+                  <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
                     {d.issuing_bank}
                   </div>
                 </div>
                 <span style={{
-                  fontSize: 13.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 7px',
                   borderRadius: 6,
-                  background: isWarning ? 'rgba(239, 68, 68, 0.2)' : isExpiring ? 'rgba(234, 179, 8, 0.2)' : 'rgba(34, 197, 94, 0.2)',
-                  color: isWarning ? '#f87171' : isExpiring ? '#facc15' : '#4ade80',
+                  background: isWarning ? 'color-mix(in srgb, var(--viz3d-red-500) 20%, transparent)' : isExpiring ? 'color-mix(in srgb, var(--viz3d-yellow-500) 20%, transparent)' : 'color-mix(in srgb, var(--viz3d-green-500) 20%, transparent)',
+                  color: isWarning ? 'var(--viz3d-red-400)' : isExpiring ? 'var(--viz3d-yellow-400)' : 'var(--viz3d-green-400)',
                 }}>
                   {ratio.toFixed(0)}% Cover
                 </span>
@@ -354,31 +354,31 @@ export default function HydroSecurityCoverageVault3D({
 
               {/* LC Card Details */}
               <div style={{
-                background: 'rgba(0, 0, 0, 0.3)',
+                background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)',
                 padding: '8px 10px',
                 borderRadius: 6,
                 marginTop: 8,
-                fontSize: 14,
+                fontSize: 15,
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                  <span style={{ color: '#94a3b8' }}>Required ({coverPct}%):</span>
-                  <span style={{ color: '#f8fafc', fontWeight: 600 }}>{fmtCurrency(d.required_cover)}</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>Required ({coverPct}%):</span>
+                  <span style={{ color: 'var(--viz3d-slate-50)', fontWeight: 600 }}>{fmtCurrency(d.required_cover)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-                  <span style={{ color: '#94a3b8' }}>Live LC Vault:</span>
-                  <span style={{ color: '#2dd4bf', fontWeight: 700 }}>{fmtCurrency(d.live_lc)}</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>Live LC Vault:</span>
+                  <span style={{ color: 'var(--viz3d-teal-400)', fontWeight: 700 }}>{fmtCurrency(d.live_lc)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: '#94a3b8' }}>LC Expiry:</span>
-                  <span style={{ color: isExpiring ? '#f87171' : '#cbd5e1', fontWeight: 600 }}>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>LC Expiry:</span>
+                  <span style={{ color: isExpiring ? 'var(--viz3d-red-400)' : 'var(--viz3d-slate-300)', fontWeight: 600 }}>
                     {d.expires_in_days} days left {isExpiring ? '(Renew Warning)' : ''}
                   </span>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 13.5 }}>
-                <span style={{ color: 'var(--slate-500)' }}>{d.lc_no}</span>
-                <span style={{ color: isWarning ? '#f87171' : '#2dd4bf', fontWeight: 600 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 15 }}>
+                <span style={{ color: 'var(--viz3d-slate-400)' }}>{d.lc_no}</span>
+                <span style={{ color: isWarning ? 'var(--viz3d-red-400)' : 'var(--viz3d-teal-400)', fontWeight: 600 }}>
                   {isWarning ? 'SHORTFALL' : isExpiring ? 'EXPIRING SOON' : 'VALID & ACTIVE'}
                 </span>
               </div>
@@ -391,12 +391,12 @@ export default function HydroSecurityCoverageVault3D({
       {selectedDiscom && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(19, 78, 74, 0.3)',
-          border: '1px solid rgba(45, 212, 191, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-teal-900) 30%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-teal-400) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
-          fontSize: 14.5,
-          color: '#cbd5e1',
+          fontSize: 15,
+          color: 'var(--viz3d-slate-300)',
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
@@ -406,13 +406,13 @@ export default function HydroSecurityCoverageVault3D({
           zIndex: 2,
         }}>
           <div>
-            <strong style={{ color: '#2dd4bf' }}>Payment Security Protocol:</strong> If overdue bills exceed 45 days, SJVN Commercial Department is empowered under CERC Regulations to invoke {selectedDiscom.lc_no} up to {fmtCurrency(selectedDiscom.live_lc)} for immediate debt realization.
+            <strong style={{ color: 'var(--viz3d-teal-400)' }}>Payment Security Protocol:</strong> If overdue bills exceed 45 days, SJVN Commercial Department is empowered under CERC Regulations to invoke {selectedDiscom.lc_no} up to {fmtCurrency(selectedDiscom.live_lc)} for immediate debt realization.
           </div>
           <button
             type="button"
             className="btn btn-outline btn-xs"
             onClick={() => setSelectedDiscom(null)}
-            style={{ color: '#ffffff' }}
+            style={{ color: 'var(--viz3d-ink-strong)' }}
           >
             Dismiss
           </button>

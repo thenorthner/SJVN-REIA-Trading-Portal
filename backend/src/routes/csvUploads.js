@@ -6,6 +6,7 @@ import { newId, isCalendarDate } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import {
   SPECS, templateColumns, templateCsv, parseUpload, loadRows, CsvUploadError, withdrawUpload, billsUsingUpload,
+  matchScheduleUploads,
 } from '../services/csvUploadImport.js';
 import { sizedUpload, uploadTooBigMessage } from '../middleware/uploadLimit.js';
 import { cercScraper } from '../services/cercScraper.js';
@@ -86,8 +87,32 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     params.push(kind);
   }
   sql += ' ORDER BY created_at DESC LIMIT 100';
-  res.json(db.prepare(sql).all(...params));
+  let rows = db.prepare(sql).all(...params);
+  // An RLDC file's rows are matched to SJVN's deals as the deals stand now, so
+  // a deal entered (or its approval number corrected) after the upload shows.
+  const sched = rows.filter((r) => r.upload_kind === 'RLDC_SCHEDULE' && r.status === 'PROCESSED').map((r) => r.id);
+  if (sched.length) {
+    matchScheduleUploads(sched);
+    rows = db.prepare(sql).all(...params);
+  }
+  res.json(rows.map(withMatch));
 });
+
+/** The upload as the screen reads it: the unmatched approvals as a list. */
+function withMatch(r) {
+  if (!r || r.upload_kind !== 'RLDC_SCHEDULE') return r;
+  let unmatched = [];
+  try { unmatched = JSON.parse(r.unmatched_approvals || '[]'); } catch { unmatched = []; }
+  return { ...r, unmatched_approvals: unmatched };
+}
+
+/** One line for the notes: how much of an RLDC file is SJVN's. */
+function matchNote(loaded, matched, unmatched) {
+  if (matched == null) return '';
+  const names = unmatched.map((u) => `${u.approval_no}${u.reason === 'SEVERAL_DEALS' ? ' (on more than one SJVN deal)' : ''}`);
+  return `; ${matched} of ${loaded} row${loaded === 1 ? '' : 's'} matched an SJVN bilateral approval and can be billed`
+    + (names.length ? `; not matched, so not billed: ${names.join(', ')}` : '');
+}
 
 /** The upload's own fields, checked. Returns { form, errors }. */
 function checkForm(kind, b) {
@@ -166,6 +191,7 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), upload.single('file'
   let loaded;
   let replaced = 0;
   let notes;
+  let match = null;
   try {
     if (kind === 'MMR_EXCEL') {
       const out = cercScraper.storeUploadedReport(form.period, file.buffer, { userId: req.user?.id, fileName: filename });
@@ -176,9 +202,12 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), upload.single('file'
       const { rows, unknownColumns } = parseUpload(kind, file.buffer, form);
       db.transaction(() => {
         record(id, rows.length, 0, null);
-        ({ loaded, replaced } = loadRows(kind, id, rows, form));
+        let out;
+        ({ loaded, replaced, ...out } = loadRows(kind, id, rows, form));
+        if (kind === 'RLDC_SCHEDULE') match = out;
         notes = `${loaded} row${loaded === 1 ? '' : 's'} loaded into the ${SPECS[kind].target}`
-          + (replaced ? `; ${replaced} earlier row${replaced === 1 ? '' : 's'} for the same key replaced` : '')
+          + (replaced ? `; ${replaced} earlier row${replaced === 1 ? '' : 's'} for the same key replaced (kept, and put back if this upload is withdrawn)` : '')
+          + (match ? matchNote(loaded, match.rows_matched, match.unmatched) : '')
           + (unknownColumns.length ? `; columns not read: ${unknownColumns.join(', ')}` : '');
         db.prepare('UPDATE csv_uploads SET row_count = ?, rows_replaced = ?, notes = ? WHERE id = ?').run(loaded, replaced, notes, id);
       })();
@@ -194,10 +223,13 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), upload.single('file'
     module: 'TRADING',
     entityType: 'csv_upload',
     entityId: id,
-    details: { upload_kind: kind, filename, rows_loaded: loaded, rows_replaced: replaced },
+    details: {
+      upload_kind: kind, filename, rows_loaded: loaded, rows_replaced: replaced,
+      ...(match ? { rows_matched: match.rows_matched, unmatched_approvals: match.unmatched.map((u) => u.approval_no) } : {}),
+    },
   });
 
-  res.status(201).json(db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(id));
+  res.status(201).json(withMatch(db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(id)));
 });
 
 /**
@@ -244,8 +276,9 @@ router.get('/charges', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
 });
 
 /**
- * Withdraw a wrong upload: its rows are removed, its record kept as CANCELLED
- * with the reason. Refused while a bill in force was priced off its rows.
+ * Withdraw a wrong upload: its rows are removed, the rows it replaced put back,
+ * its record kept as CANCELLED with the reason. Refused while a bill in force
+ * was priced off its rows, or while a later upload has replaced some of them.
  */
 router.post('/:id/withdraw', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   let out;
@@ -267,10 +300,11 @@ router.post('/:id/withdraw', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, re
       upload_kind: out.upload.upload_kind,
       filename: out.upload.filename,
       rows_removed: out.rows_removed,
+      rows_restored: out.rows_restored,
       reason: out.upload.withdraw_reason,
     },
   });
-  res.json(out);
+  res.json({ ...out, upload: withMatch(out.upload) });
 });
 
 // multer's own refusals (a file over the cap) as the screen can read them.

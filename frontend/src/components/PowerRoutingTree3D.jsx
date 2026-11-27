@@ -53,9 +53,9 @@ export function routingPosition(contract, allocations, today = new Date().toISOS
 }
 
 const STATE_TONE = {
-  FULL: { c: '#10b981', bg: 'rgba(16, 185, 129, 0.15)', b: 'rgba(16, 185, 129, 0.3)' },
-  OPEN: { c: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', b: 'rgba(245, 158, 11, 0.3)' },
-  OVER: { c: '#ef4444', bg: 'rgba(239, 68, 68, 0.15)', b: 'rgba(239, 68, 68, 0.4)' },
+  FULL: { c: 'var(--viz3d-emerald-500)', bg: 'color-mix(in srgb, var(--viz3d-emerald-500) 15%, transparent)', b: 'color-mix(in srgb, var(--viz3d-emerald-500) 30%, transparent)' },
+  OPEN: { c: 'var(--viz3d-amber-500)', bg: 'color-mix(in srgb, var(--viz3d-amber-500) 15%, transparent)', b: 'color-mix(in srgb, var(--viz3d-amber-500) 30%, transparent)' },
+  OVER: { c: 'var(--viz3d-red-500)', bg: 'color-mix(in srgb, var(--viz3d-red-500) 15%, transparent)', b: 'color-mix(in srgb, var(--viz3d-red-500) 40%, transparent)' },
 };
 
 export function PowerRoutingTree3D({
@@ -88,35 +88,35 @@ export function PowerRoutingTree3D({
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        background: '#090e1a',
+        background: 'var(--viz3d-track)',
         padding: '12px 18px',
         borderRadius: '12px 12px 0 0',
-        border: '1px solid #1e293b',
+        border: '1px solid var(--viz3d-edge-slate)',
         borderBottom: 'none',
         flexWrap: 'wrap',
         gap: 12,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #10b981, #06b6d4)',
+            background: 'linear-gradient(135deg, var(--viz3d-emerald-500), var(--viz3d-cyan-500))',
             padding: '6px 10px',
             borderRadius: 6,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 12px rgba(16, 185, 129, 0.4)',
+            boxShadow: '0 0 12px color-mix(in srgb, var(--viz3d-emerald-500) 40%, transparent)',
           }}>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h4 style={{ margin: 0, color: '#f8fafc', fontSize: 15.5, fontWeight: 700 }}>
+              <h4 style={{ margin: 0, color: 'var(--viz3d-text)', fontSize: 15.5, fontWeight: 700 }}>
                 {isPpa ? 'Power Routing & Carve-Out Matrix' : 'Supplying PPA Sources & Allocation Split'}
               </h4>
               <span style={{
-                fontSize: 14,
+                fontSize: 15,
                 textTransform: 'uppercase',
                 background: tone.bg,
                 color: tone.c,
@@ -129,8 +129,8 @@ export function PowerRoutingTree3D({
                 {pos.label}
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
-              Contract: <strong style={{ color: '#38bdf8' }}>{contract?.contract_no}</strong> · Total Capacity: <strong style={{ color: '#10b981' }}>{fmtNumber(totalCapacity)} MW</strong>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginTop: 2 }}>
+              Contract: <strong style={{ color: 'var(--viz3d-sky-400)' }}>{contract?.contract_no}</strong> · Total Capacity: <strong style={{ color: 'var(--viz3d-emerald-500)' }}>{fmtNumber(totalCapacity)} MW</strong>
             </div>
           </div>
         </div>
@@ -140,21 +140,21 @@ export function PowerRoutingTree3D({
 
           <div style={{
             display: 'flex',
-            background: '#0f172a',
+            background: 'var(--viz3d-track-2)',
             padding: 3,
             borderRadius: 8,
-            border: '1px solid #1e293b',
+            border: '1px solid var(--viz3d-edge-slate)',
           }}>
             <button
               type="button"
               onClick={() => setViewMode('3D')}
               style={{
-                background: viewMode === '3D' ? 'linear-gradient(135deg, #10b981, #059669)' : 'transparent',
-                color: viewMode === '3D' ? '#fff' : '#94a3b8',
+                background: viewMode === '3D' ? 'linear-gradient(135deg, var(--viz3d-emerald-500), var(--viz3d-emerald-600))' : 'transparent',
+                color: viewMode === '3D' ? 'var(--viz3d-on-accent)' : 'var(--viz3d-text-muted)',
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
-                fontSize: 14.5,
+                fontSize: 15,
                 fontWeight: 600,
                 cursor: 'pointer',
                 display: 'flex',
@@ -169,12 +169,12 @@ export function PowerRoutingTree3D({
               type="button"
               onClick={() => setViewMode('TABLE')}
               style={{
-                background: viewMode === 'TABLE' ? 'linear-gradient(135deg, #334155, #1e293b)' : 'transparent',
-                color: viewMode === 'TABLE' ? '#fff' : '#94a3b8',
+                background: viewMode === 'TABLE' ? 'linear-gradient(135deg, var(--viz3d-fill-slate-1), var(--viz3d-fill-slate-2))' : 'transparent',
+                color: viewMode === 'TABLE' ? 'var(--viz3d-on-accent)' : 'var(--viz3d-text-muted)',
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
-                fontSize: 14.5,
+                fontSize: 15,
                 fontWeight: 600,
                 cursor: 'pointer',
                 display: 'flex',
@@ -256,13 +256,13 @@ function RoutingTreeCanvas({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 40% 30%, #0c1427 0%, #050811 100%)',
-      border: '1px solid #1e293b',
+      background: 'radial-gradient(circle at 40% 30%, var(--viz3d-bg-grid-from) 0%, var(--viz3d-bg-grid-to) 100%)',
+      border: '1px solid var(--viz3d-edge-slate)',
       borderRadius: '0 0 12px 12px',
       padding: '24px 20px',
       position: 'relative',
       overflow: 'hidden',
-      color: '#e2e8f0',
+      color: 'var(--viz3d-text-bright)',
       fontFamily: 'system-ui, -apple-system, sans-serif',
     }}>
       {/* Background Cyber Grid */}
@@ -273,8 +273,8 @@ function RoutingTreeCanvas({
         right: 0,
         bottom: 0,
         backgroundImage: `
-          linear-gradient(rgba(16, 185, 129, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(16, 185, 129, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-emerald-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-emerald-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '32px 32px',
         pointerEvents: 'none',
@@ -288,7 +288,7 @@ function RoutingTreeCanvas({
         transform: 'translate(-50%, -50%)',
         width: '400px',
         height: '250px',
-        background: 'radial-gradient(circle, rgba(16, 185, 129, 0.12) 0%, rgba(16, 185, 129, 0) 70%)',
+        background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-emerald-500) 12%, transparent) 0%, color-mix(in srgb, var(--viz3d-emerald-500) 0%, transparent) 70%)',
         filter: 'blur(50px)',
         pointerEvents: 'none',
       }} />
@@ -302,25 +302,25 @@ function RoutingTreeCanvas({
         zIndex: 2,
         marginBottom: 20,
         paddingBottom: 12,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-line) 7%, transparent)',
         fontSize: 15,
         flexWrap: 'wrap',
         gap: 12,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#10b981', boxShadow: '0 0 8px #10b981' }} />
-            <span style={{ color: '#94a3b8' }}>{isPpa ? 'Total PPA Generation:' : 'Total PSA Off-Take Demand:'} <strong style={{ color: '#f8fafc' }}>{fmtNumber(totalCapacity)} MW</strong></span>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--viz3d-emerald-500)', boxShadow: '0 0 8px var(--viz3d-emerald-500)' }} />
+            <span style={{ color: 'var(--viz3d-text-muted)' }}>{isPpa ? 'Total PPA Generation:' : 'Total PSA Off-Take Demand:'} <strong style={{ color: 'var(--viz3d-text)' }}>{fmtNumber(totalCapacity)} MW</strong></span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 8px #38bdf8' }} />
-            <span style={{ color: '#94a3b8' }}>{isPpa ? 'Carved-Out Allocated:' : 'Supplying PPAs Allocated:'} <strong style={{ color: '#38bdf8' }}>{fmtNumber(totalAllocatedMw)} MW ({totalAllocatedPercent}%)</strong></span>
+            <span style={{ width: 10, height: 10, borderRadius: '50%', background: 'var(--viz3d-sky-400)', boxShadow: '0 0 8px var(--viz3d-sky-400)' }} />
+            <span style={{ color: 'var(--viz3d-text-muted)' }}>{isPpa ? 'Carved-Out Allocated:' : 'Supplying PPAs Allocated:'} <strong style={{ color: 'var(--viz3d-sky-400)' }}>{fmtNumber(totalAllocatedMw)} MW ({totalAllocatedPercent}%)</strong></span>
           </div>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <span style={{
-            fontSize: 14.5,
+            fontSize: 15,
             color: tone.c,
             background: tone.bg,
             border: `1px solid ${tone.b}`,
@@ -351,9 +351,9 @@ function RoutingTreeCanvas({
           {/* NODE 1: ROOT GENERATOR / PPA SOURCE */}
           <div style={{
             ...at(1),
-            background: 'linear-gradient(145deg, rgba(16, 185, 129, 0.1), rgba(15, 23, 42, 0.85))',
-            border: '1.5px solid rgba(16, 185, 129, 0.35)',
-            boxShadow: '0 12px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.1)',
+            background: 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-emerald-500) 10%, transparent), color-mix(in srgb, var(--viz3d-card) 85%, transparent))',
+            border: '1.5px solid color-mix(in srgb, var(--viz3d-emerald-500) 35%, transparent)',
+            boxShadow: '0 12px 30px color-mix(in srgb, var(--viz3d-shade) 60%, transparent), inset 0 1px 0 color-mix(in srgb, var(--viz3d-line) 10%, transparent)',
             borderRadius: 14,
             padding: 16,
             transform: `rotateY(${isPpa ? 6 : -6}deg) translateZ(8px)`,
@@ -361,22 +361,22 @@ function RoutingTreeCanvas({
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <span style={{
-                fontSize: 14,
+                fontSize: 15,
                 letterSpacing: 0.8,
                 textTransform: 'uppercase',
                 fontWeight: 700,
-                color: isPpa ? '#10b981' : '#38bdf8',
-                background: isPpa ? 'rgba(16, 185, 129, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                color: isPpa ? 'var(--viz3d-emerald-500)' : 'var(--viz3d-sky-400)',
+                background: isPpa ? 'color-mix(in srgb, var(--viz3d-emerald-500) 15%, transparent)' : 'color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)',
                 padding: '2px 7px',
                 borderRadius: 4,
               }}>
                 {isPpa ? '1. Power Generator (IPP)' : '3. Buying Utility (State DISCOM)'}
               </span>
               <span style={{
-                fontSize: 14,
+                fontSize: 15,
                 fontWeight: 700,
-                color: isPpa ? '#10b981' : '#38bdf8',
-                background: isPpa ? 'rgba(16, 185, 129, 0.15)' : 'rgba(56, 189, 248, 0.15)',
+                color: isPpa ? 'var(--viz3d-emerald-500)' : 'var(--viz3d-sky-400)',
+                background: isPpa ? 'color-mix(in srgb, var(--viz3d-emerald-500) 15%, transparent)' : 'color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)',
                 padding: '1px 5px',
                 borderRadius: 3,
               }}>
@@ -384,31 +384,31 @@ function RoutingTreeCanvas({
               </span>
             </div>
 
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#f8fafc', marginBottom: 2 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text)', marginBottom: 2 }}>
               {isPpa ? (contract?.seller_name || 'Power Producer (IPP)') : (contract?.buyer_name || 'State Buying Utility')}
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginBottom: 12 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 12 }}>
               {contract?.contract_no}
             </div>
 
             <div style={{
-              background: 'rgba(0, 0, 0, 0.35)',
+              background: 'color-mix(in srgb, var(--viz3d-inset) 35%, transparent)',
               borderRadius: 8,
               padding: '8px 10px',
-              border: '1px solid rgba(255, 255, 255, 0.05)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)',
               marginBottom: 8,
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: '#94a3b8', marginBottom: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 4 }}>
                 <span>{isPpa ? 'Contracted Capacity' : 'Contracted Demand'}</span>
-                <strong style={{ color: '#10b981', fontSize: 14.5 }}>{fmtNumber(totalCapacity)} MW</strong>
+                <strong style={{ color: 'var(--viz3d-emerald-500)', fontSize: 15 }}>{fmtNumber(totalCapacity)} MW</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: '#94a3b8' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)' }}>
                 <span>{isPpa ? 'Base PPA Tariff' : 'Off-Take PSA Tariff'}</span>
-                <strong style={{ color: '#f8fafc' }}>₹{baseTariff.toFixed(2)} / unit</strong>
+                <strong style={{ color: 'var(--viz3d-text)' }}>₹{baseTariff.toFixed(2)} / unit</strong>
               </div>
             </div>
 
-            <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)' }}>
               Project: <strong>{contract?.project_type || 'Solar'}</strong> · {isPpa ? 'COD: ' : 'Tenure: '}<strong>{isPpa ? (contract?.cod_date || 'Not commissioned') : `${contract?.tenure_start || '—'} to ${contract?.tenure_end || '—'}`}</strong>
             </div>
           </div>
@@ -418,14 +418,14 @@ function RoutingTreeCanvas({
             <svg width="100%" height="80" viewBox="0 0 100 80" preserveAspectRatio="none" style={{ overflow: 'visible' }}>
               <defs>
                 <linearGradient id="trunkGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stopColor="#10b981" />
-                  <stop offset="100%" stopColor="#0ea5e9" />
+                  <stop offset="0%" stopColor="var(--viz3d-emerald-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-sky-500)" />
                 </linearGradient>
               </defs>
 
               <path
                 d="M 0 40 L 100 40"
-                stroke="rgba(16, 185, 129, 0.25)"
+                stroke="color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)"
                 strokeWidth="8"
                 strokeLinecap="round"
               />
@@ -443,28 +443,28 @@ function RoutingTreeCanvas({
               top: '50%',
               left: '50%',
               transform: 'translate(-50%, -50%)',
-              background: '#090e1a',
-              border: '1px solid #1e293b',
+              background: 'var(--viz3d-track)',
+              border: '1px solid var(--viz3d-edge-slate)',
               padding: '2px 6px',
               borderRadius: 6,
-              fontSize: 14,
-              color: '#38bdf8',
+              fontSize: 15,
+              color: 'var(--viz3d-sky-400)',
               fontWeight: 700,
               whiteSpace: 'nowrap',
-              boxShadow: '0 2px 8px rgba(0,0,0,0.4)',
+              boxShadow: '0 2px 8px color-mix(in srgb, var(--viz3d-shade) 40%, transparent)',
               textAlign: 'center',
             }}>
               <div>{fmtNumber(totalCapacity)} MW</div>
-              <div style={{ color: '#10b981', fontSize: 13.5 }}>{isPpa ? 'PPA Pool' : 'PSA Demand'}</div>
+              <div style={{ color: 'var(--viz3d-emerald-500)', fontSize: 15 }}>{isPpa ? 'PPA Pool' : 'PSA Demand'}</div>
             </div>
           </div>
 
           {/* NODE 2: SJVN REIA ALLOCATION & CARVE-OUT HUB */}
           <div style={{
             ...at(3),
-            background: 'linear-gradient(145deg, rgba(14, 165, 233, 0.14), rgba(15, 23, 42, 0.95))',
-            border: '2px solid rgba(56, 189, 248, 0.45)',
-            boxShadow: '0 0 25px rgba(14, 165, 233, 0.3), 0 15px 30px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.15)',
+            background: 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-sky-500) 14%, transparent), color-mix(in srgb, var(--viz3d-card) 95%, transparent))',
+            border: '2px solid color-mix(in srgb, var(--viz3d-sky-400) 45%, transparent)',
+            boxShadow: '0 0 25px color-mix(in srgb, var(--viz3d-sky-500) 30%, transparent), 0 15px 30px color-mix(in srgb, var(--viz3d-shade) 60%, transparent), inset 0 1px 0 color-mix(in srgb, var(--viz3d-line) 15%, transparent)',
             borderRadius: 16,
             padding: 16,
             transform: 'translateZ(20px) scale(1.02)',
@@ -472,27 +472,27 @@ function RoutingTreeCanvas({
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>
               <span style={{
-                fontSize: 14,
+                fontSize: 15,
                 letterSpacing: 0.8,
                 textTransform: 'uppercase',
                 fontWeight: 800,
-                color: '#38bdf8',
-                background: 'rgba(56, 189, 248, 0.2)',
-                border: '1px solid rgba(56, 189, 248, 0.3)',
+                color: 'var(--viz3d-sky-400)',
+                background: 'color-mix(in srgb, var(--viz3d-sky-400) 20%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)',
                 padding: '2px 7px',
                 borderRadius: 4,
                 display: 'flex',
                 alignItems: 'center',
                 gap: 4,
               }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#38bdf8', animation: 'treePulse 1.5s infinite' }} />
+                <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--viz3d-sky-400)', animation: 'treePulse 1.5s infinite' }} />
                 {isPpa ? '2. SJVN Allocator Hub' : '2. SJVN Pooling Hub'}
               </span>
               <span style={{
-                fontSize: 14,
+                fontSize: 15,
                 fontWeight: 700,
-                color: '#38bdf8',
-                background: 'rgba(56, 189, 248, 0.15)',
+                color: 'var(--viz3d-sky-400)',
+                background: 'color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)',
                 padding: '1px 5px',
                 borderRadius: 3,
               }}>
@@ -500,31 +500,31 @@ function RoutingTreeCanvas({
               </span>
             </div>
 
-            <div style={{ fontSize: 15.5, fontWeight: 800, color: '#f8fafc', marginBottom: 2 }}>
+            <div style={{ fontSize: 15.5, fontWeight: 800, color: 'var(--viz3d-text)', marginBottom: 2 }}>
               SJVN Limited (REIA)
             </div>
-            <div style={{ fontSize: 14, color: '#94a3b8', marginBottom: 10 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 10 }}>
               {reiaTerm('Carve-Out & Trading Margin Engine')}
             </div>
 
             <div style={{
-              background: 'rgba(0, 0, 0, 0.4)',
+              background: 'color-mix(in srgb, var(--viz3d-inset) 40%, transparent)',
               borderRadius: 8,
               padding: '8px 10px',
-              border: '1px solid rgba(56, 189, 248, 0.2)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 20%, transparent)',
               marginBottom: 8,
             }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#94a3b8', marginBottom: 3 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 3 }}>
                 <span>Avg spread (PSA − PPA)</span>
-                <strong style={{ color: avgSpread != null && avgSpread < 0 ? 'var(--on-red)' : '#38bdf8' }}>{avgSpread == null ? '—' : `${avgSpread < 0 ? '−' : '+'}₹${Math.abs(avgSpread).toFixed(3)} / unit`}</strong>
+                <strong style={{ color: avgSpread != null && avgSpread < 0 ? 'var(--on-red)' : 'var(--viz3d-sky-400)' }}>{avgSpread == null ? '—' : `${avgSpread < 0 ? '−' : '+'}₹${Math.abs(avgSpread).toFixed(3)} / unit`}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: '#94a3b8' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-text-muted)' }}>
                 <span>{isPpa ? 'Carve-Out Branches' : 'Source PPAs'}</span>
-                <strong style={{ color: '#10b981' }}>{liveCounterparties} {isPpa ? 'DISCOMs' : 'Generators'}</strong>
+                <strong style={{ color: 'var(--viz3d-emerald-500)' }}>{liveCounterparties} {isPpa ? 'DISCOMs' : 'Generators'}</strong>
               </div>
             </div>
 
-            <div style={{ fontSize: 14, color: 'var(--slate-500)', textAlign: 'center' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-text-dim)', textAlign: 'center' }}>
               Back-to-Back Pass-Through Routing
             </div>
           </div>
@@ -535,16 +535,16 @@ function RoutingTreeCanvas({
             <svg width="100%" height="100%" viewBox={`0 0 100 ${Math.max(180, count * 95)}`} preserveAspectRatio="none" style={{ overflow: 'visible', transform: isPpa ? 'none' : 'scaleX(-1)' }}>
               <defs>
                 <linearGradient id="branchGradTop" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
-                  <stop offset="0%" stopColor="#0ea5e9" />
-                  <stop offset="100%" stopColor="#818cf8" />
+                  <stop offset="0%" stopColor="var(--viz3d-sky-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-indigo-400)" />
                 </linearGradient>
                 <linearGradient id="branchGradMid" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
-                  <stop offset="0%" stopColor="#0ea5e9" />
-                  <stop offset="100%" stopColor="#a855f7" />
+                  <stop offset="0%" stopColor="var(--viz3d-sky-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-purple-500)" />
                 </linearGradient>
                 <linearGradient id="branchGradBtm" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">
-                  <stop offset="0%" stopColor="#0ea5e9" />
-                  <stop offset="100%" stopColor="#ec4899" />
+                  <stop offset="0%" stopColor="var(--viz3d-sky-500)" />
+                  <stop offset="100%" stopColor="var(--viz3d-pink-500)" />
                 </linearGradient>
               </defs>
 
@@ -554,7 +554,7 @@ function RoutingTreeCanvas({
                 const endY = count === 1 ? totalH / 2 : 35 + (idx * (totalH - 70) / (count - 1));
                 const isHovered = hoveredIndex === idx;
                 const gradId = idx === 0 ? 'branchGradTop' : idx === 1 ? 'branchGradMid' : 'branchGradBtm';
-                const strokeColor = idx === 0 ? '#818cf8' : idx === 1 ? '#a855f7' : '#ec4899';
+                const strokeColor = idx === 0 ? 'var(--viz3d-indigo-400)' : idx === 1 ? 'var(--viz3d-purple-500)' : 'var(--viz3d-pink-500)';
 
                 // Avoid 0-height bounding box for center horizontal line
                 const isFlat = Math.abs(startY - endY) < 1;
@@ -567,7 +567,7 @@ function RoutingTreeCanvas({
                     {/* Shadow backdrop pipe */}
                     <path
                       d={pathData}
-                      stroke={isHovered ? strokeColor : 'rgba(129, 140, 248, 0.2)'}
+                      stroke={isHovered ? strokeColor : 'color-mix(in srgb, var(--viz3d-indigo-400) 20%, transparent)'}
                       strokeWidth={isHovered ? 8 : 5}
                       fill="none"
                       strokeLinecap="round"
@@ -603,12 +603,12 @@ function RoutingTreeCanvas({
                   onClick={() => setSelectedIndex(isSelected ? null : idx)}
                   style={{
                     background: isHovered || isSelected
-                      ? 'linear-gradient(145deg, rgba(129, 140, 248, 0.16), rgba(15, 23, 42, 0.95))'
-                      : 'linear-gradient(145deg, rgba(129, 140, 248, 0.08), rgba(15, 23, 42, 0.85))',
-                    border: isHovered || isSelected ? '1.5px solid #818cf8' : '1px solid rgba(129, 140, 248, 0.3)',
+                      ? 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-indigo-400) 16%, transparent), color-mix(in srgb, var(--viz3d-card) 95%, transparent))'
+                      : 'linear-gradient(145deg, color-mix(in srgb, var(--viz3d-indigo-400) 8%, transparent), color-mix(in srgb, var(--viz3d-card) 85%, transparent))',
+                    border: isHovered || isSelected ? '1.5px solid var(--viz3d-indigo-400)' : '1px solid color-mix(in srgb, var(--viz3d-indigo-400) 30%, transparent)',
                     boxShadow: isHovered || isSelected
-                      ? '0 0 20px rgba(129, 140, 248, 0.4), 0 10px 25px rgba(0, 0, 0, 0.7)'
-                      : '0 8px 20px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+                      ? '0 0 20px color-mix(in srgb, var(--viz3d-indigo-400) 40%, transparent), 0 10px 25px color-mix(in srgb, var(--viz3d-inset) 70%, transparent)'
+                      : '0 8px 20px color-mix(in srgb, var(--viz3d-inset) 50%, transparent), inset 0 1px 0 color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
                     borderRadius: 12,
                     padding: '12px 14px',
                     cursor: 'pointer',
@@ -618,23 +618,23 @@ function RoutingTreeCanvas({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                     <span style={{
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 800,
                       letterSpacing: 0.8,
                       textTransform: 'uppercase',
                       whiteSpace: 'nowrap',
-                      color: '#818cf8',
-                      background: 'rgba(129, 140, 248, 0.15)',
+                      color: 'var(--viz3d-indigo-400)',
+                      background: 'color-mix(in srgb, var(--viz3d-indigo-400) 15%, transparent)',
                       padding: '2px 7px',
                       borderRadius: 4,
                     }}>
                       {isPpa ? `Branch ${idx + 1}` : (count > 1 ? `1. Generator ${idx + 1}` : '1. Power Generator (IPP)')}
                     </span>
                     <span style={{
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 700,
-                      color: isPpa ? '#818cf8' : '#10b981',
-                      background: isPpa ? 'rgba(129, 140, 248, 0.15)' : 'rgba(16, 185, 129, 0.15)',
+                      color: isPpa ? 'var(--viz3d-indigo-400)' : 'var(--viz3d-emerald-500)',
+                      background: isPpa ? 'color-mix(in srgb, var(--viz3d-indigo-400) 15%, transparent)' : 'color-mix(in srgb, var(--viz3d-emerald-500) 15%, transparent)',
                       padding: '1px 5px',
                       borderRadius: 3,
                     }}>
@@ -642,11 +642,11 @@ function RoutingTreeCanvas({
                     </span>
                   </div>
 
-                  <div style={{ fontSize: 16, fontWeight: 700, color: '#f8fafc', marginBottom: 2 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-text)', marginBottom: 2 }}>
                     {isPpa ? (alloc.buyer_name || `DISCOM ${idx + 1}`) : (alloc.seller_name || `Generator ${idx + 1}`)}
                   </div>
 
-                  <div style={{ fontSize: 14, color: '#94a3b8', marginBottom: 8 }}>
+                  <div style={{ fontSize: 15, color: 'var(--viz3d-text-muted)', marginBottom: 8 }}>
                     {isPpa ? (alloc.psa_no || 'PSA Agreement') : (alloc.ppa_no || 'PPA Agreement')}
                   </div>
 
@@ -658,19 +658,19 @@ function RoutingTreeCanvas({
                         display: 'flex',
                         justifyContent: 'space-between',
                         alignItems: 'center',
-                        background: 'rgba(0, 0, 0, 0.3)',
+                        background: 'color-mix(in srgb, var(--viz3d-inset) 30%, transparent)',
                         padding: '6px 8px',
                         borderRadius: 6,
-                        fontSize: 14.5,
-                        border: '1px solid rgba(255, 255, 255, 0.05)',
+                        fontSize: 15,
+                        border: '1px solid color-mix(in srgb, var(--viz3d-line) 5%, transparent)',
                       }}>
                         <div>
-                          <span style={{ color: '#94a3b8', fontSize: 14 }}>Share: </span>
-                          <strong style={{ color: '#38bdf8' }}>{alloc.allocation_percent}% ({fmtNumber(allocatedShareMw)} MW)</strong>
+                          <span style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>Share: </span>
+                          <strong style={{ color: 'var(--viz3d-sky-400)' }}>{alloc.allocation_percent}% ({fmtNumber(allocatedShareMw)} MW)</strong>
                         </div>
                         <div>
-                          <span style={{ color: '#94a3b8', fontSize: 14 }}>Tariff: </span>
-                          <strong style={{ color: sp != null && sp < 0 ? 'var(--on-red)' : '#10b981' }}>{Number.isFinite(nodeTariff) ? `₹${nodeTariff.toFixed(2)}` : '—'}{sp != null && sp < 0 ? ' · loss' : ''}</strong>
+                          <span style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>Tariff: </span>
+                          <strong style={{ color: sp != null && sp < 0 ? 'var(--on-red)' : 'var(--viz3d-emerald-500)' }}>{Number.isFinite(nodeTariff) ? `₹${nodeTariff.toFixed(2)}` : '—'}{sp != null && sp < 0 ? ' · loss' : ''}</strong>
                         </div>
                       </div>
                     );
@@ -680,12 +680,12 @@ function RoutingTreeCanvas({
                     display: 'flex',
                     justifyContent: 'space-between',
                     alignItems: 'center',
-                    fontSize: 14,
-                    color: 'var(--slate-500)',
+                    fontSize: 15,
+                    color: 'var(--viz3d-text-dim)',
                     marginTop: 6,
                   }}>
                     <span>Effective: {alloc.effective_from} → {alloc.effective_to || 'Active'}</span>
-                    <span style={{ color: '#818cf8', fontWeight: 600 }}>{isSelected ? '▲ Hide' : '▼ Details'}</span>
+                    <span style={{ color: 'var(--viz3d-indigo-400)', fontWeight: 600 }}>{isSelected ? '▲ Hide' : '▼ Details'}</span>
                   </div>
                 </div>
               );
@@ -706,21 +706,21 @@ function RoutingTreeCanvas({
         return (
           <div style={{
             marginTop: 16,
-            background: 'rgba(15, 23, 42, 0.95)',
-            border: isLoss ? '1.5px solid #ef4444' : '1px solid #334155',
+            background: 'color-mix(in srgb, var(--viz3d-card) 95%, transparent)',
+            border: isLoss ? '1.5px solid var(--viz3d-red-500)' : '1px solid var(--viz3d-edge-strong)',
             borderRadius: 12,
             padding: 16,
-            boxShadow: '0 10px 25px rgba(0,0,0,0.5)',
+            boxShadow: '0 10px 25px color-mix(in srgb, var(--viz3d-shade) 50%, transparent)',
             animation: 'fadeIn 0.2s ease-out',
           }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, borderBottom: '1px solid #1e293b', paddingBottom: 8, flexWrap: 'wrap', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, borderBottom: '1px solid var(--viz3d-edge-slate)', paddingBottom: 8, flexWrap: 'wrap', gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: isLoss ? '#ef4444' : '#38bdf8' }} />
-                <strong style={{ color: '#f8fafc', fontSize: 15.5 }}>
+                <span style={{ width: 8, height: 8, borderRadius: '50%', background: isLoss ? 'var(--viz3d-red-500)' : 'var(--viz3d-sky-400)' }} />
+                <strong style={{ color: 'var(--viz3d-text)', fontSize: 15.5 }}>
                   {isPpa ? `Carve-Out Deep Dive: ${alloc.buyer_name || 'Buyer DISCOM'}` : `Source Supply: ${alloc.seller_name || 'Generator IPP'}`} ({alloc.allocation_percent}% Allocation)
                 </strong>
                 {isLoss && (
-                  <span style={{ fontSize: 13.5, color: 'var(--on-red)', background: 'rgba(239, 68, 68, 0.15)', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>
+                  <span style={{ fontSize: 15, color: 'var(--on-red)', background: 'color-mix(in srgb, var(--viz3d-red-500) 15%, transparent)', padding: '2px 8px', borderRadius: 4, fontWeight: 700 }}>
                     Negative Spread Alert (PSA &lt; PPA Tariff)
                   </span>
                 )}
@@ -731,12 +731,12 @@ function RoutingTreeCanvas({
                     type="button"
                     onClick={() => onRemoveAllocation(alloc.id)}
                     style={{
-                      background: 'rgba(239, 68, 68, 0.2)',
-                      border: '1px solid rgba(239, 68, 68, 0.4)',
-                      color: '#f87171',
+                      background: 'color-mix(in srgb, var(--viz3d-red-500) 20%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--viz3d-red-500) 40%, transparent)',
+                      color: 'var(--viz3d-red-400)',
                       borderRadius: 6,
                       padding: '4px 10px',
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 600,
                       cursor: 'pointer',
                     }}
@@ -750,9 +750,9 @@ function RoutingTreeCanvas({
                   style={{
                     background: 'transparent',
                     border: 'none',
-                    color: '#94a3b8',
+                    color: 'var(--viz3d-text-muted)',
                     cursor: 'pointer',
-                    fontSize: 14.5,
+                    fontSize: 15,
                     fontWeight: 600,
                   }}
                 >
@@ -762,36 +762,36 @@ function RoutingTreeCanvas({
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, fontSize: 15 }}>
-              <div style={{ background: '#0b1120', padding: 10, borderRadius: 8, border: '1px solid #1e293b' }}>
-                <div style={{ color: '#94a3b8', fontSize: 14.5 }}>Allocated Capacity Share</div>
-                <div style={{ fontWeight: 700, color: '#38bdf8', fontSize: 16, marginTop: 2 }}>
+              <div style={{ background: 'var(--viz3d-tile)', padding: 10, borderRadius: 8, border: '1px solid var(--viz3d-edge-slate)' }}>
+                <div style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>Allocated Capacity Share</div>
+                <div style={{ fontWeight: 700, color: 'var(--viz3d-sky-400)', fontSize: 16, marginTop: 2 }}>
                   {fmtNumber(allocatedShareMw)} MW
                 </div>
-                <div style={{ color: 'var(--slate-500)', fontSize: 14, marginTop: 2 }}>{alloc.allocation_percent}% of {fmtNumber(totalCapacity)} MW {isPpa ? 'PPA Pool' : 'PSA Requirement'}</div>
+                <div style={{ color: 'var(--viz3d-text-dim)', fontSize: 15, marginTop: 2 }}>{alloc.allocation_percent}% of {fmtNumber(totalCapacity)} MW {isPpa ? 'PPA Pool' : 'PSA Requirement'}</div>
               </div>
 
-              <div style={{ background: '#0b1120', padding: 10, borderRadius: 8, border: '1px solid #1e293b' }}>
-                <div style={{ color: '#94a3b8', fontSize: 14.5 }}>Off-Take Tariff & Spread</div>
-                <div style={{ fontWeight: 700, color: isLoss ? 'var(--on-red)' : '#10b981', fontSize: 16, marginTop: 2 }}>
+              <div style={{ background: 'var(--viz3d-tile)', padding: 10, borderRadius: 8, border: '1px solid var(--viz3d-edge-slate)' }}>
+                <div style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>Off-Take Tariff & Spread</div>
+                <div style={{ fontWeight: 700, color: isLoss ? 'var(--on-red)' : 'var(--viz3d-emerald-500)', fontSize: 16, marginTop: 2 }}>
                   ₹{psaTariff.toFixed(2)} / kWh
                 </div>
-                <div style={{ color: isLoss ? '#f87171' : 'var(--slate-500)', fontSize: 14, marginTop: 2 }}>
+                <div style={{ color: isLoss ? 'var(--viz3d-red-400)' : 'var(--viz3d-text-dim)', fontSize: 15, marginTop: 2 }}>
                   {isLoss ? `Deficit: -₹${Math.abs(marginSpread).toFixed(3)}/unit` : `Base ₹${ppaTariff.toFixed(2)} + Margin ₹${marginSpread.toFixed(3)}`}
                 </div>
               </div>
 
-              <div style={{ background: '#0b1120', padding: 10, borderRadius: 8, border: '1px solid #1e293b' }}>
-                <div style={{ color: '#94a3b8', fontSize: 14.5 }}>{isPpa ? 'PSA Contract Number' : 'Source PPA Number'}</div>
-                <div style={{ fontWeight: 600, color: '#f8fafc', marginTop: 2 }}>{(isPpa ? alloc.psa_no : alloc.ppa_no) || '—'}</div>
-                <div style={{ color: 'var(--slate-500)', fontSize: 14, marginTop: 2 }}>Effective: {alloc.effective_from} → {alloc.effective_to || 'Active'}</div>
+              <div style={{ background: 'var(--viz3d-tile)', padding: 10, borderRadius: 8, border: '1px solid var(--viz3d-edge-slate)' }}>
+                <div style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>{isPpa ? 'PSA Contract Number' : 'Source PPA Number'}</div>
+                <div style={{ fontWeight: 600, color: 'var(--viz3d-text)', marginTop: 2 }}>{(isPpa ? alloc.psa_no : alloc.ppa_no) || '—'}</div>
+                <div style={{ color: 'var(--viz3d-text-dim)', fontSize: 15, marginTop: 2 }}>Effective: {alloc.effective_from} → {alloc.effective_to || 'Active'}</div>
               </div>
 
-              <div style={{ background: '#0b1120', padding: 10, borderRadius: 8, border: '1px solid #1e293b' }}>
-                <div style={{ color: '#94a3b8', fontSize: 14.5 }}>{isLoss ? 'Monthly loss (est.)' : 'Monthly margin (est.)'}</div>
-                <div style={{ fontWeight: 700, color: isLoss ? 'var(--on-red)' : '#f59e0b', fontSize: 16, marginTop: 2 }}>
+              <div style={{ background: 'var(--viz3d-tile)', padding: 10, borderRadius: 8, border: '1px solid var(--viz3d-edge-slate)' }}>
+                <div style={{ color: 'var(--viz3d-text-muted)', fontSize: 15 }}>{isLoss ? 'Monthly loss (est.)' : 'Monthly margin (est.)'}</div>
+                <div style={{ fontWeight: 700, color: isLoss ? 'var(--on-red)' : 'var(--viz3d-amber-500)', fontSize: 16, marginTop: 2 }}>
                   {isLoss ? '−' : ''}₹{Math.abs(allocatedShareMw * 1000 * marginSpread * 160).toLocaleString('en-IN', { maximumFractionDigits: 0 })} / mo
                 </div>
-                <div style={{ color: 'var(--slate-500)', fontSize: 14, marginTop: 2 }}>{fmtNumber(allocatedShareMw)} MW × 160 h/month (≈22% CUF) × spread</div>
+                <div style={{ color: 'var(--viz3d-text-dim)', fontSize: 15, marginTop: 2 }}>{fmtNumber(allocatedShareMw)} MW × 160 h/month (≈22% CUF) × spread</div>
               </div>
             </div>
           </div>
@@ -819,7 +819,7 @@ function RoutingTreeCanvas({
 function TableMatrixView({ isPpa, allocations, canMap, onRemoveAllocation }) {
   if (!allocations.length) {
     return (
-      <div style={{ padding: 20, textAlign: 'center', color: 'var(--slate-500)', background: 'var(--surface)', borderRadius: '0 0 12px 12px', border: '1px solid var(--slate-200)' }}>
+      <div style={{ padding: 20, textAlign: 'center', color: 'var(--viz3d-text-dim)', background: 'var(--surface)', borderRadius: '0 0 12px 12px', border: '1px solid var(--slate-200)' }}>
         {isPpa ? 'No PSAs mapped to this PPA yet.' : 'No source PPA is linked to this PSA yet.'}
       </div>
     );
@@ -851,7 +851,7 @@ function TableMatrixView({ isPpa, allocations, canMap, onRemoveAllocation }) {
           type="button"
           onClick={() => onRemoveAllocation(r.id)}
           className="btn btn-outline btn-sm"
-          style={{ color: 'var(--red-strong)', borderColor: '#fca5a5' }}
+          style={{ color: 'var(--red-strong)', borderColor: 'color-mix(in srgb, var(--red-strong) 45%, transparent)' }}
         >
           Unlink
         </button>

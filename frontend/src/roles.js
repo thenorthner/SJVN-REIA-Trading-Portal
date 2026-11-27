@@ -18,6 +18,9 @@ export const ROLE_GROUPS = {
   // Thermal billing's own desk and logins — mirrors THERMAL_ALL / THERMAL_WRITE in the API.
   THERMAL_ALL: ['SJVN_ADMIN', 'THERMAL_ADMIN', 'THERMAL_USER', 'IT_SUPER_ADMIN', 'FINANCE_USER', 'MANAGEMENT'],
   THERMAL_WRITE: ['THERMAL_ADMIN', 'THERMAL_USER'],
+  // Who may say money has arrived in SJVN's bank (or that it has not, after
+  // all: a receipt reversed) — Finance alone, as FINANCE_CONFIRM in the API.
+  FINANCE_CONFIRM: ['FINANCE_USER'],
   TRADING_ALL: ['SJVN_ADMIN', 'TRADING_USER', 'TRADING_ADMIN', 'FINANCE_USER', 'MANAGEMENT'],
   TRADING_WRITE: ['TRADING_USER', 'TRADING_ADMIN'],
 

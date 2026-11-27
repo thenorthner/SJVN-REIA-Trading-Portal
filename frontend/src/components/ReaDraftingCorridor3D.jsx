@@ -147,12 +147,12 @@ export default function ReaDraftingCorridor3D({
 
   return (
     <div style={{
-      background: 'linear-gradient(135deg, #091326 0%, #0d1e3d 60%, #061021 100%)',
+      background: 'linear-gradient(135deg, var(--viz3d-panel-rea-1) 0%, var(--viz3d-panel-rea-2) 60%, var(--viz3d-panel-rea-3) 100%)',
       borderRadius: '16px',
       padding: '24px',
-      color: '#ffffff',
-      border: '1px solid rgba(59, 130, 246, 0.3)',
-      boxShadow: '0 12px 32px rgba(2, 6, 23, 0.45)',
+      color: 'var(--viz3d-text-strong)',
+      border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent)',
+      boxShadow: '0 12px 32px color-mix(in srgb, var(--viz3d-shade) 45%, transparent)',
       marginBottom: '20px',
       position: 'relative',
       overflow: 'hidden',
@@ -165,7 +165,7 @@ export default function ReaDraftingCorridor3D({
         width: '260px',
         height: '260px',
         borderRadius: '50%',
-        background: 'radial-gradient(circle, rgba(59, 130, 246, 0.18) 0%, rgba(2, 6, 23, 0) 70%)',
+        background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-blue-500) 18%, transparent) 0%, color-mix(in srgb, var(--viz3d-well) 0%, transparent) 70%)',
         pointerEvents: 'none',
       }} />
 
@@ -177,42 +177,42 @@ export default function ReaDraftingCorridor3D({
         flexWrap: 'wrap',
         gap: '12px',
         marginBottom: '16px',
-        borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-line) 10%, transparent)',
         paddingBottom: '16px',
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <div style={{
-            background: 'linear-gradient(135deg, #2563eb, #0284c7)',
+            background: 'linear-gradient(135deg, var(--viz3d-blue-600), var(--viz3d-sky-600))',
             padding: '8px',
             borderRadius: '10px',
             display: 'flex',
-            boxShadow: '0 0 16px rgba(37, 99, 235, 0.5)',
+            boxShadow: '0 0 16px color-mix(in srgb, var(--viz3d-blue-600) 50%, transparent)',
           }}>
-            <Sparkles size={20} color="#ffffff" />
+            <Sparkles size={20} color="var(--viz3d-on-accent)" />
           </div>
           <div>
-            <div style={{ fontSize: '12.5px', fontWeight: 700, letterSpacing: '0.08em', color: '#93c5fd', textTransform: 'uppercase' }}>
+            <div style={{ fontSize: '15px', fontWeight: 700, letterSpacing: '0.08em', color: 'var(--viz3d-blue-300)', textTransform: 'uppercase' }}>
               CERC Hydro Settlement Pipeline
             </div>
-            <div style={{ fontSize: '18px', fontWeight: 800, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ fontSize: '18px', fontWeight: 800, color: 'var(--viz3d-text)', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
               <span>REA Document-to-Draft-Bill Corridor</span>
               {mode === 'UPLOAD' && (
                 <span style={{
-                  fontSize: '12.5px',
+                  fontSize: '15px',
                   fontWeight: 600,
                   padding: '2px 8px',
                   borderRadius: '4px',
-                  background: 'rgba(14, 165, 233, 0.2)',
-                  color: '#38bdf8',
-                  border: '1px solid rgba(14, 165, 233, 0.4)',
+                  background: 'color-mix(in srgb, var(--viz3d-sky-500) 20%, transparent)',
+                  color: 'var(--viz3d-sky-400)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-sky-500) 40%, transparent)',
                 }}>
                   REA PDF Upload Corridor
                 </span>
               )}
             </div>
             {fileName && (
-              <div style={{ fontSize: '13.5px', color: '#94a3b8', marginTop: '2px' }}>
-                File: <span style={{ color: '#e2e8f0', fontWeight: 600 }}>{fileName}</span>
+              <div style={{ fontSize: '15px', color: 'var(--viz3d-text-muted)', marginTop: '2px' }}>
+                File: <span style={{ color: 'var(--viz3d-text-bright)', fontWeight: 600 }}>{fileName}</span>
               </div>
             )}
           </div>
@@ -225,11 +225,11 @@ export default function ReaDraftingCorridor3D({
             gap: '6px',
             padding: '5px 12px',
             borderRadius: '20px',
-            fontSize: '13.5px',
+            fontSize: '15px',
             fontWeight: 700,
-            background: running ? 'rgba(59, 130, 246, 0.2)' : result ? 'rgba(34, 197, 94, 0.2)' : error ? 'rgba(239, 68, 68, 0.2)' : 'rgba(148, 163, 184, 0.2)',
-            color: running ? '#60a5fa' : result ? '#4ade80' : error ? '#fca5a5' : '#cbd5e1',
-            border: `1px solid ${running ? 'rgba(59, 130, 246, 0.5)' : result ? 'rgba(34, 197, 94, 0.5)' : error ? 'rgba(239, 68, 68, 0.5)' : 'rgba(148, 163, 184, 0.3)'}`,
+            background: running ? 'color-mix(in srgb, var(--viz3d-blue-500) 20%, transparent)' : result ? 'color-mix(in srgb, var(--viz3d-green-500) 20%, transparent)' : error ? 'color-mix(in srgb, var(--viz3d-red-500) 20%, transparent)' : 'color-mix(in srgb, var(--viz3d-text-muted) 20%, transparent)',
+            color: running ? 'var(--viz3d-blue-400)' : result ? 'var(--viz3d-green-400)' : error ? 'var(--viz3d-red-300)' : 'var(--viz3d-text-soft)',
+            border: `1px solid ${running ? 'color-mix(in srgb, var(--viz3d-blue-500) 50%, transparent)' : result ? 'color-mix(in srgb, var(--viz3d-green-500) 50%, transparent)' : error ? 'color-mix(in srgb, var(--viz3d-red-500) 50%, transparent)' : 'color-mix(in srgb, var(--viz3d-text-muted) 30%, transparent)'}`,
           }}>
             {running && <Loader2 size={13} className="animate-spin" style={{ animation: 'spin 1.5s linear infinite' }} />}
             {result && <Check size={13} strokeWidth={3} />}
@@ -242,12 +242,12 @@ export default function ReaDraftingCorridor3D({
               type="button"
               onClick={onReset}
               style={{
-                background: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.2)',
-                color: '#e2e8f0',
+                background: 'color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-line) 20%, transparent)',
+                color: 'var(--viz3d-text-bright)',
                 padding: '4px 10px',
                 borderRadius: '6px',
-                fontSize: '13.5px',
+                fontSize: '15px',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -261,19 +261,19 @@ export default function ReaDraftingCorridor3D({
       {/* Error Banner */}
       {error && (
         <div style={{
-          background: 'rgba(239, 68, 68, 0.15)',
-          border: '1px solid rgba(239, 68, 68, 0.4)',
+          background: 'color-mix(in srgb, var(--viz3d-red-500) 15%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-red-500) 40%, transparent)',
           borderRadius: '10px',
           padding: '12px 16px',
           marginBottom: '16px',
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
-          color: '#fca5a5',
+          color: 'var(--viz3d-red-300)',
         }}>
-          <AlertCircle size={20} color="#ef4444" style={{ flexShrink: 0 }} />
-          <div style={{ flex: 1, fontSize: '14.5px' }}>
-            <div style={{ fontWeight: 700, color: '#f87171' }}>Processing Interrupted</div>
+          <AlertCircle size={20} color="var(--viz3d-red-500)" style={{ flexShrink: 0 }} />
+          <div style={{ flex: 1, fontSize: '15px' }}>
+            <div style={{ fontWeight: 700, color: 'var(--viz3d-red-400)' }}>Processing Interrupted</div>
             <div>{error}</div>
           </div>
           {onReset && (
@@ -281,12 +281,12 @@ export default function ReaDraftingCorridor3D({
               type="button"
               onClick={onReset}
               style={{
-                background: 'rgba(239, 68, 68, 0.25)',
-                border: '1px solid rgba(239, 68, 68, 0.5)',
-                color: '#ffffff',
+                background: 'color-mix(in srgb, var(--viz3d-red-500) 25%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-red-500) 50%, transparent)',
+                color: 'var(--viz3d-text-strong)',
                 padding: '4px 10px',
                 borderRadius: '6px',
-                fontSize: '12.5px',
+                fontSize: '15px',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -300,8 +300,8 @@ export default function ReaDraftingCorridor3D({
       {/* Completion Summary Card */}
       {result && (
         <div style={{
-          background: 'rgba(16, 185, 129, 0.12)',
-          border: '1px solid rgba(16, 185, 129, 0.4)',
+          background: 'color-mix(in srgb, var(--viz3d-emerald-500) 12%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 40%, transparent)',
           borderRadius: '10px',
           padding: '14px 16px',
           marginBottom: '16px',
@@ -312,19 +312,19 @@ export default function ReaDraftingCorridor3D({
           gap: '12px',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ background: '#059669', padding: '6px', borderRadius: '50%', display: 'flex' }}>
-              <Check size={16} color="#ffffff" strokeWidth={3} />
+            <div style={{ background: 'var(--viz3d-emerald-600)', padding: '6px', borderRadius: '50%', display: 'flex' }}>
+              <Check size={16} color="var(--viz3d-on-accent)" strokeWidth={3} />
             </div>
             <div>
-              <div style={{ fontWeight: 700, color: '#34d399', fontSize: '14.5px' }}>
+              <div style={{ fontWeight: 700, color: 'var(--viz3d-emerald-400)', fontSize: '15px' }}>
                 REA Ingestion & Draft Generation Complete
               </div>
-              <div style={{ fontSize: '13.5px', color: '#cbd5e1' }}>
+              <div style={{ fontSize: '15px', color: 'var(--viz3d-text-soft)' }}>
                 {billsCreated.length} Draft Bills Generated
                 {billsCreated.length > 0 && ` (${billsCreated.map((b) => b.bill_no).join(', ')})`}
               </div>
               {billsNotDrafted.map((b, i) => (
-                <div key={`${b.contract_no || b.station_name || i}`} style={{ fontSize: '12.5px', color: '#fcd34d', marginTop: '4px' }}>
+                <div key={`${b.contract_no || b.station_name || i}`} style={{ fontSize: '15px', color: 'var(--viz3d-amber-300)', marginTop: '4px' }}>
                   {b.station_name || b.contract_no} — {String(b.status || 'not drafted').toLowerCase()}
                   {(b.reason || b.error) ? `: ${b.reason || b.error}` : ''}
                 </div>
@@ -336,12 +336,12 @@ export default function ReaDraftingCorridor3D({
               type="button"
               onClick={onReset}
               style={{
-                background: 'rgba(16, 185, 129, 0.25)',
-                border: '1px solid rgba(16, 185, 129, 0.5)',
-                color: '#ffffff',
+                background: 'color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 50%, transparent)',
+                color: 'var(--viz3d-text-strong)',
                 padding: '6px 14px',
                 borderRadius: '6px',
-                fontSize: '13.5px',
+                fontSize: '15px',
                 fontWeight: 600,
                 cursor: 'pointer',
               }}
@@ -354,16 +354,16 @@ export default function ReaDraftingCorridor3D({
 
       {/* Dynamic Progress Indicator Bar */}
       <div style={{ marginBottom: '22px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13.5px', color: '#cbd5e1', marginBottom: '8px', fontWeight: 600 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '15px', color: 'var(--viz3d-text-soft)', marginBottom: '8px', fontWeight: 600 }}>
           <span>Execution Progress ({progressPercent}%)</span>
-          <span style={{ color: '#93c5fd' }}>
+          <span style={{ color: 'var(--viz3d-blue-300)' }}>
             {progressText || (result ? 'All 5 calculation and billing stages finalized' : `Stage ${currentStage} of 5 Active`)}
           </span>
         </div>
         <div style={{
           height: '6px',
           width: '100%',
-          background: 'rgba(255, 255, 255, 0.1)',
+          background: 'color-mix(in srgb, var(--viz3d-line) 10%, transparent)',
           borderRadius: '4px',
           overflow: 'hidden',
           position: 'relative',
@@ -371,10 +371,10 @@ export default function ReaDraftingCorridor3D({
           <div style={{
             height: '100%',
             width: `${progressPercent}%`,
-            background: 'linear-gradient(90deg, #3b82f6, #06b6d4, #10b981)',
+            background: 'linear-gradient(90deg, var(--viz3d-blue-500), var(--viz3d-cyan-500), var(--viz3d-emerald-500))',
             borderRadius: '4px',
             transition: 'width 0.4s ease-out',
-            boxShadow: '0 0 12px rgba(6, 182, 212, 0.8)',
+            boxShadow: '0 0 12px color-mix(in srgb, var(--viz3d-cyan-500) 80%, transparent)',
           }} />
         </div>
       </div>
@@ -397,20 +397,20 @@ export default function ReaDraftingCorridor3D({
               key={st.id}
               style={{
                 background: isActive 
-                  ? 'linear-gradient(180deg, rgba(37, 99, 235, 0.25) 0%, rgba(15, 23, 42, 0.6) 100%)' 
+                  ? 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-blue-600) 25%, transparent) 0%, color-mix(in srgb, var(--viz3d-card) 60%, transparent) 100%)' 
                   : isDone 
-                    ? 'rgba(16, 185, 129, 0.08)' 
-                    : 'rgba(15, 23, 42, 0.45)',
+                    ? 'color-mix(in srgb, var(--viz3d-emerald-500) 8%, transparent)' 
+                    : 'color-mix(in srgb, var(--viz3d-card) 45%, transparent)',
                 border: isActive 
-                  ? '1px solid #38bdf8' 
+                  ? '1px solid var(--viz3d-sky-400)' 
                   : isDone 
-                    ? '1px solid rgba(16, 185, 129, 0.4)' 
-                    : '1px solid rgba(255, 255, 255, 0.08)',
+                    ? '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 40%, transparent)' 
+                    : '1px solid color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
                 borderRadius: '12px',
                 padding: '14px',
                 position: 'relative',
                 transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
-                boxShadow: isActive ? '0 0 16px rgba(56, 189, 248, 0.25)' : 'none',
+                boxShadow: isActive ? '0 0 16px color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)' : 'none',
               }}
             >
               {/* Top Node Indicator */}
@@ -423,26 +423,26 @@ export default function ReaDraftingCorridor3D({
                   alignItems: 'center',
                   justifyContent: 'center',
                   background: isActive 
-                    ? '#0284c7' 
+                    ? 'var(--viz3d-sky-600)' 
                     : isDone 
-                      ? '#059669' 
-                      : 'rgba(255, 255, 255, 0.08)',
-                  boxShadow: isActive ? '0 0 10px #38bdf8' : 'none',
+                      ? 'var(--viz3d-emerald-600)' 
+                      : 'color-mix(in srgb, var(--viz3d-line) 8%, transparent)',
+                  boxShadow: isActive ? '0 0 10px var(--viz3d-sky-400)' : 'none',
                   transition: 'color 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease, opacity 0.3s ease, transform 0.3s ease, filter 0.3s ease, outline-color 0.3s ease, fill 0.3s ease, stroke 0.3s ease',
                 }}>
                   {isActive ? (
-                    <Loader2 size={16} color="#ffffff" style={{ animation: 'spin 1.5s linear infinite' }} />
+                    <Loader2 size={16} color="var(--viz3d-on-accent)" style={{ animation: 'spin 1.5s linear infinite' }} />
                   ) : isDone ? (
-                    <Check size={16} color="#ffffff" strokeWidth={2.5} />
+                    <Check size={16} color="var(--viz3d-on-accent)" strokeWidth={2.5} />
                   ) : (
-                    <Icon size={16} color="#94a3b8" />
+                    <Icon size={16} color="var(--viz3d-text-muted)" />
                   )}
                 </div>
 
                 <span style={{
-                  fontSize: '12.5px',
+                  fontSize: '15px',
                   fontWeight: 700,
-                  color: isActive ? '#38bdf8' : isDone ? '#34d399' : 'var(--slate-500)',
+                  color: isActive ? 'var(--viz3d-sky-400)' : isDone ? 'var(--viz3d-emerald-400)' : 'var(--viz3d-text-dim)',
                 }}>
                   Stage {st.id}
                 </span>
@@ -450,9 +450,9 @@ export default function ReaDraftingCorridor3D({
 
               {/* Title & Desc */}
               <div style={{
-                fontSize: '14.5px',
+                fontSize: '15px',
                 fontWeight: 700,
-                color: isActive ? '#ffffff' : isDone ? '#e2e8f0' : '#94a3b8',
+                color: isActive ? 'var(--viz3d-text-strong)' : isDone ? 'var(--viz3d-text-bright)' : 'var(--viz3d-text-muted)',
                 marginBottom: '4px',
                 lineHeight: 1.25,
               }}>
@@ -460,8 +460,8 @@ export default function ReaDraftingCorridor3D({
               </div>
 
               <div style={{
-                fontSize: '13px',
-                color: isActive ? '#cbd5e1' : 'var(--slate-500)',
+                fontSize: '15px',
+                color: isActive ? 'var(--viz3d-text-soft)' : 'var(--viz3d-text-dim)',
                 lineHeight: 1.35,
                 marginBottom: '8px',
               }}>
@@ -470,9 +470,9 @@ export default function ReaDraftingCorridor3D({
 
               {/* Small Detail Tag */}
               <div style={{
-                fontSize: '12px',
-                color: isDone ? '#6ee7b7' : isActive ? '#93c5fd' : 'var(--slate-600)',
-                borderTop: '1px solid rgba(255, 255, 255, 0.06)',
+                fontSize: '15px',
+                color: isDone ? 'var(--viz3d-emerald-300)' : isActive ? 'var(--viz3d-blue-300)' : 'var(--slate-600)',
+                borderTop: '1px solid color-mix(in srgb, var(--viz3d-line) 6%, transparent)',
                 paddingTop: '6px',
               }}>
                 {st.details}
@@ -484,27 +484,27 @@ export default function ReaDraftingCorridor3D({
 
       {/* Real-time Diagnostics Log Box */}
       <div style={{
-        background: 'rgba(2, 6, 23, 0.75)',
-        border: '1px solid rgba(255, 255, 255, 0.1)',
+        background: 'color-mix(in srgb, var(--viz3d-well) 75%, transparent)',
+        border: '1px solid color-mix(in srgb, var(--viz3d-line) 10%, transparent)',
         borderRadius: '10px',
         padding: '12px 14px',
         fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-        fontSize: '13.5px',
+        fontSize: '15px',
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', color: '#94a3b8', fontSize: '12.5px', fontWeight: 600, letterSpacing: '0.05em' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', color: 'var(--viz3d-text-muted)', fontSize: '15px', fontWeight: 600, letterSpacing: '0.05em' }}>
           <span>LIVE EXECUTION TELEMETRY LOG</span>
           <span>{running ? 'STREAMING ACTIVE' : result ? 'EXECUTION COMPLETED' : 'IDLE'}</span>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '110px', overflowY: 'auto' }}>
           {logs.length > 0 ? (
             logs.map((log, i) => (
-              <div key={i} style={{ color: i === 0 && running ? '#38bdf8' : i === 0 && result ? '#34d399' : '#94a3b8', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
-                <span style={{ color: '#38bdf8', fontSize: '11.5px' }}>&gt;</span>
+              <div key={i} style={{ color: i === 0 && running ? 'var(--viz3d-sky-400)' : i === 0 && result ? 'var(--viz3d-emerald-400)' : 'var(--viz3d-text-muted)', display: 'flex', alignItems: 'baseline', gap: '6px' }}>
+                <span style={{ color: 'var(--viz3d-sky-400)', fontSize: '15px' }}>&gt;</span>
                 <span>{log}</span>
               </div>
             ))
           ) : (
-            <div style={{ color: 'var(--slate-500)' }}>Ready to run. Select REA PDF or paste links to trigger the drafting pipeline.</div>
+            <div style={{ color: 'var(--viz3d-text-dim)' }}>Ready to run. Select REA PDF or paste links to trigger the drafting pipeline.</div>
           )}
         </div>
       </div>

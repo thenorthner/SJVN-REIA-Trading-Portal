@@ -46,6 +46,22 @@ function Req() {
   );
 }
 
+/** An RLDC approval that matched no SJVN deal, as the screen names it. */
+function unmatchedLabel(u) {
+  return `${u.approval_no} (${u.rows} row${u.rows === 1 ? '' : 's'}${u.reason === 'SEVERAL_DEALS' ? ', on more than one SJVN deal' : ''})`;
+}
+
+/**
+ * Rows of an RLDC upload no longer in force because a later upload (a revision)
+ * replaced them: neither matched nor unmatched now. Without this the list would
+ * read "0 of 7 matched" for a file whose rows were simply revised.
+ */
+function replacedLater(r) {
+  const live = (Number(r.rows_matched) || 0)
+    + (r.unmatched_approvals || []).reduce((s, u) => s + (Number(u.rows) || 0), 0);
+  return Math.max(0, (Number(r.row_count) || 0) - live);
+}
+
 /** The period or day an upload is for, as the list shows it. */
 function periodOf(r) {
   if (r.reading_date) return `${fmtDate(r.reading_date)} · rev ${r.revision_no ?? '—'}`;
@@ -190,10 +206,15 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
     setBusy(true);
     try {
       const out = await api.csvUploads.withdraw(withdrawing.id, reason.trim());
+      const restored = Number(out.rows_restored) || 0;
+      const lost = Number(out.rows_not_restored) || 0;
       setPopup({
-        tone: 'success',
+        tone: lost ? 'warning' : 'success',
         title: `${out.upload.filename} withdrawn`,
-        message: `${out.rows_removed} row${out.rows_removed === 1 ? '' : 's'} it loaded ${out.rows_removed === 1 ? 'was' : 'were'} removed. The upload stays on the list as Withdrawn, with your reason.`,
+        message: `${out.rows_removed} row${out.rows_removed === 1 ? '' : 's'} it loaded ${out.rows_removed === 1 ? 'was' : 'were'} removed.`
+          + (restored ? ` ${restored} row${restored === 1 ? '' : 's'} it had replaced ${restored === 1 ? 'is' : 'are'} back.` : '')
+          + (lost ? ` ${lost} row${lost === 1 ? '' : 's'} it replaced before replaced rows were kept cannot come back; upload the earlier file again if ${lost === 1 ? 'it is' : 'they are'} wanted.` : '')
+          + ' The upload stays on the list as Withdrawn, with your reason.',
       });
       setWithdrawing(null);
       setReason('');
@@ -217,7 +238,19 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
     setBusy(true);
     try {
       const created = await api.csvUploads.create({ upload_kind: kind, ...form }, file);
-      setPopup({ tone: 'success', title: `${created.filename} loaded`, message: created.notes });
+      const unmatched = Array.isArray(created.unmatched_approvals) ? created.unmatched_approvals : [];
+      if (kind === 'RLDC_SCHEDULE' && created.rows_matched != null) {
+        // An RLDC file carries other traders' approvals; ours mistyped shows here.
+        setPopup({
+          tone: unmatched.length ? 'warning' : 'success',
+          title: `${created.filename} loaded`,
+          message: `${created.rows_matched} of ${created.row_count} row${created.row_count === 1 ? '' : 's'} matched an SJVN bilateral approval and can be billed.`
+            + (unmatched.length ? ' These approval numbers matched no SJVN deal, so their rows are kept but not billed. If one is ours, correct the approval number on the deal:' : ''),
+          items: unmatched.map(unmatchedLabel),
+        });
+      } else {
+        setPopup({ tone: 'success', title: `${created.filename} loaded`, message: created.notes });
+      }
       setForm(EMPTY_FORM);
       clearFile();
       loadRecent();
@@ -245,7 +278,8 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
           <form onSubmit={confirmWithdraw} noValidate>
             <p style={{ marginTop: 0, fontSize: 15, color: 'var(--slate-700)' }}>
               <strong style={{ overflowWrap: 'anywhere' }}>{withdrawing.filename}</strong> ({withdrawing.id}) loaded {withdrawing.row_count} row{withdrawing.row_count === 1 ? '' : 's'}.
-              Withdrawing removes them. A bill already raised from them stops this; rows this file replaced are not brought back.
+              Withdrawing removes them and puts back the rows this file replaced. A bill already raised from them stops this,
+              and so does a later upload that replaced some of them: withdraw the newest upload first.
             </p>
             <label htmlFor="withdraw-reason" style={labelStyle}>Reason <Req /></label>
             <textarea
@@ -300,7 +334,10 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
                   <span key={c}>{i > 0 && ', '}{template.required.includes(c) ? <strong>{c}*</strong> : c}</span>
                 ))}
               </div>
-              <div style={{ marginTop: 6, fontSize: 15 }}>* must be filled on every row. A row for something already loaded replaces it.</div>
+              <div style={{ marginTop: 6, fontSize: 15 }}>
+                * must be filled on every row. A row for something already loaded replaces it; the replaced row is kept and comes back if this upload is withdrawn.
+                {kind === 'RLDC_SCHEDULE' && ' Each row is matched to an SJVN bilateral deal by its approval number. Rows of other traders\' approvals are loaded but never billed.'}
+              </div>
             </div>
           )}
 
@@ -477,7 +514,7 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--slate-200)', color: 'var(--slate-500)' }}>
-                  {['ID', 'File Name', 'For', 'Rows Loaded', 'Status', 'Uploaded', ...(canUpload ? [''] : [])].map((h) => (
+                  {['ID', 'File Name', 'For', 'Rows Loaded', ...(kind === 'RLDC_SCHEDULE' ? ['SJVN Approvals'] : []), 'Status', 'Uploaded', ...(canUpload ? [''] : [])].map((h) => (
                     <th key={h || 'actions'} scope="col" style={{ ...(h === 'Rows Loaded' ? numCellStyle : cellStyle), fontWeight: 600 }}>{h}</th>
                   ))}
                 </tr>
@@ -491,7 +528,27 @@ export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
                     <td style={{ ...numCellStyle, color: 'var(--slate-600)' }}>
                       {r.status === 'PROCESSED' ? r.row_count : '—'}
                       {r.rows_replaced > 0 && <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.rows_replaced} replaced</div>}
+                      {r.rows_restored > 0 && <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.rows_restored} put back</div>}
                     </td>
+                    {kind === 'RLDC_SCHEDULE' && (
+                      <td style={{ ...cellStyle, color: 'var(--slate-600)', minWidth: 200 }}>
+                        {r.status !== 'PROCESSED' || r.rows_matched == null ? '—' : (
+                          <>
+                            <div>{r.rows_matched} of {r.row_count} matched</div>
+                            {replacedLater(r) > 0 && (
+                              <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 4 }}>
+                                {replacedLater(r)} replaced by a later upload
+                              </div>
+                            )}
+                            {(r.unmatched_approvals || []).length > 0 && (
+                              <div style={{ fontSize: 15, color: 'var(--on-amber)', marginTop: 4, overflowWrap: 'anywhere' }}>
+                                Not SJVN&apos;s, not billed: {(r.unmatched_approvals || []).map(unmatchedLabel).join('; ')}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </td>
+                    )}
                     <td style={cellStyle}>
                       {/* An upload from before the file was read kept only its name. */}
                       {r.status === 'SUBMITTED' ? <Badge type="neutral">Name only</Badge>

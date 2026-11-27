@@ -69,23 +69,23 @@ export default function HydroAdjustmentCorridor3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 20%, #16112a 0%, #080512 100%)',
+      background: 'radial-gradient(circle at 50% 20%, var(--viz3d-panel-plum-1) 0%, var(--viz3d-panel-plum-2) 100%)',
       borderRadius: 14,
-      border: '1px solid #2e1065',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-violet-950)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 22,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
     }}>
       {/* Background Matrix Grid */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(192, 132, 252, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(192, 132, 252, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-purple-400) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-purple-400) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -99,34 +99,34 @@ export default function HydroAdjustmentCorridor3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #7c3aed, #a855f7)',
+            background: 'linear-gradient(135deg, var(--viz3d-violet-600), var(--viz3d-purple-500))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(124, 58, 237, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-violet-600) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.57-8.38l5.67-5.67" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                 Hydro True-Up & Supplementary Adjustment Corridor
               </span>
               <span style={{
-                background: 'rgba(124, 58, 237, 0.2)',
-                color: '#c084fc',
-                border: '1px solid rgba(124, 58, 237, 0.4)',
-                fontSize: 13.5,
+                background: 'color-mix(in srgb, var(--viz3d-violet-600) 20%, transparent)',
+                color: 'var(--viz3d-purple-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-violet-600) 40%, transparent)',
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -135,15 +135,15 @@ export default function HydroAdjustmentCorridor3D({
                 CERC TRUE-UP ORDER
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               Original Billed Baseline ➔ Capital True-up / FERV Delta ➔ Carrying Cost Corridor ➔ Multi-Discom Net Settlement
             </div>
           </div>
         </div>
 
         <div style={{ textAlign: 'right' }}>
-          <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Order Reference</div>
-          <div style={{ fontSize: 15, fontWeight: 700, color: '#c084fc', maxWidth: 260, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Order Reference</div>
+          <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-purple-400)', maxWidth: 260, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
             {orderRef}
           </div>
         </div>
@@ -162,8 +162,8 @@ export default function HydroAdjustmentCorridor3D({
         <div
           onClick={() => setActiveStep(activeStep === 1 ? null : 1)}
           style={{
-            background: 'linear-gradient(180deg, rgba(24, 18, 43, 0.8) 0%, rgba(15, 11, 28, 0.95) 100%)',
-            border: `1.5px solid ${activeStep === 1 ? '#a855f7' : 'rgba(168, 85, 247, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-violet) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-violet-2) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStep === 1 ? 'var(--viz3d-purple-500)' : 'color-mix(in srgb, var(--viz3d-purple-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
@@ -171,18 +171,18 @@ export default function HydroAdjustmentCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#c084fc' }}>STAGE 1: BASELINE</span>
-            <span style={{ fontSize: 13.5, color: 'var(--slate-500)' }}>Original</span>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-purple-400)' }}>STAGE 1: BASELINE</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Original</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Provisional Billing</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>Period: {periodSpan}</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Provisional Billing</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Period: {periodSpan}</div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.3)', padding: '10px 12px', borderRadius: 8 }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Billed AFC Aggregate</div>
-            <div style={{ fontSize: 19, fontWeight: 700, color: '#f8fafc' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)', padding: '10px 12px', borderRadius: 8 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Billed AFC Aggregate</div>
+            <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--viz3d-slate-50)' }}>
               {fmtCurrency(currentCase.baseline_billed)}
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 2 }}>Provisional REA invoices</div>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Provisional REA invoices</div>
           </div>
         </div>
 
@@ -190,8 +190,8 @@ export default function HydroAdjustmentCorridor3D({
         <div
           onClick={() => setActiveStep(activeStep === 2 ? null : 2)}
           style={{
-            background: 'linear-gradient(180deg, rgba(24, 18, 43, 0.8) 0%, rgba(15, 11, 28, 0.95) 100%)',
-            border: `1.5px solid ${activeStep === 2 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-violet) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-violet-2) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStep === 2 ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
@@ -199,24 +199,24 @@ export default function HydroAdjustmentCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#38bdf8' }}>STAGE 2: CERC DELTA</span>
-            <span style={{ fontSize: 13.5, color: 'var(--slate-500)' }}>Approved Order</span>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-sky-400)' }}>STAGE 2: CERC DELTA</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Approved Order</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Tariff True-Up Order</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>Cap Cost & RoE Restatement</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Tariff True-Up Order</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Cap Cost & RoE Restatement</div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.3)', padding: '10px 12px', borderRadius: 8, fontSize: 13.5 }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)', padding: '10px 12px', borderRadius: 8, fontSize: 15 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-              <span style={{ color: '#94a3b8' }}>Capital Additions:</span>
-              <span style={{ color: '#38bdf8', fontWeight: 600 }}>+{fmtCurrency(currentCase.capital_addition)}</span>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Capital Additions:</span>
+              <span style={{ color: 'var(--viz3d-sky-400)', fontWeight: 600 }}>+{fmtCurrency(currentCase.capital_addition)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
-              <span style={{ color: '#94a3b8' }}>FERV Impact:</span>
-              <span style={{ color: '#f87171', fontWeight: 600 }}>{fmtCurrency(currentCase.ferv_gain_loss)}</span>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>FERV Impact:</span>
+              <span style={{ color: 'var(--viz3d-red-400)', fontWeight: 600 }}>{fmtCurrency(currentCase.ferv_gain_loss)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span style={{ color: '#94a3b8' }}>O&M Indexation:</span>
-              <span style={{ color: '#38bdf8', fontWeight: 600 }}>+{fmtCurrency(currentCase.om_escalation)}</span>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>O&M Indexation:</span>
+              <span style={{ color: 'var(--viz3d-sky-400)', fontWeight: 600 }}>+{fmtCurrency(currentCase.om_escalation)}</span>
             </div>
           </div>
         </div>
@@ -225,8 +225,8 @@ export default function HydroAdjustmentCorridor3D({
         <div
           onClick={() => setActiveStep(activeStep === 3 ? null : 3)}
           style={{
-            background: 'linear-gradient(180deg, rgba(24, 18, 43, 0.8) 0%, rgba(15, 11, 28, 0.95) 100%)',
-            border: `1.5px solid ${activeStep === 3 ? '#f59e0b' : 'rgba(245, 158, 11, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-violet) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-violet-2) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStep === 3 ? 'var(--viz3d-amber-500)' : 'color-mix(in srgb, var(--viz3d-amber-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
@@ -234,18 +234,18 @@ export default function HydroAdjustmentCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#fbbf24' }}>STAGE 3: CARRYING COST</span>
-            <span style={{ fontSize: 13.5, color: 'var(--slate-500)' }}>MCLR + 350 bps</span>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-amber-400)' }}>STAGE 3: CARRYING COST</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>MCLR + 350 bps</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Interest Compounding</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>Rate: {currentCase.carrying_cost_rate}% p.a.</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Interest Compounding</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Rate: {currentCase.carrying_cost_rate}% p.a.</div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.3)', padding: '10px 12px', borderRadius: 8 }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Carrying Interest Claim</div>
-            <div style={{ fontSize: 19, fontWeight: 700, color: '#fbbf24' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)', padding: '10px 12px', borderRadius: 8 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Carrying Interest Claim</div>
+            <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--viz3d-amber-400)' }}>
               +{fmtCurrency(currentCase.carrying_cost_amount)}
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 2 }}>CERC Reg 10(7) compliant</div>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>CERC Reg 10(7) compliant</div>
           </div>
         </div>
 
@@ -253,8 +253,8 @@ export default function HydroAdjustmentCorridor3D({
         <div
           onClick={() => setActiveStep(activeStep === 4 ? null : 4)}
           style={{
-            background: 'linear-gradient(180deg, rgba(24, 18, 43, 0.8) 0%, rgba(15, 11, 28, 0.95) 100%)',
-            border: `1.5px solid ${activeStep === 4 ? '#22c55e' : 'rgba(34, 197, 94, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-violet) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-violet-2) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStep === 4 ? 'var(--viz3d-green-500)' : 'color-mix(in srgb, var(--viz3d-green-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             cursor: 'pointer',
@@ -262,18 +262,18 @@ export default function HydroAdjustmentCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#4ade80' }}>STAGE 4: ARREAR BILL</span>
-            <span style={{ fontSize: 13.5, color: 'var(--slate-500)' }}>Recovery</span>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-green-400)' }}>STAGE 4: ARREAR BILL</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Recovery</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Net Supplementary Bill</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>Across {beneficiaries.length} Beneficiaries</div>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>Net Supplementary Bill</div>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>Across {beneficiaries.length} Beneficiaries</div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.3)', padding: '10px 12px', borderRadius: 8 }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Total Arrear Payable</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80' }}>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)', padding: '10px 12px', borderRadius: 8 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Total Arrear Payable</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-green-400)' }}>
               {fmtCurrency(totalAdjustment)}
             </div>
-            <div style={{ fontSize: 13.5, color: '#38bdf8', marginTop: 2 }}>Ready for approval dispatch</div>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-sky-400)', marginTop: 2 }}>Ready for approval dispatch</div>
           </div>
         </div>
       </div>
@@ -282,33 +282,33 @@ export default function HydroAdjustmentCorridor3D({
       {activeStep && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(24, 18, 43, 0.95)',
-          border: '1px solid rgba(168, 85, 247, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-violet) 95%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-purple-500) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
-          fontSize: 14.5,
-          color: '#cbd5e1',
+          fontSize: 15,
+          color: 'var(--viz3d-slate-300)',
           position: 'relative',
           zIndex: 2,
         }}>
           {activeStep === 1 && (
             <div>
-              <strong style={{ color: '#c084fc' }}>Provisional Billed Anchor:</strong> The monthly invoices previously settled on provisional REAs and pre-trued tariffs serve as the baseline audit trail.
+              <strong style={{ color: 'var(--viz3d-purple-400)' }}>Provisional Billed Anchor:</strong> The monthly invoices previously settled on provisional REAs and pre-trued tariffs serve as the baseline audit trail.
             </div>
           )}
           {activeStep === 2 && (
             <div>
-              <strong style={{ color: '#38bdf8' }}>CERC Regulatory Truing:</strong> Final tariff orders determine approved capital expenditures, foreign exchange variation (FERV), and tax rate reconciliations for retrospective adjustment.
+              <strong style={{ color: 'var(--viz3d-sky-400)' }}>CERC Regulatory Truing:</strong> Final tariff orders determine approved capital expenditures, foreign exchange variation (FERV), and tax rate reconciliations for retrospective adjustment.
             </div>
           )}
           {activeStep === 3 && (
             <div>
-              <strong style={{ color: '#fbbf24' }}>Carrying Cost Compounding:</strong> Per CERC Tariff Regulations, utilities are entitled to carrying cost on under-recovered capital costs calculated at SBI 1-Year MCLR + 350 basis points.
+              <strong style={{ color: 'var(--viz3d-amber-400)' }}>Carrying Cost Compounding:</strong> Per CERC Tariff Regulations, utilities are entitled to carrying cost on under-recovered capital costs calculated at SBI 1-Year MCLR + 350 basis points.
             </div>
           )}
           {activeStep === 4 && (
             <div>
-              <strong style={{ color: '#4ade80' }}>Supplementary Allocation:</strong> The net arrear amount is shared proportionately based on each beneficiary&apos;s allocated energy over the trued-up financial months.
+              <strong style={{ color: 'var(--viz3d-green-400)' }}>Supplementary Allocation:</strong> The net arrear amount is shared proportionately based on each beneficiary&apos;s allocated energy over the trued-up financial months.
             </div>
           )}
         </div>
@@ -318,11 +318,11 @@ export default function HydroAdjustmentCorridor3D({
       <div style={{
         marginTop: 18,
         paddingTop: 14,
-        borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+        borderTop: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
-        <div style={{ fontSize: 14.5, fontWeight: 600, color: '#94a3b8', marginBottom: 10 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)', marginBottom: 10 }}>
           Beneficiary Supplementary Arrear Apportionment:
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
@@ -330,18 +330,18 @@ export default function HydroAdjustmentCorridor3D({
             <div
               key={b.name}
               style={{
-                background: 'rgba(255, 255, 255, 0.03)',
-                border: '1px solid rgba(255, 255, 255, 0.06)',
+                background: 'color-mix(in srgb, var(--viz3d-glass) 3%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-glass) 6%, transparent)',
                 borderRadius: 6,
                 padding: '8px 10px',
-                fontSize: 14,
+                fontSize: 15,
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#f8fafc', fontWeight: 600 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--viz3d-slate-50)', fontWeight: 600 }}>
                 <span>{b.name}</span>
-                <span style={{ color: '#c084fc' }}>{b.share}%</span>
+                <span style={{ color: 'var(--viz3d-purple-400)' }}>{b.share}%</span>
               </div>
-              <div style={{ color: '#4ade80', fontWeight: 700, marginTop: 3 }}>
+              <div style={{ color: 'var(--viz3d-green-400)', fontWeight: 700, marginTop: 3 }}>
                 +{fmtCurrency(b.net_delta)}
               </div>
             </div>

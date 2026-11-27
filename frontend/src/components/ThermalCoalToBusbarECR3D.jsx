@@ -88,23 +88,23 @@ export default function ThermalCoalToBusbarECR3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 20%, #1e130c 0%, #0a0604 100%)',
+      background: 'radial-gradient(circle at 50% 20%, var(--viz3d-panel-coal-1) 0%, var(--viz3d-panel-coal-2) 100%)',
       borderRadius: 14,
-      border: '1px solid #7c2d12',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-orange-900)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 22,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
     }}>
       {/* Background Combustion Grid Pattern */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(249, 115, 22, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(249, 115, 22, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-orange-500) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-orange-500) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -118,34 +118,34 @@ export default function ThermalCoalToBusbarECR3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #c2410c, #ea580c)',
+            background: 'linear-gradient(135deg, var(--viz3d-orange-700), var(--viz3d-orange-600))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(234, 88, 12, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-orange-600) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" />
             </svg>
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff', letterSpacing: '-0.01em' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)', letterSpacing: '-0.01em' }}>
                 Thermal Coal-to-Busbar ECR & Heat-Rate Corridor
               </span>
               <span style={{
-                background: 'rgba(234, 88, 12, 0.15)',
-                color: '#fb923c',
-                border: '1px solid rgba(234, 88, 12, 0.4)',
-                fontSize: 13.5,
+                background: 'color-mix(in srgb, var(--viz3d-orange-600) 15%, transparent)',
+                color: 'var(--viz3d-orange-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-orange-600) 40%, transparent)',
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -154,7 +154,7 @@ export default function ThermalCoalToBusbarECR3D({
                 CERC TARIFF FORM 15
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               Landed Coal Price & GCV ➔ Supercritical Boiler GHR ➔ CERC ECR Engine ➔ Ex-Bus Net Scheduled Settlement
             </div>
           </div>
@@ -168,11 +168,11 @@ export default function ThermalCoalToBusbarECR3D({
               type="button"
               className={`btn btn-xs ${activeStationIdx === idx ? 'btn-primary' : 'btn-ghost'}`}
               style={{
-                fontSize: 13.5,
+                fontSize: 15,
                 padding: '4px 10px',
-                background: activeStationIdx === idx ? 'rgba(234, 88, 12, 0.3)' : 'rgba(255, 255, 255, 0.04)',
-                borderColor: activeStationIdx === idx ? '#ea580c' : 'rgba(255, 255, 255, 0.1)',
-                color: activeStationIdx === idx ? '#ffedd5' : '#94a3b8',
+                background: activeStationIdx === idx ? 'color-mix(in srgb, var(--viz3d-orange-600) 30%, transparent)' : 'color-mix(in srgb, var(--viz3d-glass) 4%, transparent)',
+                borderColor: activeStationIdx === idx ? 'var(--viz3d-orange-600)' : 'color-mix(in srgb, var(--viz3d-glass) 10%, transparent)',
+                color: activeStationIdx === idx ? 'var(--viz3d-orange-100)' : 'var(--viz3d-slate-400)',
               }}
               onClick={() => setActiveStationIdx(idx)}
             >
@@ -195,35 +195,35 @@ export default function ThermalCoalToBusbarECR3D({
         <div
           onClick={() => setActiveStage(activeStage === 1 ? null : 1)}
           style={{
-            background: 'linear-gradient(180deg, rgba(30, 20, 15, 0.8) 0%, rgba(20, 12, 8, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 1 ? '#fb923c' : 'rgba(251, 146, 60, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-coal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-coal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 1 ? 'var(--viz3d-orange-400)' : 'color-mix(in srgb, var(--viz3d-orange-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 1 ? '0 0 20px rgba(251, 146, 60, 0.25)' : 'none',
+            boxShadow: activeStage === 1 ? '0 0 20px color-mix(in srgb, var(--viz3d-orange-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#fb923c', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-orange-400)', letterSpacing: '0.04em' }}>
               STAGE 1: FUEL INPUT
             </span>
-            <span style={{ fontSize: 13.5, color: '#a8a29e' }}>Coal & Oil</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-stone-400)' }}>Coal & Oil</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
             Landed Coal & GCV
           </div>
-          <div style={{ fontSize: 14, color: '#a8a29e', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-stone-400)', marginTop: 2 }}>
             GCV: {fmtNumber(coalGcv, 0)} kCal/kg
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Landed Coal Price</div>
-            <div style={{ fontSize: 19, fontWeight: 700, color: '#fdba74', fontVariantNumeric: 'tabular-nums' }}>
-              ₹{fmtNumber(coalPrice, 0)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>/ tonne</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Landed Coal Price</div>
+            <div style={{ fontSize: 19, fontWeight: 700, color: 'var(--viz3d-orange-300)', fontVariantNumeric: 'tabular-nums' }}>
+              ₹{fmtNumber(coalPrice, 0)} <span style={{ fontSize: 15, fontWeight: 500 }}>/ tonne</span>
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-500)', marginTop: 3 }}>
               Secondary Oil: ₹{fmtNumber(oilPrice, 0)} / kL
             </div>
           </div>
@@ -233,37 +233,37 @@ export default function ThermalCoalToBusbarECR3D({
         <div
           onClick={() => setActiveStage(activeStage === 2 ? null : 2)}
           style={{
-            background: 'linear-gradient(180deg, rgba(30, 20, 15, 0.8) 0%, rgba(20, 12, 8, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 2 ? '#38bdf8' : 'rgba(56, 189, 248, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-coal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-coal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 2 ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 2 ? '0 0 20px rgba(56, 189, 248, 0.25)' : 'none',
+            boxShadow: activeStage === 2 ? '0 0 20px color-mix(in srgb, var(--viz3d-sky-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-sky-400)', letterSpacing: '0.04em' }}>
               STAGE 2: THERMODYNAMICS
             </span>
-            <span style={{ fontSize: 13.5, color: '#a8a29e' }}>Efficiency</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-stone-400)' }}>Efficiency</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
             Station Heat Rate (GHR)
           </div>
-          <div style={{ fontSize: 14, color: '#a8a29e', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-stone-400)', marginTop: 2 }}>
             Supercritical Boiler: {fmtNumber(ghr, 0)} kCal/kWh
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}>
-              <span style={{ color: '#94a3b8' }}>Aux Power (APC):</span>
-              <span style={{ fontWeight: 600, color: '#f87171' }}>-{auxPct}%</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Aux Power (APC):</span>
+              <span style={{ fontWeight: 600, color: 'var(--viz3d-red-400)' }}>-{auxPct}%</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
-              <span style={{ color: '#94a3b8' }}>Transit Loss:</span>
-              <span style={{ fontWeight: 600, color: '#fbbf24' }}>-{transitLossPct}%</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
+              <span style={{ color: 'var(--viz3d-slate-400)' }}>Transit Loss:</span>
+              <span style={{ fontWeight: 600, color: 'var(--viz3d-amber-400)' }}>-{transitLossPct}%</span>
             </div>
           </div>
         </div>
@@ -272,44 +272,44 @@ export default function ThermalCoalToBusbarECR3D({
         <div
           onClick={() => setActiveStage(activeStage === 3 ? null : 3)}
           style={{
-            background: 'linear-gradient(180deg, rgba(30, 20, 15, 0.8) 0%, rgba(20, 12, 8, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 3 ? 'var(--t-green-100)' : 'rgba(74, 222, 128, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-coal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-coal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 3 ? 'var(--viz3d-green-400)' : 'color-mix(in srgb, var(--viz3d-green-400) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 3 ? '0 0 20px rgba(74, 222, 128, 0.25)' : 'none',
+            boxShadow: activeStage === 3 ? '0 0 20px color-mix(in srgb, var(--viz3d-green-400) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#4ade80', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-green-400)', letterSpacing: '0.04em' }}>
               STAGE 3: CERC ECR ENGINE
             </span>
             <span style={{
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 700,
-              background: 'rgba(74, 222, 128, 0.2)',
-              color: '#4ade80',
+              background: 'color-mix(in srgb, var(--viz3d-green-400) 20%, transparent)',
+              color: 'var(--viz3d-green-400)',
               padding: '1px 6px',
               borderRadius: 4,
             }}>
               REG 43 FORMULA
             </span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
             Energy Charge Rate
           </div>
-          <div style={{ fontSize: 14, color: '#a8a29e', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-stone-400)', marginTop: 2 }}>
             Per kWh Ex-Bus Busbar
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Certified Variable Cost</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#4ade80', fontVariantNumeric: 'tabular-nums' }}>
-              ₹{Number(displayEcr).toFixed(3)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>/ kWh</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Certified Variable Cost</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-green-400)', fontVariantNumeric: 'tabular-nums' }}>
+              ₹{Number(displayEcr).toFixed(3)} <span style={{ fontSize: 15, fontWeight: 500 }}>/ kWh</span>
             </div>
-            <div style={{ fontSize: 13.5, color: '#38bdf8', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-sky-400)', marginTop: 3 }}>
               Coal: ₹{((rawFuelCostPerKwh * 100) / (100 - auxPct)).toFixed(3)} | Oil: ₹{(oilEnergyComponent * 100 / (100 - auxPct)).toFixed(4)}
             </div>
           </div>
@@ -319,35 +319,35 @@ export default function ThermalCoalToBusbarECR3D({
         <div
           onClick={() => setActiveStage(activeStage === 4 ? null : 4)}
           style={{
-            background: 'linear-gradient(180deg, rgba(30, 20, 15, 0.8) 0%, rgba(20, 12, 8, 0.95) 100%)',
-            border: `1.5px solid ${activeStage === 4 ? '#eab308' : 'rgba(234, 179, 8, 0.3)'}`,
+            background: 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-coal-2) 80%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-coal) 95%, transparent) 100%)',
+            border: `1.5px solid ${activeStage === 4 ? 'var(--viz3d-yellow-500)' : 'color-mix(in srgb, var(--viz3d-yellow-500) 30%, transparent)'}`,
             borderRadius: 12,
             padding: '16px 18px',
             position: 'relative',
             cursor: 'pointer',
             transition: 'color 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease, outline-color 0.25s ease, fill 0.25s ease, stroke 0.25s ease',
-            boxShadow: activeStage === 4 ? '0 0 20px rgba(234, 179, 8, 0.25)' : 'none',
+            boxShadow: activeStage === 4 ? '0 0 20px color-mix(in srgb, var(--viz3d-yellow-500) 25%, transparent)' : 'none',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#facc15', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-yellow-400)', letterSpacing: '0.04em' }}>
               STAGE 4: COMMITTED ENERGY
             </span>
-            <span style={{ fontSize: 13.5, color: '#a8a29e' }}>ERPC Scheduled</span>
+            <span style={{ fontSize: 15, color: 'var(--viz3d-stone-400)' }}>ERPC Scheduled</span>
           </div>
-          <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+          <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
             Month Fuel Billing
           </div>
-          <div style={{ fontSize: 14, color: '#a8a29e', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: 'var(--viz3d-stone-400)', marginTop: 2 }}>
             Ex-Bus: {fmtNumber(scheduledMwh, 0)} MU
           </div>
 
-          <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Total Energy Bill</div>
-            <div style={{ fontSize: 20, fontWeight: 800, color: '#facc15', fontVariantNumeric: 'tabular-nums' }}>
-              ₹{fmtNumber(energyBilledCr, 2)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>Cr</span>
+          <div style={{ marginTop: 14, background: 'color-mix(in srgb, var(--viz3d-shade) 35%, transparent)', padding: '10px 12px', borderRadius: 8, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Total Energy Bill</div>
+            <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-yellow-400)', fontVariantNumeric: 'tabular-nums' }}>
+              ₹{fmtNumber(energyBilledCr, 2)} <span style={{ fontSize: 15, fontWeight: 500 }}>Cr</span>
             </div>
-            <div style={{ fontSize: 13.5, color: '#4ade80', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-green-400)', marginTop: 3 }}>
               Full variable fuel recovery
             </div>
           </div>
@@ -358,30 +358,30 @@ export default function ThermalCoalToBusbarECR3D({
       {activeStage && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(20, 12, 8, 0.95)',
-          border: '1px solid rgba(249, 115, 22, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-coal) 95%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-orange-500) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
-          fontSize: 14.5,
-          color: '#cbd5e1',
+          fontSize: 15,
+          color: 'var(--viz3d-slate-300)',
           lineHeight: 1.5,
           position: 'relative',
           zIndex: 2,
         }}>
           {activeStage === 1 && (
             <div>
-              <strong style={{ color: '#fb923c' }}>Fuel Inventory & Form 15 Protocol:</strong> Landed cost of coal comprises Pithead base price (CIL Notification) + Railway Rake Freight (Indian Railways) + GST & Compensation Cess + Royalty, less 0.8% normative transit loss. Secondary Fuel Oil (LDO/HFO) is audited monthly via Form 15.
+              <strong style={{ color: 'var(--viz3d-orange-400)' }}>Fuel Inventory & Form 15 Protocol:</strong> Landed cost of coal comprises Pithead base price (CIL Notification) + Railway Rake Freight (Indian Railways) + GST & Compensation Cess + Royalty, less 0.8% normative transit loss. Secondary Fuel Oil (LDO/HFO) is audited monthly via Form 15.
             </div>
           )}
           {activeStage === 2 && (
             <div>
-              <strong style={{ color: '#38bdf8' }}>Thermodynamic Station Efficiency:</strong> Under CERC Tariff Regulations 2024-2029, Gross Station Heat Rate for 660 MW supercritical units is normative at 2,250 kCal/kWh. Auxiliary Power Consumption (APC) is normative at 5.75% for natural draft cooling towers.
+              <strong style={{ color: 'var(--viz3d-sky-400)' }}>Thermodynamic Station Efficiency:</strong> Under CERC Tariff Regulations 2024-2029, Gross Station Heat Rate for 660 MW supercritical units is normative at 2,250 kCal/kWh. Auxiliary Power Consumption (APC) is normative at 5.75% for natural draft cooling towers.
             </div>
           )}
           {activeStage === 3 && (
             <div>
-              <strong style={{ color: '#4ade80' }}>CERC Regulation 43 Formula:</strong>
-              <div style={{ fontFamily: 'monospace', background: 'rgba(0,0,0,0.4)', padding: '6px 10px', borderRadius: 4, marginTop: 4, color: '#86efac' }}>
+              <strong style={{ color: 'var(--viz3d-green-400)' }}>CERC Regulation 43 Formula:</strong>
+              <div style={{ fontFamily: 'monospace', background: 'color-mix(in srgb, var(--viz3d-shade) 40%, transparent)', padding: '6px 10px', borderRadius: 4, marginTop: 4, color: 'var(--viz3d-green-300)' }}>
                 ECR = [ ((GHR - SFC × CVSF) × LPPF / CVPF) + (SFC × LPSFi) ] × 100 / (100 - AUX)
               </div>
               Where LPPF = ₹{lppf.toFixed(3)}/kg, CVPF = {coalGcv} kCal/kg, GHR = {ghr} kCal/kWh, and AUX = {auxPct}%.
@@ -389,7 +389,7 @@ export default function ThermalCoalToBusbarECR3D({
           )}
           {activeStage === 4 && (
             <div>
-              <strong style={{ color: '#facc15' }}>Commercial Energy Settlement:</strong> Discoms are billed on Regional Energy Account (ERPC REA) scheduled ex-bus energy multiplied by the certified monthly ECR, settled through the two-part tariff ledger.
+              <strong style={{ color: 'var(--viz3d-yellow-400)' }}>Commercial Energy Settlement:</strong> Discoms are billed on Regional Energy Account (ERPC REA) scheduled ex-bus energy multiplied by the certified monthly ECR, settled through the two-part tariff ledger.
             </div>
           )}
         </div>

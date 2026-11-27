@@ -16,7 +16,14 @@
  * by its line in the file, so the desk can fix the file rather than guess.
  * A row for a key already loaded (the same day, portfolio and head; the same
  * application and period; the same approval and day) replaces the earlier one,
- * so uploading a corrected file is how a mistake is put right.
+ * so uploading a corrected file is how a mistake is put right. The rows it
+ * replaces are kept aside (csv_upload_superseded_rows), not lost: withdrawing
+ * the later upload puts them back.
+ *
+ * An RLDC schedule file carries every trader's approvals, not only SJVN's.
+ * Each row is matched to SJVN's bilateral deal by its approval number; rows that
+ * match none are loaded (the file is RLDC's, whole) but never billed, and the
+ * upload lists their approval numbers so a typo in our own shows.
  *
  * Columns are found by name, not position, and a few spellings are accepted for
  * each — the template's own, the report's column heading, and the plain word —
@@ -265,6 +272,96 @@ export function parseUpload(kind, buffer, form = {}) {
 }
 
 /**
+ * Take the rows of `table` matching `where` out of the table, keeping each one
+ * whole in csv_upload_superseded_rows against the upload that replaced it, so a
+ * withdrawal of that upload can put them back. Returns how many were taken.
+ */
+function supersede(table, where, params, byUploadId) {
+  const old = db.prepare(`SELECT * FROM ${table} WHERE ${where}`).all(...params);
+  if (!old.length) return 0;
+  const keep = db.prepare(`
+    INSERT INTO csv_upload_superseded_rows (row_table, row_id, original_upload_id, superseded_by_upload_id, row_json)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  const del = db.prepare(`DELETE FROM ${table} WHERE id = ?`);
+  for (const r of old) {
+    keep.run(table, r.id, r.upload_id || null, byUploadId, JSON.stringify(r));
+    del.run(r.id);
+  }
+  return old.length;
+}
+
+/**
+ * The SJVN bilateral deal an RLDC approval number is, on a day: the deal whose
+ * NOAR approval (or, where it has none, its LoA number) it is, as the bilateral
+ * bill reads its schedule (bilateralSettlement: noar_contract_no || loa_no).
+ * Cancelled deals are not SJVN's to bill. When several deals carry the number,
+ * the one whose period covers the day is taken; if that still leaves more than
+ * one, the rows are not matched, as billing both would bill the energy twice.
+ * Returns { id } or { id: null, reason: 'NO_DEAL' | 'SEVERAL_DEALS' }.
+ */
+const dealsForApproval = () => db.prepare(`
+  SELECT id, start_date, end_date FROM bilateral_transactions
+  WHERE status != 'CANCELLED'
+    AND UPPER(TRIM(COALESCE(NULLIF(TRIM(noar_contract_no), ''), loa_no))) = UPPER(TRIM(?))
+`);
+export function sjvnDealFor(approvalNo, day, stmt = dealsForApproval()) {
+  const a = String(approvalNo || '').trim();
+  if (!a) return { id: null, reason: 'NO_DEAL' };
+  let deals = stmt.all(a);
+  if (deals.length > 1 && day) {
+    const inPeriod = deals.filter((d) => (!d.start_date || d.start_date <= day) && (!d.end_date || d.end_date >= day));
+    if (inPeriod.length) deals = inPeriod;
+  }
+  if (deals.length === 1) return { id: deals[0].id };
+  return { id: null, reason: deals.length ? 'SEVERAL_DEALS' : 'NO_DEAL' };
+}
+
+/**
+ * Match the rows of these RLDC schedule uploads to SJVN's bilateral deals, as
+ * the deals stand now, and record on each upload how many rows matched and
+ * which approval numbers did not. Run when a file is loaded and again before a
+ * bill reads it, so a deal entered (or its approval corrected) after the upload
+ * picks its rows up, and a cancelled deal lets them go.
+ * Returns { [uploadId]: { rows_matched, unmatched: [{ approval_no, rows, reason }] } }.
+ */
+export function matchScheduleUploads(uploadIds) {
+  const ids = [...new Set((uploadIds || []).filter(Boolean))];
+  const out = {};
+  if (!ids.length) return out;
+  const stmt = dealsForApproval();
+  const groups = db.prepare(`
+    SELECT approval_no, reading_date, COUNT(*) AS n FROM implemented_schedule_blocks
+    WHERE upload_id = ? GROUP BY approval_no, reading_date ORDER BY approval_no
+  `);
+  const setDeal = db.prepare(`
+    UPDATE implemented_schedule_blocks SET bilateral_transaction_id = ?
+    WHERE upload_id = ? AND approval_no = ? AND reading_date IS ?
+  `);
+  const record = db.prepare('UPDATE csv_uploads SET rows_matched = ?, unmatched_approvals = ? WHERE id = ?');
+  db.transaction(() => {
+    for (const id of ids) {
+      let matched = 0;
+      const unmatched = new Map();
+      for (const g of groups.all(id)) {
+        const deal = sjvnDealFor(g.approval_no, g.reading_date, stmt);
+        setDeal.run(deal.id, id, g.approval_no, g.reading_date);
+        if (deal.id) matched += g.n;
+        else {
+          const u = unmatched.get(g.approval_no) || { approval_no: g.approval_no, rows: 0, reason: deal.reason };
+          u.rows += g.n;
+          unmatched.set(g.approval_no, u);
+        }
+      }
+      const list = [...unmatched.values()];
+      record.run(matched, JSON.stringify(list), id);
+      out[id] = { rows_matched: matched, unmatched: list };
+    }
+  })();
+  return out;
+}
+
+/**
  * Write checked rows for an upload already inserted as `uploadId`. Runs inside
  * the caller's transaction. Returns { loaded, replaced }.
  */
@@ -272,17 +369,14 @@ export function loadRows(kind, uploadId, rows, form) {
   if (kind === 'CHARGES') {
     // A line loaded before charges named their exchange has none; its portfolio
     // is the key it was loaded under, so a file for that portfolio replaces it.
-    const del = db.prepare(`
-      DELETE FROM exchange_charge_lines
-      WHERE charge_date = ? AND portfolio_id = ? AND charge_head = ? AND (exchange = ? OR exchange IS NULL)
-    `);
+    const where = `charge_date = ? AND portfolio_id = ? AND charge_head = ? AND (exchange = ? OR exchange IS NULL)`;
     const ins = db.prepare(`
       INSERT INTO exchange_charge_lines (id, upload_id, charge_date, portfolio_id, charge_head, amount_inr, exchange, client_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     let replaced = 0;
     for (const r of rows) {
-      replaced += del.run(r.charge_date, r.portfolio_id, r.charge_head, form.exchange).changes;
+      replaced += supersede('exchange_charge_lines', where, [r.charge_date, r.portfolio_id, r.charge_head, form.exchange], uploadId);
       ins.run(newId('XCL'), uploadId, r.charge_date, r.portfolio_id, r.charge_head, r.amount_inr, form.exchange, r.client_id || null);
     }
     return { loaded: rows.length, replaced };
@@ -303,9 +397,10 @@ export function loadRows(kind, uploadId, rows, form) {
         stale.map((s) => `${s.approval_no}: revision ${s.rev} is loaded`),
       );
     }
-    const del = db.prepare('DELETE FROM implemented_schedule_blocks WHERE reading_date = ? AND approval_no = ? AND upload_id IS NOT NULL');
     let replaced = 0;
-    for (const a of approvals) replaced += del.run(form.reading_date, a).changes;
+    for (const a of approvals) {
+      replaced += supersede('implemented_schedule_blocks', 'reading_date = ? AND approval_no = ? AND upload_id IS NOT NULL', [form.reading_date, a], uploadId);
+    }
     const ins = db.prepare(`
       INSERT INTO implemented_schedule_blocks (
         id, seller_name, seller_state, buyer_name, buyer_state, trader_name, reading_date, time_block,
@@ -319,14 +414,13 @@ export function loadRows(kind, uploadId, rows, form) {
         form.upload_type, r.approval_no, uploadId, revision,
       );
     }
-    return { loaded: rows.length, replaced };
+    const match = matchScheduleUploads([uploadId])[uploadId] || { rows_matched: 0, unmatched: [] };
+    return { loaded: rows.length, replaced, ...match };
   }
 
   // Refunds.
   const latest = kind === 'REFUND_LATEST' ? 1 : 0;
-  const del = db.prepare(`
-    DELETE FROM nrldc_refunds WHERE application_id = ? COLLATE NOCASE AND from_date = ? AND to_date = ? AND rldc = ? AND is_latest = ?
-  `);
+  const where = 'application_id = ? COLLATE NOCASE AND from_date = ? AND to_date = ? AND rldc = ? AND is_latest = ?';
   const ins = db.prepare(`
     INSERT INTO nrldc_refunds (
       id, application_id, approval_no, from_date, to_date, applicant,
@@ -336,7 +430,7 @@ export function loadRows(kind, uploadId, rows, form) {
   `);
   let replaced = 0;
   for (const r of rows) {
-    replaced += del.run(r.application_id, r.from_date, r.to_date, form.rldc, latest).changes;
+    replaced += supersede('nrldc_refunds', where, [r.application_id, r.from_date, r.to_date, form.rldc, latest], uploadId);
     ins.run(
       newId('NRF'), r.application_id, r.approval_no || '', r.from_date, r.to_date, r.applicant || 'SJVN Limited',
       r.refund_mwh_curtailment || 0, r.refund_amt_curtailment || 0, r.refund_amt_waiver || 0,
@@ -368,11 +462,16 @@ export function billsUsingUpload(uploadId) {
 }
 
 /**
- * Take back a wrong upload: its rows go, its record stays as CANCELLED with who
- * withdrew it, when and why. Refused while any bill in force was priced off its
- * rows: that bill is cancelled (or credit-noted) first, as an issued bill is
- * never altered underneath. Rows an upload replaced are not brought back; the
- * earlier file is uploaded again if they are wanted.
+ * Take back a wrong upload: its rows go, the rows it replaced come back, and its
+ * record stays as CANCELLED with who withdrew it, when and why.
+ *
+ * Refused while any bill in force was priced off its rows: that bill is
+ * cancelled (or credit-noted) first, as an issued bill is never altered
+ * underneath. Refused too while a later upload has replaced any of its rows:
+ * uploads are withdrawn newest first, or the later one's rows would be
+ * restored over by rows it had already corrected. Rows replaced before
+ * replaced rows were kept (27-Nov-2026) cannot come back; the result says how
+ * many, and the earlier file is uploaded again if they are wanted.
  */
 export function withdrawUpload(uploadId, { reason, actor = {} } = {}) {
   const up = db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(uploadId);
@@ -393,14 +492,55 @@ export function withdrawUpload(uploadId, { reason, actor = {} } = {}) {
       bills.map((b) => `${b.invoice_no} (${b.bill_type}, ${b.client_name})`),
     ), { status: 409 });
   }
+  const later = db.prepare(`
+    SELECT s.superseded_by_upload_id AS id, u.filename, u.created_at, COUNT(*) AS n
+    FROM csv_upload_superseded_rows s LEFT JOIN csv_uploads u ON u.id = s.superseded_by_upload_id
+    WHERE s.original_upload_id = ? AND s.superseded_by_upload_id != s.original_upload_id
+    GROUP BY s.superseded_by_upload_id ORDER BY u.created_at, s.superseded_by_upload_id
+  `).all(up.id);
+  if (later.length) {
+    throw Object.assign(new CsvUploadError(
+      `A later upload replaced rows this one loaded, so it cannot be withdrawn first. Withdraw ${later.length === 1 ? 'that upload' : 'those uploads'} first (newest first), then this one.`,
+      later.map((l) => `${l.id}${l.filename ? ` (${l.filename})` : ''} replaced ${l.n} of its row${l.n === 1 ? '' : 's'}`),
+    ), { status: 409 });
+  }
+  const table = ROW_TABLE[up.upload_kind];
   let removed = 0;
+  let restored = 0;
+  const restoredFrom = new Set();
   db.transaction(() => {
-    removed = db.prepare(`DELETE FROM ${ROW_TABLE[up.upload_kind]} WHERE upload_id = ?`).run(up.id).changes;
+    removed = db.prepare(`DELETE FROM ${table} WHERE upload_id = ?`).run(up.id).changes;
+    // A row this upload replaced in itself was its own, and goes with it.
+    const kept = db.prepare(`
+      SELECT * FROM csv_upload_superseded_rows
+      WHERE superseded_by_upload_id = ? AND (original_upload_id IS NULL OR original_upload_id != superseded_by_upload_id)
+      ORDER BY id
+    `).all(up.id);
+    const colsOf = {};
+    for (const k of kept) {
+      colsOf[k.row_table] ||= db.prepare(`PRAGMA table_info(${k.row_table})`).all().map((c) => c.name);
+      const row = JSON.parse(k.row_json);
+      const cols = colsOf[k.row_table].filter((c) => c in row);
+      db.prepare(`INSERT INTO ${k.row_table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+        .run(...cols.map((c) => row[c]));
+      restored += 1;
+      if (k.original_upload_id) restoredFrom.add(k.original_upload_id);
+    }
+    db.prepare('DELETE FROM csv_upload_superseded_rows WHERE superseded_by_upload_id = ?').run(up.id);
     db.prepare(`
       UPDATE csv_uploads SET status = 'CANCELLED', withdrawn_at = datetime('now'), withdrawn_by = ?,
-        withdrawn_by_name = ?, withdraw_reason = ?, rows_withdrawn = ?
+        withdrawn_by_name = ?, withdraw_reason = ?, rows_withdrawn = ?, rows_restored = ?
       WHERE id = ?
-    `).run(actor.id || null, actor.name || null, why, removed, up.id);
+    `).run(actor.id || null, actor.name || null, why, removed, restored, up.id);
   })();
-  return { upload: db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(up.id), rows_removed: removed };
+  // The restored schedule rows are matched to the deals as they stand now.
+  if (up.upload_kind === 'RLDC_SCHEDULE') matchScheduleUploads([...restoredFrom]);
+  const lost = Math.max(0, (Number(up.rows_replaced) || 0) - restored);
+  return {
+    upload: db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(up.id),
+    rows_removed: removed,
+    rows_restored: restored,
+    // Replaced before replaced rows were kept: gone, re-upload the earlier file.
+    rows_not_restored: lost,
+  };
 }

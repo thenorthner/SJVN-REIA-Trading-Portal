@@ -90,7 +90,7 @@ export function seedViewBillInvoices() {
 
 // A receipt is the desk's or Finance's to record; editing and cancelling a
 // bill stay with the desk.
-const PAYMENT_ROLES = [...new Set([...ROLE_GROUPS.TRADING_WRITE, 'FINANCE_USER'])];
+const PAYMENT_ROLES = [...new Set([...ROLE_GROUPS.TRADING_WRITE, ...ROLE_GROUPS.FINANCE_CONFIRM])];
 const STATUSES = ['ACTIVE', 'CANCELLED', 'ALL'];
 // The highest TDS rate the Act sets (s.206AA, no PAN) is 20%.
 const MAX_TDS_RATE = 20;

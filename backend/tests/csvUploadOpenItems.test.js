@@ -197,9 +197,21 @@ describe('Withdrawing an upload', () => {
     expect((await withdraw(id, 'Exchange re-issued its invoice')).status).toBe(200);
   });
 
-  it('takes an RLDC schedule upload back out of the bill', async () => {
-    const up = db.prepare("SELECT id FROM csv_uploads WHERE upload_kind = 'RLDC_SCHEDULE' AND status = 'PROCESSED' AND reading_date = '2026-09-02' ORDER BY rowid DESC").get();
-    expect((await withdraw(up.id, 'RLDC withdrew the revision')).status).toBe(200);
+  it('takes an RLDC schedule upload back out of the bill, newest first, bringing back the revision it replaced', async () => {
+    const [rev2, rev1] = db.prepare("SELECT id FROM csv_uploads WHERE upload_kind = 'RLDC_SCHEDULE' AND status = 'PROCESSED' AND reading_date = '2026-09-02' ORDER BY rowid DESC").all();
+    // Revision 1 was replaced by revision 2, so it cannot go first.
+    const first = await withdraw(rev1.id, 'RLDC withdrew the revision');
+    expect(first.status).toBe(409);
+    expect(first.body.error).toMatch(/later upload replaced rows/);
+    expect(first.body.errors[0]).toMatch(new RegExp(`^${rev2.id} .*replaced 2 of its rows`));
+
+    const res = await withdraw(rev2.id, 'RLDC withdrew the revision');
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ rows_removed: 2, rows_restored: 2, rows_not_restored: 0 });
+    // Revision 1 (80 MW) is back and bills again.
+    expect(computeBilateralSettlement({ transaction_id: TX }).energy.delivered_mwh).toBe(40);
+
+    expect((await withdraw(rev1.id, 'RLDC withdrew the revision')).status).toBe(200);
     expect(computeBilateralSettlement({ transaction_id: TX }).energy.delivered_mwh).toBe(50);
   });
 

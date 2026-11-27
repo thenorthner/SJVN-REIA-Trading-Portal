@@ -79,13 +79,13 @@ export default function ThermalTariffArchitectureDoc3D({
 
   return (
     <div style={{
-      background: 'linear-gradient(145deg, #030712 0%, #0b1528 50%, #030712 100%)',
+      background: 'linear-gradient(145deg, var(--viz3d-panel-navy-1) 0%, var(--viz3d-panel-navy-2) 50%, var(--viz3d-panel-navy-1) 100%)',
       borderRadius: 16,
-      border: '1px solid rgba(59, 130, 246, 0.22)',
+      border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 22%, transparent)',
       padding: '22px 24px',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
       marginBottom: 20,
-      boxShadow: '0 12px 36px -10px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+      boxShadow: '0 12px 36px -10px color-mix(in srgb, var(--viz3d-shade) 70%, transparent), inset 0 1px 0 color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
       position: 'relative',
       overflow: 'hidden',
     }}>
@@ -96,7 +96,7 @@ export default function ThermalTariffArchitectureDoc3D({
         right: -60,
         width: 240,
         height: 240,
-        background: 'radial-gradient(circle, rgba(59, 130, 246, 0.15) 0%, transparent 70%)',
+        background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-blue-500) 15%, transparent) 0%, transparent 70%)',
         borderRadius: '50%',
         pointerEvents: 'none',
       }} />
@@ -106,7 +106,7 @@ export default function ThermalTariffArchitectureDoc3D({
         left: -60,
         width: 220,
         height: 220,
-        background: 'radial-gradient(circle, rgba(245, 158, 11, 0.12) 0%, transparent 70%)',
+        background: 'radial-gradient(circle, color-mix(in srgb, var(--viz3d-amber-500) 12%, transparent) 0%, transparent 70%)',
         borderRadius: '50%',
         pointerEvents: 'none',
       }} />
@@ -118,7 +118,7 @@ export default function ThermalTariffArchitectureDoc3D({
         justifyContent: 'space-between',
         flexWrap: 'wrap',
         gap: 14,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         paddingBottom: 16,
         marginBottom: 18,
       }}>
@@ -127,36 +127,36 @@ export default function ThermalTariffArchitectureDoc3D({
             width: 44,
             height: 44,
             borderRadius: 12,
-            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.25) 0%, rgba(37, 99, 235, 0.1) 100%)',
-            border: '1px solid rgba(59, 130, 246, 0.4)',
+            background: 'linear-gradient(135deg, color-mix(in srgb, var(--viz3d-blue-500) 25%, transparent) 0%, color-mix(in srgb, var(--viz3d-blue-600) 10%, transparent) 100%)',
+            border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 40%, transparent)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            color: '#60a5fa',
-            boxShadow: '0 4px 12px rgba(37, 99, 235, 0.2)',
+            color: 'var(--viz3d-blue-400)',
+            boxShadow: '0 4px 12px color-mix(in srgb, var(--viz3d-blue-600) 20%, transparent)',
           }}>
             <Scale size={22} />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <h3 style={{ fontSize: 16.5, fontWeight: 700, margin: 0, color: '#ffffff', letterSpacing: '-0.01em' }}>
+              <h3 style={{ fontSize: 16.5, fontWeight: 700, margin: 0, color: 'var(--viz3d-ink-strong)', letterSpacing: '-0.01em' }}>
                 CERC Two-Part Tariff Settlement Architecture
               </h3>
               <span style={{
-                fontSize: 12.5,
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 999,
-                background: 'rgba(59, 130, 246, 0.15)',
-                color: '#93c5fd',
-                border: '1px solid rgba(59, 130, 246, 0.35)',
+                background: 'color-mix(in srgb, var(--viz3d-blue-500) 15%, transparent)',
+                color: 'var(--viz3d-blue-300)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 35%, transparent)',
                 letterSpacing: '0.04em',
                 textTransform: 'uppercase',
               }}>
                 CERC Tariff Reg 2024–2029 (Reg 42 &amp; 43)
               </span>
             </div>
-            <p style={{ fontSize: 14.5, color: '#94a3b8', margin: '3px 0 0' }}>
+            <p style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', margin: '3px 0 0' }}>
               Statutory decoupling of fixed capital cost recovery from variable fuel dispatch for thermal generating stations
             </p>
           </div>
@@ -167,10 +167,10 @@ export default function ThermalTariffArchitectureDoc3D({
           display: 'flex',
           alignItems: 'center',
           gap: 6,
-          background: 'rgba(15, 23, 42, 0.7)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent)',
           padding: 4,
           borderRadius: 10,
-          border: '1px solid rgba(255, 255, 255, 0.08)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         }}>
           {[
             { id: 'mechanics', label: 'Formula & Mechanics', icon: Calculator },
@@ -190,15 +190,15 @@ export default function ThermalTariffArchitectureDoc3D({
                   gap: 6,
                   padding: '6px 12px',
                   borderRadius: 7,
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: 600,
                   border: 'none',
                   cursor: 'pointer',
                   background: isActive
-                    ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.3) 0%, rgba(37, 99, 235, 0.2) 100%)'
+                    ? 'linear-gradient(135deg, color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent) 0%, color-mix(in srgb, var(--viz3d-blue-600) 20%, transparent) 100%)'
                     : 'transparent',
-                  color: isActive ? '#60a5fa' : '#94a3b8',
-                  boxShadow: isActive ? 'inset 0 0 0 1px rgba(59, 130, 246, 0.4)' : 'none',
+                  color: isActive ? 'var(--viz3d-blue-400)' : 'var(--viz3d-slate-400)',
+                  boxShadow: isActive ? 'inset 0 0 0 1px color-mix(in srgb, var(--viz3d-blue-500) 40%, transparent)' : 'none',
                   transition: 'color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, opacity 0.15s ease, transform 0.15s ease, filter 0.15s ease, outline-color 0.15s ease, fill 0.15s ease, stroke 0.15s ease',
                 }}
               >
@@ -221,27 +221,27 @@ export default function ThermalTariffArchitectureDoc3D({
           }}>
             {/* Pillar 1: Capacity Charge */}
             <div style={{
-              background: 'rgba(15, 23, 42, 0.65)',
+              background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: '1px solid rgba(59, 130, 246, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 25%, transparent)',
               padding: '18px 20px',
               position: 'relative',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <ShieldCheck size={18} color="#60a5fa" />
-                  <span style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+                  <ShieldCheck size={18} color="var(--viz3d-blue-400)" />
+                  <span style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                     1. Fixed Capacity Charge (AFC Recovery)
                   </span>
                 </div>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 999,
-                  background: 'rgba(59, 130, 246, 0.15)',
-                  color: '#93c5fd',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  background: 'color-mix(in srgb, var(--viz3d-blue-500) 15%, transparent)',
+                  color: 'var(--viz3d-blue-300)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent)',
                 }}>
                   CERC Reg 42
                 </span>
@@ -249,41 +249,41 @@ export default function ThermalTariffArchitectureDoc3D({
 
               {/* Mathematical Formula Box */}
               <div style={{
-                background: '#020617',
+                background: 'var(--viz3d-well)',
                 borderRadius: 8,
-                border: '1px solid rgba(59, 130, 246, 0.2)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 20%, transparent)',
                 padding: '12px 14px',
                 marginBottom: 14,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                fontSize: 14.5,
-                color: '#e2e8f0',
+                fontSize: 15,
+                color: 'var(--viz3d-slate-200)',
                 lineHeight: 1.6,
               }}>
-                <div style={{ color: '#93c5fd', fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
+                <div style={{ color: 'var(--viz3d-blue-300)', fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
                   Monthly Capacity Charge =
                 </div>
                 <div style={{ paddingLeft: 12 }}>
-                  <span style={{ color: '#fbbf24', fontWeight: 600 }}>AFC</span>
-                  <span style={{ color: '#94a3b8' }}> × </span>
-                  <span style={{ color: '#38bdf8' }}>(Days in Month / Days in Year)</span>
-                  <span style={{ color: '#94a3b8' }}> × </span>
-                  <span style={{ color: '#4ade80', fontWeight: 600 }}>(PAFM / NAPAF)</span>
+                  <span style={{ color: 'var(--viz3d-amber-400)', fontWeight: 600 }}>AFC</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}> × </span>
+                  <span style={{ color: 'var(--viz3d-sky-400)' }}>(Days in Month / Days in Year)</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}> × </span>
+                  <span style={{ color: 'var(--viz3d-green-400)', fontWeight: 600 }}>(PAFM / NAPAF)</span>
                 </div>
               </div>
 
               {/* Parameter explanation list */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14, color: '#cbd5e1' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 15, color: 'var(--viz3d-slate-300)' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#fbbf24', fontFamily: 'monospace' }}>AFC:</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-amber-400)', fontFamily: 'monospace' }}>AFC:</span>
                   <span>Approved Annual Fixed Cost pool (Depreciation + Loan Interest + RoE @ 15.5% + O&amp;M + Working Capital).</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#4ade80', fontFamily: 'monospace' }}>PAFM:</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-green-400)', fontFamily: 'monospace' }}>PAFM:</span>
                   <span>Plant Availability Factor achieved in month (certified by ERPC REA).</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#38bdf8', fontFamily: 'monospace' }}>NAPAF:</span>
-                  <span>Target Normative Availability (<strong style={{ color: '#ffffff' }}>85.0%</strong>).</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-sky-400)', fontFamily: 'monospace' }}>NAPAF:</span>
+                  <span>Target Normative Availability (<strong style={{ color: 'var(--viz3d-ink-strong)' }}>85.0%</strong>).</span>
                 </div>
               </div>
 
@@ -291,15 +291,15 @@ export default function ThermalTariffArchitectureDoc3D({
                 marginTop: 14,
                 padding: '10px 12px',
                 borderRadius: 8,
-                background: 'rgba(59, 130, 246, 0.08)',
-                border: '1px solid rgba(59, 130, 246, 0.2)',
-                fontSize: 13.5,
-                color: '#93c5fd',
+                background: 'color-mix(in srgb, var(--viz3d-blue-500) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 20%, transparent)',
+                fontSize: 15,
+                color: 'var(--viz3d-blue-300)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
               }}>
-                <CheckCircle2 size={16} color="#60a5fa" style={{ flexShrink: 0 }} />
+                <CheckCircle2 size={16} color="var(--viz3d-blue-400)" style={{ flexShrink: 0 }} />
                 <span>
                   <strong>Full Recovery:</strong> Paid in full if PAFM ≥ 85%. If PAFM &lt; 85%, capacity charge is pro-rata penalized.
                 </span>
@@ -308,27 +308,27 @@ export default function ThermalTariffArchitectureDoc3D({
 
             {/* Pillar 2: Energy Charge */}
             <div style={{
-              background: 'rgba(15, 23, 42, 0.65)',
+              background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: '1px solid rgba(245, 158, 11, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 25%, transparent)',
               padding: '18px 20px',
               position: 'relative',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Flame size={18} color="#f59e0b" />
-                  <span style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+                  <Flame size={18} color="var(--viz3d-amber-500)" />
+                  <span style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                     2. Variable Energy Charge (Fuel Cost Pass-Through)
                   </span>
                 </div>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 999,
-                  background: 'rgba(245, 158, 11, 0.15)',
-                  color: '#fcd34d',
-                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  background: 'color-mix(in srgb, var(--viz3d-amber-500) 15%, transparent)',
+                  color: 'var(--viz3d-amber-300)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 30%, transparent)',
                 }}>
                   CERC Reg 43
                 </span>
@@ -336,43 +336,43 @@ export default function ThermalTariffArchitectureDoc3D({
 
               {/* Mathematical Formula Box */}
               <div style={{
-                background: '#020617',
+                background: 'var(--viz3d-well)',
                 borderRadius: 8,
-                border: '1px solid rgba(245, 158, 11, 0.2)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 20%, transparent)',
                 padding: '12px 14px',
                 marginBottom: 14,
                 fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-                fontSize: 14.5,
-                color: '#e2e8f0',
+                fontSize: 15,
+                color: 'var(--viz3d-slate-200)',
                 lineHeight: 1.6,
               }}>
-                <div style={{ color: '#fcd34d', fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
+                <div style={{ color: 'var(--viz3d-amber-300)', fontWeight: 600, fontSize: 15, marginBottom: 4 }}>
                   Energy Charge = ECR × Ex-Bus Scheduled Generation (kWh)
                 </div>
-                <div style={{ paddingLeft: 12, fontSize: 14 }}>
-                  <span style={{ color: '#f59e0b', fontWeight: 600 }}>ECR</span>
-                  <span style={{ color: '#94a3b8' }}> = [ </span>
-                  <span style={{ color: '#38bdf8' }}>(GHR − SFC × CVSF) × LPPF / CVPF</span>
-                  <span style={{ color: '#94a3b8' }}> + </span>
-                  <span style={{ color: '#fbbf24' }}>SFC × LPSFi</span>
-                  <span style={{ color: '#94a3b8' }}> ] × </span>
-                  <span style={{ color: '#4ade80' }}>100 / (100 − AUX)</span>
+                <div style={{ paddingLeft: 12, fontSize: 15 }}>
+                  <span style={{ color: 'var(--viz3d-amber-500)', fontWeight: 600 }}>ECR</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}> = [ </span>
+                  <span style={{ color: 'var(--viz3d-sky-400)' }}>(GHR − SFC × CVSF) × LPPF / CVPF</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}> + </span>
+                  <span style={{ color: 'var(--viz3d-amber-400)' }}>SFC × LPSFi</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}> ] × </span>
+                  <span style={{ color: 'var(--viz3d-green-400)' }}>100 / (100 − AUX)</span>
                 </div>
               </div>
 
               {/* Parameter explanation list */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14, color: '#cbd5e1' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 15, color: 'var(--viz3d-slate-300)' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#38bdf8', fontFamily: 'monospace' }}>GHR:</span>
-                  <span>Gross Station Heat Rate (<strong style={{ color: '#ffffff' }}>2,250 kCal/kWh</strong> for Supercritical Buxar).</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-sky-400)', fontFamily: 'monospace' }}>GHR:</span>
+                  <span>Gross Station Heat Rate (<strong style={{ color: 'var(--viz3d-ink-strong)' }}>2,250 kCal/kWh</strong> for Supercritical Buxar).</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#f59e0b', fontFamily: 'monospace' }}>LPPF/CVPF:</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-amber-500)', fontFamily: 'monospace' }}>LPPF/CVPF:</span>
                   <span>Landed Price of Coal (₹/Tonne) and Gross Calorific Value as received (kCal/kg).</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                  <span style={{ minWidth: 62, fontWeight: 700, color: '#4ade80', fontFamily: 'monospace' }}>AUX:</span>
-                  <span>Normative Auxiliary Power Consumption (<strong style={{ color: '#ffffff' }}>5.75%</strong>).</span>
+                  <span style={{ minWidth: 62, fontWeight: 700, color: 'var(--viz3d-green-400)', fontFamily: 'monospace' }}>AUX:</span>
+                  <span>Normative Auxiliary Power Consumption (<strong style={{ color: 'var(--viz3d-ink-strong)' }}>5.75%</strong>).</span>
                 </div>
               </div>
 
@@ -380,15 +380,15 @@ export default function ThermalTariffArchitectureDoc3D({
                 marginTop: 14,
                 padding: '10px 12px',
                 borderRadius: 8,
-                background: 'rgba(245, 158, 11, 0.08)',
-                border: '1px solid rgba(245, 158, 11, 0.2)',
-                fontSize: 13.5,
-                color: '#fcd34d',
+                background: 'color-mix(in srgb, var(--viz3d-amber-500) 8%, transparent)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 20%, transparent)',
+                fontSize: 15,
+                color: 'var(--viz3d-amber-300)',
                 display: 'flex',
                 alignItems: 'center',
                 gap: 8,
               }}>
-                <Zap size={16} color="#f59e0b" style={{ flexShrink: 0 }} />
+                <Zap size={16} color="var(--viz3d-amber-500)" style={{ flexShrink: 0 }} />
                 <span>
                   <strong>Fuel Pass-Through:</strong> ECR recovers fuel burnt based on monthly Form 15 certified coal consumption.
                 </span>
@@ -398,9 +398,9 @@ export default function ThermalTariffArchitectureDoc3D({
 
           {/* Bottom Integration banner */}
           <div style={{
-            background: 'linear-gradient(90deg, rgba(59, 130, 246, 0.1) 0%, rgba(245, 158, 11, 0.1) 100%)',
+            background: 'linear-gradient(90deg, color-mix(in srgb, var(--viz3d-blue-500) 10%, transparent) 0%, color-mix(in srgb, var(--viz3d-amber-500) 10%, transparent) 100%)',
             borderRadius: 10,
-            border: '1px solid rgba(255, 255, 255, 0.1)',
+            border: '1px solid color-mix(in srgb, var(--viz3d-glass) 10%, transparent)',
             padding: '12px 18px',
             display: 'flex',
             alignItems: 'center',
@@ -413,19 +413,19 @@ export default function ThermalTariffArchitectureDoc3D({
                 width: 32,
                 height: 32,
                 borderRadius: 8,
-                background: 'rgba(255, 255, 255, 0.08)',
+                background: 'color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#38bdf8',
+                color: 'var(--viz3d-sky-400)',
               }}>
                 <Layers size={18} />
               </div>
               <div>
-                <div style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                   Total Monthly Thermal Bill = Capacity Charge + Energy Charge
                 </div>
-                <div style={{ fontSize: 14, color: '#94a3b8' }}>
+                <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
                   Decoupled settlement ensures SJVN fixed capital recovery is guaranteed by plant availability, independent of grid dispatch.
                 </div>
               </div>
@@ -441,10 +441,10 @@ export default function ThermalTariffArchitectureDoc3D({
                   gap: 6,
                   padding: '6px 12px',
                   borderRadius: 6,
-                  background: 'rgba(59, 130, 246, 0.2)',
-                  border: '1px solid rgba(59, 130, 246, 0.4)',
-                  color: '#93c5fd',
-                  fontSize: 14,
+                  background: 'color-mix(in srgb, var(--viz3d-blue-500) 20%, transparent)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 40%, transparent)',
+                  color: 'var(--viz3d-blue-300)',
+                  fontSize: 15,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -462,10 +462,10 @@ export default function ThermalTariffArchitectureDoc3D({
                   gap: 6,
                   padding: '6px 12px',
                   borderRadius: 6,
-                  background: 'rgba(16, 185, 129, 0.2)',
-                  border: '1px solid rgba(16, 185, 129, 0.4)',
-                  color: '#6ee7b7',
-                  fontSize: 14,
+                  background: 'color-mix(in srgb, var(--viz3d-emerald-500) 20%, transparent)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 40%, transparent)',
+                  color: 'var(--viz3d-emerald-300)',
+                  fontSize: 15,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}
@@ -489,31 +489,31 @@ export default function ThermalTariffArchitectureDoc3D({
           }}>
             {/* Stream A: Annual Norms */}
             <div style={{
-              background: 'rgba(15, 23, 42, 0.65)',
+              background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: '1px solid rgba(59, 130, 246, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 25%, transparent)',
               padding: '18px 20px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <Calendar size={18} color="#60a5fa" />
+                  <Calendar size={18} color="var(--viz3d-blue-400)" />
                   <div>
-                    <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                       Step 1: Annual Baseline Norms
                     </div>
-                    <div style={{ fontSize: 13.5, color: '#94a3b8' }}>
-                      Configured once per Financial Year in <strong style={{ color: '#60a5fa' }}>Stations &amp; Tariff</strong>
+                    <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
+                      Configured once per Financial Year in <strong style={{ color: 'var(--viz3d-blue-400)' }}>Stations &amp; Tariff</strong>
                     </div>
                   </div>
                 </div>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 999,
-                  background: 'rgba(59, 130, 246, 0.15)',
-                  color: '#93c5fd',
-                  border: '1px solid rgba(59, 130, 246, 0.3)',
+                  background: 'color-mix(in srgb, var(--viz3d-blue-500) 15%, transparent)',
+                  color: 'var(--viz3d-blue-300)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 30%, transparent)',
                 }}>
                   Year-Ahead Master
                 </span>
@@ -557,8 +557,8 @@ export default function ThermalTariffArchitectureDoc3D({
                     style={{
                       padding: '10px 12px',
                       borderRadius: 8,
-                      background: 'rgba(2, 6, 23, 0.6)',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      background: 'color-mix(in srgb, var(--viz3d-surface-well) 60%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -566,15 +566,15 @@ export default function ThermalTariffArchitectureDoc3D({
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 14.5, fontWeight: 600, color: '#f1f5f9' }}>{row.param}</div>
-                      <div style={{ fontSize: 13, color: '#94a3b8' }}>{row.source}</div>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-100)' }}>{row.param}</div>
+                      <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>{row.source}</div>
                     </div>
                     <span style={{
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 700,
                       fontFamily: 'monospace',
-                      color: '#60a5fa',
-                      background: 'rgba(59, 130, 246, 0.1)',
+                      color: 'var(--viz3d-blue-400)',
+                      background: 'color-mix(in srgb, var(--viz3d-blue-500) 10%, transparent)',
                       padding: '3px 8px',
                       borderRadius: 6,
                       whiteSpace: 'nowrap',
@@ -588,31 +588,31 @@ export default function ThermalTariffArchitectureDoc3D({
 
             {/* Stream B: Monthly Operational Inputs */}
             <div style={{
-              background: 'rgba(15, 23, 42, 0.65)',
+              background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
               borderRadius: 12,
-              border: '1px solid rgba(16, 185, 129, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)',
               padding: '18px 20px',
             }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <FileText size={18} color="#34d399" />
+                  <FileText size={18} color="var(--viz3d-emerald-400)" />
                   <div>
-                    <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+                    <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                       Step 2: Monthly Operational Inflow
                     </div>
-                    <div style={{ fontSize: 13.5, color: '#94a3b8' }}>
-                      Entered with each monthly billing cycle in <strong style={{ color: '#34d399' }}>Monthly Bills</strong>
+                    <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
+                      Entered with each monthly billing cycle in <strong style={{ color: 'var(--viz3d-emerald-400)' }}>Monthly Bills</strong>
                     </div>
                   </div>
                 </div>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 8px',
                   borderRadius: 999,
-                  background: 'rgba(16, 185, 129, 0.15)',
-                  color: '#6ee7b7',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
+                  background: 'color-mix(in srgb, var(--viz3d-emerald-500) 15%, transparent)',
+                  color: 'var(--viz3d-emerald-300)',
+                  border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 30%, transparent)',
                 }}>
                   Monthly Live Billing
                 </span>
@@ -656,8 +656,8 @@ export default function ThermalTariffArchitectureDoc3D({
                     style={{
                       padding: '10px 12px',
                       borderRadius: 8,
-                      background: 'rgba(2, 6, 23, 0.6)',
-                      border: '1px solid rgba(255, 255, 255, 0.05)',
+                      background: 'color-mix(in srgb, var(--viz3d-surface-well) 60%, transparent)',
+                      border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
@@ -665,15 +665,15 @@ export default function ThermalTariffArchitectureDoc3D({
                     }}
                   >
                     <div>
-                      <div style={{ fontSize: 14.5, fontWeight: 600, color: '#f1f5f9' }}>{row.param}</div>
-                      <div style={{ fontSize: 13, color: '#94a3b8' }}>{row.source}</div>
+                      <div style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-100)' }}>{row.param}</div>
+                      <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>{row.source}</div>
                     </div>
                     <span style={{
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 700,
                       fontFamily: 'monospace',
-                      color: '#34d399',
-                      background: 'rgba(16, 185, 129, 0.1)',
+                      color: 'var(--viz3d-emerald-400)',
+                      background: 'color-mix(in srgb, var(--viz3d-emerald-500) 10%, transparent)',
                       padding: '3px 8px',
                       borderRadius: 6,
                       whiteSpace: 'nowrap',
@@ -691,31 +691,31 @@ export default function ThermalTariffArchitectureDoc3D({
       {/* TAB 3: LIVE TARIFF SIMULATOR */}
       {activeTab === 'simulator' && (
         <div style={{
-          background: 'rgba(15, 23, 42, 0.65)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate) 65%, transparent)',
           borderRadius: 12,
-          border: '1px solid rgba(59, 130, 246, 0.25)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 25%, transparent)',
           padding: '20px 22px',
         }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Sliders size={18} color="#38bdf8" />
+              <Sliders size={18} color="var(--viz3d-sky-400)" />
               <div>
-                <div style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+                <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                   Interactive Thermal Tariff &amp; Recovery Simulator
                 </div>
-                <div style={{ fontSize: 14, color: '#94a3b8' }}>
+                <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
                   Adjust operating parameters below to see how PAFM and landed fuel price govern two-part bill outputs in real time
                 </div>
               </div>
             </div>
             <span style={{
-              fontSize: 12.5,
+              fontSize: 15,
               fontWeight: 700,
               padding: '2px 8px',
               borderRadius: 999,
-              background: 'rgba(56, 189, 248, 0.15)',
-              color: '#38bdf8',
-              border: '1px solid rgba(56, 189, 248, 0.3)',
+              background: 'color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)',
+              color: 'var(--viz3d-sky-400)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)',
             }}>
               Dynamic Calculator
             </span>
@@ -728,14 +728,14 @@ export default function ThermalTariffArchitectureDoc3D({
             marginBottom: 20,
           }}>
             {/* Control 1: PAFM */}
-            <div style={{ background: '#020617', padding: '14px 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ background: 'var(--viz3d-well)', padding: '14px 16px', borderRadius: 10, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 6%, transparent)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Achieved PAFM (%):</span>
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>Achieved PAFM (%):</span>
                 <span style={{
                   fontSize: 15.5,
                   fontWeight: 700,
                   fontFamily: 'monospace',
-                  color: isTargetAchieved ? '#4ade80' : '#f87171',
+                  color: isTargetAchieved ? 'var(--viz3d-green-400)' : 'var(--viz3d-red-400)',
                 }}>
                   {simPafm}% {isTargetAchieved ? '(≥ NAPAF 85%)' : '(< NAPAF Penalty)'}
                 </span>
@@ -747,9 +747,9 @@ export default function ThermalTariffArchitectureDoc3D({
                 step="0.5"
                 value={simPafm}
                 onChange={(e) => setSimPafm(Number(e.target.value))}
-                style={{ width: '100%', cursor: 'pointer', accentColor: '#3b82f6' }}
+                style={{ width: '100%', cursor: 'pointer', accentColor: 'var(--viz3d-blue-500)' }}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--slate-500)', marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-slate-500)', marginTop: 4 }}>
                 <span>65% (Penalty)</span>
                 <span>85% (Normative)</span>
                 <span>100% (Max Incentive)</span>
@@ -757,10 +757,10 @@ export default function ThermalTariffArchitectureDoc3D({
             </div>
 
             {/* Control 2: Landed Coal Price */}
-            <div style={{ background: '#020617', padding: '14px 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ background: 'var(--viz3d-well)', padding: '14px 16px', borderRadius: 10, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 6%, transparent)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Landed Coal Price:</span>
-                <span style={{ fontSize: 15.5, fontWeight: 700, fontFamily: 'monospace', color: '#fbbf24' }}>
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>Landed Coal Price:</span>
+                <span style={{ fontSize: 15.5, fontWeight: 700, fontFamily: 'monospace', color: 'var(--viz3d-amber-400)' }}>
                   ₹{fmtNumber(simCoalCost)} / Tonne
                 </span>
               </div>
@@ -771,9 +771,9 @@ export default function ThermalTariffArchitectureDoc3D({
                 step="50"
                 value={simCoalCost}
                 onChange={(e) => setSimCoalCost(Number(e.target.value))}
-                style={{ width: '100%', cursor: 'pointer', accentColor: '#f59e0b' }}
+                style={{ width: '100%', cursor: 'pointer', accentColor: 'var(--viz3d-amber-500)' }}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--slate-500)', marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-slate-500)', marginTop: 4 }}>
                 <span>₹2,500/T (Low Cost)</span>
                 <span>₹3,850/T (Base)</span>
                 <span>₹5,500/T (High Imported Blend)</span>
@@ -781,10 +781,10 @@ export default function ThermalTariffArchitectureDoc3D({
             </div>
 
             {/* Control 3: Coal GCV */}
-            <div style={{ background: '#020617', padding: '14px 16px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' }}>
+            <div style={{ background: 'var(--viz3d-well)', padding: '14px 16px', borderRadius: 10, border: '1px solid color-mix(in srgb, var(--viz3d-glass) 6%, transparent)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: '#94a3b8' }}>Coal GCV (as received):</span>
-                <span style={{ fontSize: 15.5, fontWeight: 700, fontFamily: 'monospace', color: '#38bdf8' }}>
+                <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>Coal GCV (as received):</span>
+                <span style={{ fontSize: 15.5, fontWeight: 700, fontFamily: 'monospace', color: 'var(--viz3d-sky-400)' }}>
                   {fmtNumber(simCoalGcv)} kCal/kg
                 </span>
               </div>
@@ -795,9 +795,9 @@ export default function ThermalTariffArchitectureDoc3D({
                 step="50"
                 value={simCoalGcv}
                 onChange={(e) => setSimCoalGcv(Number(e.target.value))}
-                style={{ width: '100%', cursor: 'pointer', accentColor: '#0ea5e9' }}
+                style={{ width: '100%', cursor: 'pointer', accentColor: 'var(--viz3d-sky-500)' }}
               />
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--slate-500)', marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: 'var(--viz3d-slate-500)', marginTop: 4 }}>
                 <span>2,800 kCal (Low G13)</span>
                 <span>3,450 kCal (G10 CCL)</span>
                 <span>4,800 kCal (Blended)</span>
@@ -810,69 +810,69 @@ export default function ThermalTariffArchitectureDoc3D({
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
             gap: 14,
-            borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+            borderTop: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
             paddingTop: 16,
           }}>
             {/* Metric 1: Capacity Recovery */}
             <div style={{
-              background: 'rgba(59, 130, 246, 0.1)',
+              background: 'color-mix(in srgb, var(--viz3d-blue-500) 10%, transparent)',
               borderRadius: 10,
-              border: '1px solid rgba(59, 130, 246, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-blue-500) 25%, transparent)',
               padding: '12px 14px',
             }}>
-              <div style={{ fontSize: 13.5, color: '#93c5fd', fontWeight: 600 }}>Capacity Recovery Ratio</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#ffffff', fontFamily: 'monospace', marginTop: 4 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-blue-300)', fontWeight: 600 }}>Capacity Recovery Ratio</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-ink-strong)', fontFamily: 'monospace', marginTop: 4 }}>
                 {capacityRecoveryPct}%
               </div>
-              <div style={{ fontSize: 13, color: isTargetAchieved ? '#4ade80' : '#f87171', marginTop: 2 }}>
+              <div style={{ fontSize: 15, color: isTargetAchieved ? 'var(--viz3d-green-400)' : 'var(--viz3d-red-400)', marginTop: 2 }}>
                 Fixed Charge: ₹{totalCapacityChargeCr} Cr {simIncentiveCr > 0 ? `(+₹${simIncentiveCr} Cr Inc)` : ''}
               </div>
             </div>
 
             {/* Metric 2: Net ECR */}
             <div style={{
-              background: 'rgba(245, 158, 11, 0.1)',
+              background: 'color-mix(in srgb, var(--viz3d-amber-500) 10%, transparent)',
               borderRadius: 10,
-              border: '1px solid rgba(245, 158, 11, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-amber-500) 25%, transparent)',
               padding: '12px 14px',
             }}>
-              <div style={{ fontSize: 13.5, color: '#fcd34d', fontWeight: 600 }}>Energy Charge Rate (ECR)</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#f59e0b', fontFamily: 'monospace', marginTop: 4 }}>
-                ₹{simEcr} <span style={{ fontSize: 14.5, fontWeight: 600, color: '#94a3b8' }}>/ kWh</span>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-amber-300)', fontWeight: 600 }}>Energy Charge Rate (ECR)</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-amber-500)', fontFamily: 'monospace', marginTop: 4 }}>
+                ₹{simEcr} <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>/ kWh</span>
               </div>
-              <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 2 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-slate-300)', marginTop: 2 }}>
                 Ex-Bus Scheduled Fuel Cost
               </div>
             </div>
 
             {/* Metric 3: Total Monthly Bill */}
             <div style={{
-              background: 'rgba(16, 185, 129, 0.1)',
+              background: 'color-mix(in srgb, var(--viz3d-emerald-500) 10%, transparent)',
               borderRadius: 10,
-              border: '1px solid rgba(16, 185, 129, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-emerald-500) 25%, transparent)',
               padding: '12px 14px',
             }}>
-              <div style={{ fontSize: 13.5, color: '#6ee7b7', fontWeight: 600 }}>Total Monthly Discom Bill</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#10b981', fontFamily: 'monospace', marginTop: 4 }}>
-                ₹{simTotalBillCr} <span style={{ fontSize: 14.5, fontWeight: 600, color: '#94a3b8' }}>Cr</span>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-emerald-300)', fontWeight: 600 }}>Total Monthly Discom Bill</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-emerald-500)', fontFamily: 'monospace', marginTop: 4 }}>
+                ₹{simTotalBillCr} <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>Cr</span>
               </div>
-              <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 2 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-slate-300)', marginTop: 2 }}>
                 Capacity (₹{totalCapacityChargeCr} Cr) + Energy (₹{simEnergyCr} Cr)
               </div>
             </div>
 
             {/* Metric 4: Levelized Rate */}
             <div style={{
-              background: 'rgba(147, 51, 234, 0.1)',
+              background: 'color-mix(in srgb, var(--viz3d-purple-600) 10%, transparent)',
               borderRadius: 10,
-              border: '1px solid rgba(147, 51, 234, 0.25)',
+              border: '1px solid color-mix(in srgb, var(--viz3d-purple-600) 25%, transparent)',
               padding: '12px 14px',
             }}>
-              <div style={{ fontSize: 13.5, color: '#c084fc', fontWeight: 600 }}>Effective Average Tariff</div>
-              <div style={{ fontSize: 20, fontWeight: 800, color: '#c084fc', fontFamily: 'monospace', marginTop: 4 }}>
-                ₹{levelizedTariff} <span style={{ fontSize: 14.5, fontWeight: 600, color: '#94a3b8' }}>/ kWh</span>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-purple-400)', fontWeight: 600 }}>Effective Average Tariff</div>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'var(--viz3d-purple-400)', fontFamily: 'monospace', marginTop: 4 }}>
+                ₹{levelizedTariff} <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--viz3d-slate-400)' }}>/ kWh</span>
               </div>
-              <div style={{ fontSize: 13, color: '#cbd5e1', marginTop: 2 }}>
+              <div style={{ fontSize: 15, color: 'var(--viz3d-slate-300)', marginTop: 2 }}>
                 Levelized at {simScheduledMu} MU generation
               </div>
             </div>

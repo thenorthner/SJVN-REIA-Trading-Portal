@@ -58,23 +58,23 @@ export default function HydroBeneficiaryWaterfall3D({
 
   return (
     <div style={{
-      background: 'radial-gradient(circle at 50% 25%, #081120 0%, #030712 100%)',
+      background: 'radial-gradient(circle at 50% 25%, var(--viz3d-panel-sky-1) 0%, var(--viz3d-panel-sky-2) 100%)',
       borderRadius: 14,
-      border: '1px solid #1e293b',
-      boxShadow: '0 12px 35px rgba(0,0,0,0.6)',
+      border: '1px solid var(--viz3d-slate-800)',
+      boxShadow: '0 12px 35px color-mix(in srgb, var(--viz3d-shade) 60%, transparent)',
       padding: '22px 24px',
       marginBottom: 22,
       position: 'relative',
       overflow: 'hidden',
-      color: '#f8fafc',
+      color: 'var(--viz3d-slate-50)',
     }}>
       {/* Subtle Matrix Background */}
       <div style={{
         position: 'absolute',
         inset: 0,
         backgroundImage: `
-          linear-gradient(rgba(56, 189, 248, 0.03) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(56, 189, 248, 0.03) 1px, transparent 1px)
+          linear-gradient(color-mix(in srgb, var(--viz3d-sky-400) 3%, transparent) 1px, transparent 1px),
+          linear-gradient(90deg, color-mix(in srgb, var(--viz3d-sky-400) 3%, transparent) 1px, transparent 1px)
         `,
         backgroundSize: '28px 28px',
         pointerEvents: 'none',
@@ -88,21 +88,21 @@ export default function HydroBeneficiaryWaterfall3D({
         flexWrap: 'wrap',
         gap: 12,
         paddingBottom: 16,
-        borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+        borderBottom: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         position: 'relative',
         zIndex: 2,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{
-            background: 'linear-gradient(135deg, #059669, #0284c7)',
+            background: 'linear-gradient(135deg, var(--viz3d-emerald-600), var(--viz3d-sky-600))',
             padding: '8px',
             borderRadius: 8,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: '0 0 15px rgba(5, 150, 105, 0.4)',
+            boxShadow: '0 0 15px color-mix(in srgb, var(--viz3d-emerald-600) 40%, transparent)',
           }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-on-accent)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M16 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z" />
               <path d="M2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1z" />
               <path d="M7 21h10" /><path d="M12 3v18" />
@@ -110,14 +110,14 @@ export default function HydroBeneficiaryWaterfall3D({
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>
+              <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
                 Hydro Beneficiary Allocation & Regional Wheeling Waterfall
               </span>
               <span style={{
-                background: 'rgba(5, 150, 105, 0.15)',
-                color: '#34d399',
-                border: '1px solid rgba(5, 150, 105, 0.4)',
-                fontSize: 13.5,
+                background: 'color-mix(in srgb, var(--viz3d-emerald-600) 15%, transparent)',
+                color: 'var(--viz3d-emerald-400)',
+                border: '1px solid color-mix(in srgb, var(--viz3d-emerald-600) 40%, transparent)',
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -126,7 +126,7 @@ export default function HydroBeneficiaryWaterfall3D({
                 NRPC TABLE D2 CERTIFIED
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               Central Station Busbar Injection → Northern Regional Grid Wheeling → 8 State Off-Take Settlement
             </div>
           </div>
@@ -135,15 +135,15 @@ export default function HydroBeneficiaryWaterfall3D({
         {/* Aggregate Stats */}
         <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Total Allocated</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#38bdf8' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Total Allocated</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-sky-400)' }}>
               {fmtNumber(totalSaleableMwh, 1)} MWh
             </div>
           </div>
-          <div style={{ height: 28, width: 1, background: 'rgba(255,255,255,0.1)' }} />
+          <div style={{ height: 28, width: 1, background: 'color-mix(in srgb, var(--viz3d-glass) 10%, transparent)' }} />
           <div style={{ textAlign: 'right' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Billed Value</div>
-            <div style={{ fontSize: 16, fontWeight: 700, color: '#34d399' }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>Billed Value</div>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--viz3d-emerald-400)' }}>
               {fmtCurrency(totalBilledVal)}
             </div>
           </div>
@@ -155,8 +155,8 @@ export default function HydroBeneficiaryWaterfall3D({
         marginTop: 18,
         display: 'flex',
         alignItems: 'center',
-        background: 'rgba(15, 23, 42, 0.6)',
-        border: '1px solid rgba(255, 255, 255, 0.08)',
+        background: 'color-mix(in srgb, var(--viz3d-surface-slate) 60%, transparent)',
+        border: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)',
         borderRadius: 10,
         padding: '12px 16px',
         position: 'relative',
@@ -167,23 +167,23 @@ export default function HydroBeneficiaryWaterfall3D({
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <span style={{
-            fontSize: 13.5,
+            fontSize: 15,
             fontWeight: 700,
-            background: 'rgba(56, 189, 248, 0.2)',
-            color: '#38bdf8',
+            background: 'color-mix(in srgb, var(--viz3d-sky-400) 20%, transparent)',
+            color: 'var(--viz3d-sky-400)',
             padding: '3px 8px',
             borderRadius: 6,
           }}>
             ORIGIN
           </span>
-          <span style={{ fontSize: 15.5, fontWeight: 600, color: '#f8fafc' }}>
+          <span style={{ fontSize: 15.5, fontWeight: 600, color: 'var(--viz3d-slate-50)' }}>
             {stationName}
           </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#94a3b8', fontSize: 14.5 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--viz3d-slate-400)', fontSize: 15 }}>
           <span>Northern Regional Load Despatch Centre (NRLDC 400 kV Grid)</span>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--viz3d-sky-400)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" />
           </svg>
         </div>
@@ -194,7 +194,7 @@ export default function HydroBeneficiaryWaterfall3D({
               key={r}
               type="button"
               className={`btn btn-xs ${filterRegion === r ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ fontSize: 13.5, padding: '2px 8px' }}
+              style={{ fontSize: 15, padding: '2px 8px' }}
               onClick={() => setFilterRegion(r)}
             >
               {r}
@@ -222,30 +222,30 @@ export default function HydroBeneficiaryWaterfall3D({
               onClick={() => setSelectedDiscom(isSelected ? null : b)}
               style={{
                 background: isSelected
-                  ? 'linear-gradient(180deg, rgba(30, 41, 59, 0.9) 0%, rgba(15, 23, 42, 0.95) 100%)'
-                  : 'linear-gradient(180deg, rgba(15, 23, 42, 0.7) 0%, rgba(15, 23, 42, 0.85) 100%)',
-                border: `1.5px solid ${isSelected ? '#38bdf8' : 'rgba(255, 255, 255, 0.08)'}`,
+                  ? 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-slate-2) 90%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-slate) 95%, transparent) 100%)'
+                  : 'linear-gradient(180deg, color-mix(in srgb, var(--viz3d-surface-slate) 70%, transparent) 0%, color-mix(in srgb, var(--viz3d-surface-slate) 85%, transparent) 100%)',
+                border: `1.5px solid ${isSelected ? 'var(--viz3d-sky-400)' : 'color-mix(in srgb, var(--viz3d-glass) 8%, transparent)'}`,
                 borderRadius: 10,
                 padding: '14px 16px',
                 cursor: 'pointer',
                 transition: 'color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease, transform 0.2s ease, filter 0.2s ease, outline-color 0.2s ease, fill 0.2s ease, stroke 0.2s ease',
-                boxShadow: isSelected ? '0 4px 20px rgba(56, 189, 248, 0.18)' : 'none',
+                boxShadow: isSelected ? '0 4px 20px color-mix(in srgb, var(--viz3d-sky-400) 18%, transparent)' : 'none',
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 6 }}>
                 <div>
-                  <div style={{ fontSize: 15.5, fontWeight: 700, color: '#f8fafc' }}>
+                  <div style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-slate-50)' }}>
                     {b.name}
                   </div>
-                  <div style={{ fontSize: 14, color: '#94a3b8' }}>
+                  <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)' }}>
                     {b.state}
                   </div>
                 </div>
                 <span style={{
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: 700,
-                  background: 'rgba(56, 189, 248, 0.15)',
-                  color: '#38bdf8',
+                  background: 'color-mix(in srgb, var(--viz3d-sky-400) 15%, transparent)',
+                  color: 'var(--viz3d-sky-400)',
                   padding: '2px 7px',
                   borderRadius: 6,
                   fontVariantNumeric: 'tabular-nums',
@@ -256,41 +256,41 @@ export default function HydroBeneficiaryWaterfall3D({
 
               {/* Volume & Financial Breakdown */}
               <div style={{
-                background: 'rgba(0, 0, 0, 0.3)',
+                background: 'color-mix(in srgb, var(--viz3d-shade) 30%, transparent)',
                 padding: '8px 10px',
                 borderRadius: 6,
                 marginTop: 10,
-                fontSize: 14,
-                border: '1px solid rgba(255, 255, 255, 0.05)',
+                fontSize: 15,
+                border: '1px solid color-mix(in srgb, var(--viz3d-glass) 5%, transparent)',
               }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ color: '#94a3b8' }}>Energy Off-Take:</span>
-                  <span style={{ fontWeight: 600, color: '#f8fafc' }}>{fmtNumber(b.allocated_mwh, 1)} MWh</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>Energy Off-Take:</span>
+                  <span style={{ fontWeight: 600, color: 'var(--viz3d-slate-50)' }}>{fmtNumber(b.allocated_mwh, 1)} MWh</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ color: '#94a3b8' }}>Capacity Charge:</span>
-                  <span style={{ fontWeight: 600, color: '#cbd5e1' }}>{fmtCurrency(b.cap_charge)}</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>Capacity Charge:</span>
+                  <span style={{ fontWeight: 600, color: 'var(--viz3d-slate-300)' }}>{fmtCurrency(b.cap_charge)}</span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
-                  <span style={{ color: '#94a3b8' }}>Energy Charge:</span>
-                  <span style={{ fontWeight: 600, color: '#cbd5e1' }}>{fmtCurrency(b.energy_charge)}</span>
+                  <span style={{ color: 'var(--viz3d-slate-400)' }}>Energy Charge:</span>
+                  <span style={{ fontWeight: 600, color: 'var(--viz3d-slate-300)' }}>{fmtCurrency(b.energy_charge)}</span>
                 </div>
-                <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 5, marginTop: 5, display: 'flex', justifyContent: 'space-between' }}>
-                  <span style={{ color: '#38bdf8', fontWeight: 600 }}>Total Billed:</span>
-                  <span style={{ color: '#34d399', fontWeight: 700 }}>{fmtCurrency(totalDiscomBilled)}</span>
+                <div style={{ borderTop: '1px solid color-mix(in srgb, var(--viz3d-glass) 8%, transparent)', paddingTop: 5, marginTop: 5, display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--viz3d-sky-400)', fontWeight: 600 }}>Total Billed:</span>
+                  <span style={{ color: 'var(--viz3d-emerald-400)', fontWeight: 700 }}>{fmtCurrency(totalDiscomBilled)}</span>
                 </div>
               </div>
 
               {/* Status Footer */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 13.5 }}>
-                <span style={{ color: 'var(--slate-500)' }}>{b.bill_no}</span>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, fontSize: 15 }}>
+                <span style={{ color: 'var(--viz3d-slate-400)' }}>{b.bill_no}</span>
                 <span style={{
                   padding: '1px 6px',
                   borderRadius: 4,
                   fontWeight: 600,
-                  fontSize: 13,
-                  background: b.bill_status === 'ISSUED' ? 'rgba(34, 197, 94, 0.2)' : 'rgba(234, 179, 8, 0.2)',
-                  color: b.bill_status === 'ISSUED' ? '#4ade80' : '#facc15',
+                  fontSize: 15,
+                  background: b.bill_status === 'ISSUED' ? 'color-mix(in srgb, var(--viz3d-green-500) 20%, transparent)' : 'color-mix(in srgb, var(--viz3d-yellow-500) 20%, transparent)',
+                  color: b.bill_status === 'ISSUED' ? 'var(--viz3d-green-400)' : 'var(--viz3d-yellow-400)',
                 }}>
                   {b.bill_status}
                 </span>
@@ -304,8 +304,8 @@ export default function HydroBeneficiaryWaterfall3D({
       {selectedDiscom && (
         <div style={{
           marginTop: 16,
-          background: 'rgba(30, 41, 59, 0.95)',
-          border: '1px solid rgba(56, 189, 248, 0.3)',
+          background: 'color-mix(in srgb, var(--viz3d-surface-slate-2) 95%, transparent)',
+          border: '1px solid color-mix(in srgb, var(--viz3d-sky-400) 30%, transparent)',
           borderRadius: 8,
           padding: '12px 16px',
           display: 'flex',
@@ -317,10 +317,10 @@ export default function HydroBeneficiaryWaterfall3D({
           zIndex: 2,
         }}>
           <div>
-            <span style={{ fontSize: 15.5, fontWeight: 700, color: '#ffffff' }}>
+            <span style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--viz3d-ink-strong)' }}>
               Selected: {selectedDiscom.name} ({selectedDiscom.state})
             </span>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: 'var(--viz3d-slate-400)', marginTop: 2 }}>
               Certified Proportion: <strong>{selectedDiscom.share_pct}%</strong> | Total Amount: <strong>{fmtCurrency(selectedDiscom.cap_charge + selectedDiscom.energy_charge)}</strong>
             </div>
           </div>
@@ -328,7 +328,7 @@ export default function HydroBeneficiaryWaterfall3D({
             type="button"
             className="btn btn-outline btn-xs"
             onClick={() => setSelectedDiscom(null)}
-            style={{ color: '#ffffff' }}
+            style={{ color: 'var(--viz3d-ink-strong)' }}
           >
             Clear Selection
           </button>

@@ -1,5 +1,5 @@
 import db from '../db/index.js';
-import { parseBlock } from './csvUploadImport.js';
+import { parseBlock, matchScheduleUploads } from './csvUploadImport.js';
 
 // What the CSV File Uploader loaded, read the way the bills need it.
 //
@@ -22,22 +22,34 @@ export const blockKey = (date, block) => `${date}|${parseBlock(block)}`;
  *
  * The buyer's figure is taken: a bilateral bill charges the buyer for what it
  * drew at its periphery, and the corridor losses are grossed up from there.
+ *
+ * Only rows matched to an SJVN bilateral deal are read (an RLDC file carries
+ * other traders' approvals too), and with `transactionId` only the rows matched
+ * to that deal. The rows under the approval are re-matched first, so a deal
+ * entered or corrected after the upload is billed off it.
  */
-export function uploadedScheduleFor(approvalNo, from = null, to = null) {
+export function uploadedScheduleFor(approvalNo, from = null, to = null, transactionId = null) {
   const out = new Map();
   const approval = String(approvalNo || '').trim();
   if (!approval) return out;
+  matchScheduleUploads(db.prepare(`
+    SELECT DISTINCT b.upload_id FROM implemented_schedule_blocks b
+    JOIN csv_uploads u ON u.id = b.upload_id AND u.status = 'PROCESSED'
+    WHERE b.approval_no = ? COLLATE NOCASE
+  `).all(approval).map((r) => r.upload_id));
   let sql = `
     SELECT b.reading_date, b.time_block, b.buyer_schedule_mw, b.seller_schedule_mw, b.schedule_type,
            b.upload_id, b.revision_no
     FROM implemented_schedule_blocks b
     JOIN csv_uploads u ON u.id = b.upload_id AND u.status = 'PROCESSED'
     WHERE b.upload_id IS NOT NULL AND b.approval_no = ? COLLATE NOCASE
+      AND b.bilateral_transaction_id IS NOT NULL
       AND b.revision_no = (
         SELECT MAX(x.revision_no) FROM implemented_schedule_blocks x
         WHERE x.upload_id IS NOT NULL AND x.approval_no = b.approval_no AND x.reading_date = b.reading_date
       )`;
   const params = [approval];
+  if (transactionId) { sql += ' AND b.bilateral_transaction_id = ?'; params.push(transactionId); }
   if (from) { sql += ' AND b.reading_date >= ?'; params.push(from); }
   if (to) { sql += ' AND b.reading_date <= ?'; params.push(to); }
   for (const r of db.prepare(sql).all(...params)) {

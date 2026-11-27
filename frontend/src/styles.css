@@ -3758,3 +3758,302 @@ small, .text-xs, .subtext, .caption {
 [data-theme="dark"] .recharts-legend-item-text { color: var(--text-muted) !important; }
 [data-theme="dark"] .recharts-cartesian-axis-tick-value { fill: var(--text-muted); }
 [data-theme="dark"] .recharts-reference-line line { stroke: var(--slate-400); }
+
+/* ── 3D flow panels (--viz3d-*) ─────────────────────────────────────────
+   Shared palette for the *3D.jsx explainer panels. Dark theme keeps the
+   original self-contained dark palette (Tailwind-shade names, same hexes);
+   light theme turns each panel light: text shades go to the hue's 900 (or
+   slate-700..900) so text stays >= 4.5:1 on the panel and on 30% tints;
+   the 800-950 border shades go to a pale 200. Components mix alpha with
+   color-mix(in srgb, var(--viz3d-x) N%, transparent). Extend, don't rewrite. */
+:root {
+  --viz3d-ink-strong: #0f172a;
+  --viz3d-on-accent: #ffffff;
+  --viz3d-slate-50: #0f172a;
+  --viz3d-slate-100: #0f172a;
+  --viz3d-slate-200: #1e293b;
+  --viz3d-slate-300: #334155;
+  --viz3d-slate-400: #475569;
+  --viz3d-slate-500: #475569;
+  --viz3d-stone-400: #57534e;
+  --viz3d-glass: #0f172a;
+  --viz3d-shade: #94a3b8;
+  --viz3d-well: #eef2f7;
+  --viz3d-surface-slate: #ffffff;
+  --viz3d-surface-slate-2: #f1f5f9;
+  --viz3d-surface-well: #f1f5f9;
+  --viz3d-surface-coal: #ffffff;
+  --viz3d-surface-coal-2: #fff7ed;
+  --viz3d-surface-plum: #ffffff;
+  --viz3d-surface-plum-2: #fdf4ff;
+  --viz3d-surface-teal: #ffffff;
+  --viz3d-surface-teal-2: #f0fdfa;
+  --viz3d-panel-ember-1: #fffbf5;
+  --viz3d-panel-ember-2: #fff3e2;
+  --viz3d-panel-ember-3: #fffaf2;
+  --viz3d-panel-coal-1: #fff4e8;
+  --viz3d-panel-coal-2: #fffdfa;
+  --viz3d-panel-plum-1: #f6f1ff;
+  --viz3d-panel-plum-2: #fdfbff;
+  --viz3d-panel-teal-1: #e9fbf7;
+  --viz3d-panel-teal-2: #f8fffd;
+  --viz3d-panel-navy-1: #f8fafc;
+  --viz3d-panel-navy-2: #eaf1fb;
+  --viz3d-amber-300: #78350f;
+  --viz3d-amber-400: #78350f;
+  --viz3d-amber-500: #78350f;
+  --viz3d-amber-600: #78350f;
+  --viz3d-emerald-300: #064e3b;
+  --viz3d-emerald-400: #064e3b;
+  --viz3d-emerald-500: #064e3b;
+  --viz3d-emerald-900: #a7f3d0;
+  --viz3d-sky-400: #0c4a6e;
+  --viz3d-sky-500: #0c4a6e;
+  --viz3d-red-400: #7f1d1d;
+  --viz3d-red-500: #7f1d1d;
+  --viz3d-green-300: #14532d;
+  --viz3d-green-400: #14532d;
+  --viz3d-orange-100: #7c2d12;
+  --viz3d-orange-300: #7c2d12;
+  --viz3d-orange-400: #7c2d12;
+  --viz3d-orange-500: #7c2d12;
+  --viz3d-orange-600: #7c2d12;
+  --viz3d-orange-700: #431407;
+  --viz3d-orange-900: #fed7aa;
+  --viz3d-orange-950: #fed7aa;
+  --viz3d-yellow-400: #713f12;
+  --viz3d-yellow-500: #713f12;
+  --viz3d-rose-400: #881337;
+  --viz3d-rose-500: #881337;
+  --viz3d-rose-600: #881337;
+  --viz3d-rose-700: #4c0519;
+  --viz3d-teal-100: #134e4a;
+  --viz3d-teal-400: #134e4a;
+  --viz3d-teal-500: #134e4a;
+  --viz3d-teal-600: #134e4a;
+  --viz3d-teal-800: #99f6e4;
+  --viz3d-blue-300: #1e3a8a;
+  --viz3d-blue-400: #1e3a8a;
+  --viz3d-blue-500: #1e3a8a;
+  --viz3d-blue-600: #1e3a8a;
+  --viz3d-purple-400: #581c87;
+  --viz3d-purple-600: #581c87;
+}
+[data-theme="dark"] {
+  --viz3d-ink-strong: #ffffff;
+  --viz3d-on-accent: #ffffff;
+  --viz3d-slate-50: #f8fafc;
+  --viz3d-slate-100: #f1f5f9;
+  --viz3d-slate-200: #e2e8f0;
+  --viz3d-slate-300: #cbd5e1;
+  --viz3d-slate-400: #94a3b8;
+  --viz3d-slate-500: #8896aa;
+  --viz3d-stone-400: #a8a29e;
+  --viz3d-glass: #ffffff;
+  --viz3d-shade: #000000;
+  --viz3d-well: #020617;
+  --viz3d-surface-slate: #0f172a;
+  --viz3d-surface-slate-2: #1e293b;
+  --viz3d-surface-well: #020617;
+  --viz3d-surface-coal: #140c08;
+  --viz3d-surface-coal-2: #1e140f;
+  --viz3d-surface-plum: #120912;
+  --viz3d-surface-plum-2: #20111e;
+  --viz3d-surface-teal: #050f10;
+  --viz3d-surface-teal-2: #0d1e1f;
+  --viz3d-panel-ember-1: #0f0702;
+  --viz3d-panel-ember-2: #1c0f06;
+  --viz3d-panel-ember-3: #080301;
+  --viz3d-panel-coal-1: #1e130c;
+  --viz3d-panel-coal-2: #0a0604;
+  --viz3d-panel-plum-1: #15102a;
+  --viz3d-panel-plum-2: #080512;
+  --viz3d-panel-teal-1: #0d1e1f;
+  --viz3d-panel-teal-2: #030a0a;
+  --viz3d-panel-navy-1: #030712;
+  --viz3d-panel-navy-2: #0b1528;
+  --viz3d-amber-300: #fcd34d;
+  --viz3d-amber-400: #fbbf24;
+  --viz3d-amber-500: #f59e0b;
+  --viz3d-amber-600: #d97706;
+  --viz3d-emerald-300: #6ee7b7;
+  --viz3d-emerald-400: #34d399;
+  --viz3d-emerald-500: #10b981;
+  --viz3d-emerald-900: #064e3b;
+  --viz3d-sky-400: #38bdf8;
+  --viz3d-sky-500: #0ea5e9;
+  --viz3d-red-400: #f87171;
+  --viz3d-red-500: #ef4444;
+  --viz3d-green-300: #86efac;
+  --viz3d-green-400: #4ade80;
+  --viz3d-orange-100: #ffedd5;
+  --viz3d-orange-300: #fdba74;
+  --viz3d-orange-400: #fb923c;
+  --viz3d-orange-500: #f97316;
+  --viz3d-orange-600: #ea580c;
+  --viz3d-orange-700: #c2410c;
+  --viz3d-orange-900: #7c2d12;
+  --viz3d-orange-950: #431407;
+  --viz3d-yellow-400: #facc15;
+  --viz3d-yellow-500: #eab308;
+  --viz3d-rose-400: #fb7185;
+  --viz3d-rose-500: #f43f5e;
+  --viz3d-rose-600: #e11d48;
+  --viz3d-rose-700: #be123c;
+  --viz3d-teal-100: #ccfbf1;
+  --viz3d-teal-400: #2dd4bf;
+  --viz3d-teal-500: #14b8a6;
+  --viz3d-teal-600: #0d9488;
+  --viz3d-teal-800: #115e59;
+  --viz3d-blue-300: #93c5fd;
+  --viz3d-blue-400: #60a5fa;
+  --viz3d-blue-500: #3b82f6;
+  --viz3d-blue-600: #2563eb;
+  --viz3d-purple-400: #c084fc;
+  --viz3d-purple-600: #9333ea;
+}
+
+/* ── 3D flow panels, part 2 (MacroEnergyGrid3D, ReaDraftingCorridor3D,
+   SjvnMacroEnergyCorridor3D, PowerRoutingTree3D, ThermalCoalBlendingInflow3D).
+   Same rules as above: dark = the original hexes, light = a pale panel with
+   900-shade text. Names used by other 3D panels too (text, line, card …)
+   keep the same dark value they replaced there. */
+:root {
+  --viz3d-text: #0f172a;
+  --viz3d-text-strong: #020617;
+  --viz3d-text-bright: #1e293b;
+  --viz3d-text-soft: #334155;
+  --viz3d-text-muted: #475569;
+  --viz3d-text-dim: #475569;
+  --viz3d-line: #0f172a;
+  --viz3d-inset: #94a3b8;
+  --viz3d-edge-strong: #94a3b8;
+  --viz3d-edge-slate: #cbd5e1;
+  --viz3d-edge-navy: #bfdbfe;
+  --viz3d-edge-amber: #fde68a;
+  --viz3d-bg-grid-from: #f8fafc;
+  --viz3d-bg-grid-to: #e8eef6;
+  --viz3d-bg-fleet-from: #f5f9ff;
+  --viz3d-bg-fleet-to: #e6eef9;
+  --viz3d-bg-coal-from: #fffbf5;
+  --viz3d-bg-coal-to: #fbefdc;
+  --viz3d-panel-rea-1: #f5f8ff;
+  --viz3d-panel-rea-2: #e6eefc;
+  --viz3d-panel-rea-3: #f8fafc;
+  --viz3d-track: #e2e8f0;
+  --viz3d-track-2: #e2e8f0;
+  --viz3d-tile: #ffffff;
+  --viz3d-card: #ffffff;
+  --viz3d-card-deep: #f8fafc;
+  --viz3d-card-gray: #ffffff;
+  --viz3d-card-coal: #fffdf8;
+  --viz3d-card-coal-2: #fff4e0;
+  --viz3d-fill-slate-1: #334155;
+  --viz3d-fill-slate-2: #1e293b;
+  --viz3d-sky-600: #075985;
+  --viz3d-emerald-600: #065f46;
+  --viz3d-green-500: #14532d;
+  --viz3d-indigo-400: #312e81;
+  --viz3d-violet-400: #4c1d95;
+  --viz3d-purple-500: #581c87;
+  --viz3d-pink-500: #831843;
+  --viz3d-amber-700: #78350f;
+  --viz3d-amber-100: #78350f;
+  --viz3d-red-300: #7f1d1d;
+  --viz3d-blue-700: #1e3a8a;
+  --viz3d-blue-100: #1e3a8a;
+  --viz3d-cyan-500: #164e63;
+}
+[data-theme="dark"] {
+  --viz3d-text: #f8fafc;
+  --viz3d-text-strong: #ffffff;
+  --viz3d-text-bright: #e2e8f0;
+  --viz3d-text-soft: #cbd5e1;
+  --viz3d-text-muted: #94a3b8;
+  --viz3d-text-dim: #8896aa;
+  --viz3d-line: #ffffff;
+  --viz3d-inset: #000000;
+  --viz3d-edge-strong: #334155;
+  --viz3d-edge-slate: #1e293b;
+  --viz3d-edge-navy: #1e3a8a;
+  --viz3d-edge-amber: #78350f;
+  --viz3d-bg-grid-from: #0c1427;
+  --viz3d-bg-grid-to: #050811;
+  --viz3d-bg-fleet-from: #0c1d2e;
+  --viz3d-bg-fleet-to: #040810;
+  --viz3d-bg-coal-from: #1c130b;
+  --viz3d-bg-coal-to: #080402;
+  --viz3d-panel-rea-1: #091326;
+  --viz3d-panel-rea-2: #0d1e3d;
+  --viz3d-panel-rea-3: #061021;
+  --viz3d-track: #090e1a;
+  --viz3d-track-2: #0f172a;
+  --viz3d-tile: #0b1120;
+  --viz3d-card: #0f172a;
+  --viz3d-card-deep: #0a0f1a;
+  --viz3d-card-gray: #111827;
+  --viz3d-card-coal: #120c07;
+  --viz3d-card-coal-2: #1c130b;
+  --viz3d-fill-slate-1: #334155;
+  --viz3d-fill-slate-2: #1e293b;
+  --viz3d-sky-600: #0284c7;
+  --viz3d-emerald-600: #059669;
+  --viz3d-green-500: #22c55e;
+  --viz3d-indigo-400: #818cf8;
+  --viz3d-violet-400: #a78bfa;
+  --viz3d-purple-500: #a855f7;
+  --viz3d-pink-500: #ec4899;
+  --viz3d-amber-700: #b45309;
+  --viz3d-amber-100: #fef3c7;
+  --viz3d-red-300: #fca5a5;
+  --viz3d-blue-700: #1d4ed8;
+  --viz3d-blue-100: #dbeafe;
+  --viz3d-cyan-500: #06b6d4;
+}
+
+/* ── 3D flow panels, part 3 (HydroBeneficiaryWaterfall3D,
+   HydroAdjustmentCorridor3D, HydroSecurityCoverageVault3D,
+   LatePaymentSurchargeLadder3D, HydroWaterToWirePipeline3D).
+   Same rules as part 1: dark = the original hexes; light = 900-shade text,
+   pale 200 for the 800-950 border/fill shades, near-white panels. Only
+   names parts 1-2 do not already define. */
+:root {
+  --viz3d-purple-100: #3b0764;
+  --viz3d-purple-700: #581c87;
+  --viz3d-purple-900: #e9d5ff;
+  --viz3d-violet-600: #4c1d95;
+  --viz3d-violet-950: #ddd6fe;
+  --viz3d-teal-900: #99f6e4;
+  --viz3d-slate-800: #e2e8f0;
+  --viz3d-panel-sky-1: #f8fafc;
+  --viz3d-panel-sky-2: #eaf1fb;
+  --viz3d-panel-navy-3: #f8fafc;
+  --viz3d-panel-navy-4: #e8eef8;
+  --viz3d-panel-orchid-1: #faf0ff;
+  --viz3d-panel-orchid-2: #fefbff;
+  --viz3d-surface-violet: #ffffff;
+  --viz3d-surface-violet-2: #faf5ff;
+  --viz3d-surface-orchid: #ffffff;
+  --viz3d-surface-orchid-2: #fdf4ff;
+  --viz3d-surface-orchid-3: #fdf4ff;
+}
+[data-theme="dark"] {
+  --viz3d-purple-100: #f3e8ff;
+  --viz3d-purple-700: #7e22ce;
+  --viz3d-purple-900: #581c87;
+  --viz3d-violet-600: #7c3aed;
+  --viz3d-violet-950: #2e1065;
+  --viz3d-teal-900: #134e4a;
+  --viz3d-slate-800: #1e293b;
+  --viz3d-panel-sky-1: #081120;
+  --viz3d-panel-sky-2: #030712;
+  --viz3d-panel-navy-3: #0c172e;
+  --viz3d-panel-navy-4: #050b18;
+  --viz3d-panel-orchid-1: #1e1124;
+  --viz3d-panel-orchid-2: #08030b;
+  --viz3d-surface-violet: #18122b;
+  --viz3d-surface-violet-2: #0f0b1c;
+  --viz3d-surface-orchid: #180f21;
+  --viz3d-surface-orchid-2: #0d0712;
+  --viz3d-surface-orchid-3: #120918;
+}

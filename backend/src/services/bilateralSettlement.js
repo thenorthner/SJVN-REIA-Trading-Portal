@@ -50,7 +50,8 @@ function scheduleRows(transactionId, from, to) {
   // place of the block's own actual. The approval is the one the Implemented
   // Schedule report files this transaction's punches under.
   const tx = db.prepare('SELECT noar_contract_no, loa_no FROM bilateral_transactions WHERE id = ?').get(transactionId);
-  const uploaded = uploadedScheduleFor(tx?.noar_contract_no || tx?.loa_no, from, to);
+  // Blank-but-spaces NOAR number falls to the LoA, as the upload's matcher does.
+  const uploaded = uploadedScheduleFor(String(tx?.noar_contract_no || '').trim() || tx?.loa_no, from, to, transactionId);
   if (!uploaded.size) return rows;
   return rows.map((r) => {
     const up = uploaded.get(blockKey(r.schedule_date, r.time_block));
