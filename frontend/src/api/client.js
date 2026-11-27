@@ -1009,12 +1009,21 @@ export const api = {
     effective: (charge, date) => g('/masters/rates/effective', { charge, date }),
     create: (body) => p('/masters/rates', body),
     revise: (body) => p('/masters/rates/revise', body),
+    // Maker-checker: a new rate or a revision waits for a second desk user.
+    proposals: (params) => g('/masters/rates/proposals', params),
+    approve: (id) => p(`/masters/rates/proposals/${id}/approve`, {}),
+    reject: (id, reason) => p(`/masters/rates/proposals/${id}/reject`, { reason }),
+    withdraw: (id) => p(`/masters/rates/proposals/${id}/withdraw`, {}),
   },
   dsmSlabs: {
     list: (params) => g('/masters/dsm/slabs', params),
     effective: (params) => g('/masters/dsm/slabs/effective', params),
     create: (body) => p('/masters/dsm/slabs', body),
     update: (id, body) => patch(`/masters/dsm/slabs/${id}`, body),
+    // Verifying, sending back and revising are separate steps (maker-checker).
+    verify: (id) => p(`/masters/dsm/slabs/${id}/verify`, {}),
+    sendBack: (id, reason) => p(`/masters/dsm/slabs/${id}/return`, { reason }),
+    revise: (id, body) => p(`/masters/dsm/slabs/${id}/revise`, body),
     preview: (body) => p('/masters/dsm/preview', body),
     readiness: () => g('/masters/dsm/readiness'),
   },
@@ -1255,6 +1264,9 @@ export const api = {
     get: (id) => g(`/view-bill-invoices/${id}`),
     update: (id, body) => put(`/view-bill-invoices/${id}`, body),
     recordPayment: (id, body) => p(`/view-bill-invoices/${id}/payment`, body),
+    // Finance reverses a receipt (bounced cheque, wrong UTR) with a reason; the
+    // receipt stays, a linked negative row is added.
+    reversePayment: (id, paymentId, body) => p(`/view-bill-invoices/${id}/payments/${paymentId}/reverse`, body),
     cancel: (id, body) => p(`/view-bill-invoices/${id}/cancel`, body),
     downloadPdf: (id) => client.get(`/view-bill-invoices/${id}/pdf`, { responseType: 'blob' }).then((r) => r.data),
   },
@@ -1275,6 +1287,10 @@ export const api = {
       return client.post('/iset-reports/upload-cea', formData, { headers: { 'Content-Type': 'multipart/form-data' } }).then((r) => r.data);
     },
     downloadSample: (kind) => client.get(`/csv-uploads/sample/${kind}`, { responseType: 'blob' }).then((r) => r.data),
+    // The exchange charges register: what the Charges uploads loaded, for a month (YYYY-MM) and exchange.
+    charges: (params) => g('/csv-uploads/charges', params),
+    // Take a wrong upload back: its rows go, the record stays with the reason.
+    withdraw: (id, reason) => p(`/csv-uploads/${id}/withdraw`, { reason }),
   },
   // The Bill section: one client-first way in to all six bill types, plus the
   // Bill of Supply register behind the supply-bill screens.

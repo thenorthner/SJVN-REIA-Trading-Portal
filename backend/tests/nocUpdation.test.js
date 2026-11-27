@@ -201,3 +201,65 @@ describe('NOC Updation', () => {
     expect(c.standing_clearance_no).toBe('TYPED-ON-MASTER');
   });
 });
+
+// "A clearance typed on the client master has no start date" (OA open item,
+// closed 26-Nov-2026): the master now takes both dates, and a clearance there
+// counts from its first day like one recorded on NOC Updation.
+describe('clearance typed on the client master', () => {
+  const iso = (offsetDays) => new Date(Date.now() + 330 * 60000 + offsetDays * 86400000).toISOString().slice(0, 10);
+  const onboard = (body) => request(app).post('/api/trading-clients').set(auth(trader))
+    .send({ name: `NOC Probe ${Math.random()}`, client_type: 'GENERATOR', ...body });
+
+  it('needs the first day with the expiry, both real dates, in order', async () => {
+    for (const [bad, msg] of [
+      [{ noc_valid_till: '2027-03-31' }, /Valid From is required/],
+      [{ noc_valid_from: '2026-04-01' }, /Valid Till is required/],
+      [{ noc_valid_from: '2026-02-30', noc_valid_till: '2027-03-31' }, /real date/],
+      [{ noc_valid_from: '2027-04-01', noc_valid_till: '2027-03-31' }, /before NOC Valid From/],
+    ]) {
+      const r = await onboard(bad);
+      expect(r.status, JSON.stringify(bad)).toBe(400);
+      expect(r.body.errors.join(' ')).toMatch(msg);
+    }
+    const none = await onboard({});
+    expect(none.status).toBe(201);
+    const ok = await onboard({ noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31' });
+    expect(ok.status).toBe(201);
+    expect(ok.body).toMatchObject({ noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31' });
+  });
+
+  it('asks for both dates when an edit touches the clearance, and leaves other edits alone', async () => {
+    db.prepare("UPDATE trading_clients SET noc_valid_till = '2027-03-31', noc_valid_from = NULL WHERE id = ?").run(HEADER.client_id);
+    const put = (body) => request(app).put(`/api/trading-clients/${HEADER.client_id}`).set(auth(trader)).send(body);
+    expect((await put({ credit_limit: 5 })).status).toBe(200);
+    const r = await put({ noc_valid_till: '2027-06-30' });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Valid From is required/);
+    expect((await put({ noc_valid_from: '2026-07-01', noc_valid_till: '2027-06-30' })).status).toBe(200);
+    expect(db.prepare('SELECT noc_valid_from FROM trading_clients WHERE id = ?').get(HEADER.client_id).noc_valid_from).toBe('2026-07-01');
+  });
+
+  it('reads a clearance that starts later as not yet in force, and refuses delivery before its first day', async () => {
+    db.prepare('UPDATE trading_clients SET noc_valid_from = ?, noc_valid_till = ?, standing_clearance_no = ? WHERE id = ?')
+      .run(iso(10), iso(300), 'SLDC/SC/LATER', HEADER.client_id);
+    const c = getClearance(HEADER.client_id);
+    expect(c).toMatchObject({ state: 'NOT_YET_IN_FORCE', valid_from: iso(10) });
+    const { checkBidCompliance } = await import('../src/services/standingClearance.js');
+    const client = db.prepare('SELECT * FROM trading_clients WHERE id = ?').get(HEADER.client_id);
+    const early = checkBidCompliance({ client, product: 'DAM', exchange: 'IEX', deliveryDate: iso(1), type: 'SELL', blocks: [] });
+    expect(early.violations.map((v) => v.code)).toContain('CLEARANCE_NOT_YET_IN_FORCE');
+    const later = checkBidCompliance({ client, product: 'DAM', exchange: 'IEX', deliveryDate: iso(11), type: 'SELL', blocks: [] });
+    expect(later.violations.map((v) => v.code)).not.toContain('CLEARANCE_NOT_YET_IN_FORCE');
+  });
+
+  it('carries a register NOC\'s first day onto the master, and clears it when that NOC is cancelled', async () => {
+    const from = iso(-5);
+    const res = await create({ ...HEADER, noc_valid_from: from, noc_valid_to: iso(60), orders: [{ ...LINE, valid_from: from, valid_to: iso(60) }] });
+    expect(res.status).toBe(201);
+    getClearance(HEADER.client_id);
+    expect(db.prepare('SELECT noc_valid_from FROM trading_clients WHERE id = ?').get(HEADER.client_id).noc_valid_from).toBe(from);
+    await request(app).patch(`/api/noc-updation/${res.body.id}/cancel`).set(auth(trader)).send({ reason: 'Keyed in error' });
+    getClearance(HEADER.client_id);
+    expect(db.prepare('SELECT noc_valid_from, noc_valid_till FROM trading_clients WHERE id = ?').get(HEADER.client_id)).toEqual({ noc_valid_from: null, noc_valid_till: null });
+  });
+});

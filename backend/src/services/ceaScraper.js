@@ -69,6 +69,13 @@ function readWorkbook(buffer) {
 }
 const figure = (v) => (v == null || v === '' ? null : (Number.isFinite(Number(v)) ? Number(v) : null));
 
+// The tables are state-wise. A region's heading ("Northern Region"), a region's
+// or the country's total ("Total (NR)", "All India") is not a state: stored as
+// one it was a row at capacity 0 when it was a heading, and a second count of
+// its states when it carried their total. Either way it is left out, whatever
+// figure it carries; a region's figure is the sum of its states'.
+export const isRegionOrTotalRow = (name) => /\bregion\b|^\s*(grand\s+)?total\b|\ball[\s-]*india\b|^\s*(nr|wr|sr|er|ner)\s*$/i.test(String(name || ''));
+
 export function processCapacityBuffer(buffer, periodStr) {
   const workbook = readWorkbook(buffer);
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
@@ -82,7 +89,7 @@ export function processCapacityBuffer(buffer, periodStr) {
       const state = String(r[0]).trim();
       const sector = String(r[1] || 'ALL').trim();
       const capacity = figure(r[2]);
-      if (state && state !== 'undefined' && capacity != null) {
+      if (state && state !== 'undefined' && capacity != null && !isRegionOrTotalRow(state)) {
         insertCap.run(newId('CAP'), periodStr, state, sector, capacity);
         n += 1;
       }
@@ -105,7 +112,7 @@ export function processSupplyBuffer(buffer, periodStr) {
       const state = String(r[0]).trim();
       const req = figure(r[1]);
       const avail = figure(r[2]);
-      if (state && state !== 'undefined' && req != null && avail != null) {
+      if (state && state !== 'undefined' && req != null && avail != null && !isRegionOrTotalRow(state)) {
         insertSup.run(newId('SUP'), periodStr, state, req, avail, figure(r[3]) ?? 0, figure(r[4]) ?? 0);
         n += 1;
       }

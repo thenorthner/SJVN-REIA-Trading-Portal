@@ -119,6 +119,7 @@ export default function TradingClientProfile() {
           <div><strong>Status:</strong> <Badge type={client.status === 'ACTIVE' ? 'success' : 'danger'}>{client.status}</Badge></div>
           <div><strong>Risk Rating:</strong> <Badge type={client.risk_rating === 'HIGH' ? 'danger' : client.risk_rating === 'LOW' ? 'success' : 'warning'}>{client.risk_rating}</Badge></div>
           <div><strong>Exposure Limit:</strong> ₹{Number(client.exposure_limit || 0).toLocaleString('en-IN')}</div>
+          <div><strong>NOC Valid From:</strong> {client.noc_valid_from || <span style={{ color: 'var(--text-muted)' }}>Not recorded</span>}</div>
           <div><strong>NOC Valid Till:</strong> <span style={{ color: !client.noc_valid_till ? 'var(--text-muted)' : new Date(client.noc_valid_till) < new Date() ? 'var(--on-red)' : 'var(--on-green)' }}>{client.noc_valid_till || 'Not Uploaded'}</span></div>
           <div><strong>Virtual Account No.:</strong> {client.virtual_account_no || <span style={{ color: 'var(--slate-500)' }}>Not set — receipts cannot be matched automatically</span>}</div>
           <div><strong>Credit Limit:</strong> ₹{(client.credit_limit || 0).toLocaleString('en-IN')}</div>

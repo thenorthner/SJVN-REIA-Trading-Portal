@@ -838,7 +838,7 @@ export function reportMonthOf(workbook) {
  * were. Only then does it take the place of the copy on disk, which is kept
  * beside it as MMC_Report_<period>.previous.xlsx.
  */
-function storeUploadedReport(period, buffer) {
+function storeUploadedReport(period, buffer, { userId = null, fileName = null } = {}) {
   let workbook;
   try {
     workbook = XLSX.read(buffer, { type: 'buffer' });
@@ -871,12 +871,61 @@ function storeUploadedReport(period, buffer) {
     db.prepare(`UPDATE cerc_fetch_log SET status = 'FAILED', error_message = ? WHERE id = ?`).run(err.message, logId);
     throw err;
   }
-  if (fs.existsSync(excelPath)) fs.renameSync(excelPath, excelPath.replace(/\.xlsx$/, '.previous.xlsx'));
+  const previousPath = excelPath.replace(/\.xlsx$/, '.previous.xlsx');
+  const hadCopy = fs.existsSync(excelPath);
+  if (hadCopy) fs.renameSync(excelPath, previousPath);
   fs.renameSync(tmp, excelPath);
+  const documentId = recordUploadedReportDocument(period, excelPath, hadCopy ? previousPath : null, buffer.length, userId, fileName);
   db.prepare(`
-    UPDATE cerc_fetch_log SET status = 'PROCESSED', local_excel_path = ?, records_created = ?, processed_at = datetime('now') WHERE id = ?
-  `).run(excelPath, recordsCreated, logId);
-  return { logId, status: 'PROCESSED', recordsCreated };
+    UPDATE cerc_fetch_log SET status = 'PROCESSED', local_excel_path = ?, records_created = ?, processed_at = datetime('now'),
+      document_id = COALESCE(?, document_id) WHERE id = ?
+  `).run(excelPath, recordsCreated, documentId, logId);
+  return { logId, status: 'PROCESSED', recordsCreated, documentId };
+}
+
+/**
+ * The document manager's record of an uploaded month's report. The fetch files
+ * each report as a CERC_REPORT document; an upload for a month already filed is
+ * a new version of that document, not a second document, and the version it
+ * replaces now points at the copy kept beside it (.previous.xlsx).
+ */
+function recordUploadedReportDocument(period, excelPath, previousPath, size, userId, fileName) {
+  const title = `CERC MMC Report ${period}`;
+  // created_by is a users row or nothing (the fetch files with NULL for the same reason).
+  const by = userId && db.prepare('SELECT id FROM users WHERE id = ?').get(userId) ? userId : null;
+  let doc = db.prepare(`
+    SELECT id FROM documents WHERE document_type = 'CERC_REPORT' AND title = ? ORDER BY created_at LIMIT 1
+  `).get(title);
+  if (!doc) {
+    doc = { id: uuidv4() };
+    db.prepare(`
+      INSERT INTO documents (id, contract_id, document_type, category, title, created_by)
+      VALUES (?, NULL, 'CERC_REPORT', 'RECORD', ?, ?)
+    `).run(doc.id, title, by);
+  }
+  if (previousPath) {
+    // Every version that pointed at the copy just replaced (this document's, and
+    // any older fetch's document for the month) keeps a file of its own. The
+    // .previous.xlsx copy is overwritten by the next upload, so a version that
+    // pointed there would come to open a later report than the one it records.
+    const replaced = db.prepare(`
+      SELECT v.id, v.version_number FROM document_versions v
+      JOIN documents d ON d.id = v.document_id AND d.document_type = 'CERC_REPORT'
+      WHERE v.file_path = ?
+    `).all(excelPath);
+    for (const v of replaced) {
+      const kept = excelPath.replace(/\.xlsx$/, `.v${v.version_number}-${String(v.id).slice(0, 8)}.xlsx`);
+      fs.copyFileSync(previousPath, kept);
+      db.prepare('UPDATE document_versions SET file_path = ? WHERE id = ?').run(kept, v.id);
+    }
+  }
+  const next = (db.prepare('SELECT MAX(version_number) AS v FROM document_versions WHERE document_id = ?').get(doc.id).v || 0) + 1;
+  db.prepare(`
+    INSERT INTO document_versions (id, document_id, version_number, file_path, file_name, file_size_bytes, mime_type, verification_status, verification_notes, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'NOT_REQUIRED', ?, ?)
+  `).run(uuidv4(), doc.id, next, excelPath, `MMC_Report_${period}.xlsx`, size,
+    `Uploaded on the MMR Excel File Uploader${fileName ? ` as ${fileName}` : ''}`, by);
+  return doc.id;
 }
 
 // Reads a month into the market tables, first downloading it from CERC only when

@@ -1,5 +1,6 @@
 import express from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import path from 'path';
 import fs from 'fs';
 import { v4 as uuidv4 } from 'uuid';
@@ -32,7 +33,7 @@ const storage = multer.diskStorage({
   }
 });
 
-const upload = multer({ 
+const upload = sizedUpload({ 
   storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {

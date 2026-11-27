@@ -27,6 +27,8 @@ export default function ReiaDashboard() {
   const auth = useAuth();
   const [simple] = useSimpleView();
   const [data, setData] = useState(null);
+  // The contract flow draws the active PPAs and PSAs on record, not a roster.
+  const [flowContracts, setFlowContracts] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [showCapacityModal, setShowCapacityModal] = useState(false);
   // The Reports tab is in the address (?tab=reports), so it can be bookmarked and sent.
@@ -36,6 +38,7 @@ export default function ReiaDashboard() {
 
   useEffect(() => {
     api.dashboard.reia().then(setData).catch(() => {});
+    api.contracts.list({ status: 'ACTIVE', vertical: 'REIA' }).then(setFlowContracts).catch(() => setFlowContracts([]));
   }, []);
 
   async function downloadDashboardPdf() {
@@ -264,8 +267,7 @@ export default function ReiaDashboard() {
 
       <FlowReveal label="Show the contract flow">
         <MacroEnergyGrid3D
-          activeContractsCount={kpis.activeContracts}
-          contractedCapacity={kpis.contractedCapacity}
+          contracts={flowContracts}
           onOpenSettlementTrail={() => navigate('/reia/invoices')}
         />
       </FlowReveal>

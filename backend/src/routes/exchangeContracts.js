@@ -10,7 +10,7 @@ import {
   bidsForContract,
   EXCHANGE_BILL_TYPES,
 } from '../services/exchangeSettlement.js';
-import { raiseInvoice, billingObjection } from '../services/billingRegister.js';
+import { raiseInvoice, billingObjection, exchangeContractObjection } from '../services/billingRegister.js';
 
 const router = Router();
 import { clientScope, mayUseClient, TRADING_CLIENT_ROLES } from '../services/tradingClientScope.js';
@@ -301,7 +301,13 @@ router.get('/:id/settlement', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res
         bill_type,
         from: from || null,
         to: to || null,
-        options: { gst_applicable: req.query.gst_applicable === 'true', bearer: req.query.bearer },
+        options: {
+          // GST applies unless the query switches it off with a stated ground.
+          gst_applicable: req.query.gst_applicable === 'false' ? false : undefined,
+          gst_exemption_ground: req.query.gst_exemption_ground,
+          gst_exemption_ref: req.query.gst_exemption_ref,
+          bearer: req.query.bearer,
+        },
       }));
     }
     res.json(computeExchangeSettlement({ contract_id: req.params.id, from: from || null, to: to || null }));
@@ -340,10 +346,10 @@ router.post('/:id/invoices', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, re
   if (b.from && b.to && b.to < b.from) {
     return res.status(400).json({ error: 'to cannot be before from' });
   }
-  // A cancelled agreement is not billable.
-  if (contract.status === 'CANCELLED') {
-    return res.status(400).json({ error: 'This contract is CANCELLED and cannot be billed' });
-  }
+  // Only an agreement in force is billable: not a cancelled one, and not a
+  // DRAFT under which no bid has gone live.
+  const notInForce = exchangeContractObjection(contract);
+  if (notInForce) return res.status(400).json({ error: notInForce });
 
   let priced;
   try {
@@ -354,6 +360,8 @@ router.post('/:id/invoices', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, re
       to: b.to || null,
       options: {
         gst_applicable: b.gst_applicable,
+        gst_exemption_ground: b.gst_exemption_ground,
+        gst_exemption_ref: b.gst_exemption_ref,
         tds_rate: b.tds_rate,
         bearer: b.bearer,
         client_name: b.client_name,

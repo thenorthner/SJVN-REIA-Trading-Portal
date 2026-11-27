@@ -23,6 +23,20 @@ const fleetFrom = (stations) => (stations || []).map((s) => ({
   overdue_dues_cr: Number(s.overdue_cr) || 0,
 }));
 
+// Stage 1's note, said from the stations on record. It used to be a typed-in
+// sentence (2,122 MW hydro incl. Luhri Stage-I, 1,320 MW Buxar) that stayed the
+// same whatever the records held.
+export const fleetSentence = (fleet) => {
+  const part = (v, label) => {
+    const rows = fleet.filter((s) => s.vertical === v);
+    if (!rows.length) return null;
+    const mw = rows.reduce((sum, s) => sum + s.capacity_mw, 0);
+    return `${fmtNumber(mw)} MW ${label} (${rows.map((s) => `${s.name} ${fmtNumber(s.capacity_mw)} MW`).join(' + ')})`;
+  };
+  const parts = [part('HYDRO', 'hydro'), part('THERMAL', 'thermal')].filter(Boolean);
+  return parts.length ? `Stations on record: ${parts.join(' and ')}.` : 'No stations on record.';
+};
+
 export default function SjvnMacroEnergyCorridor3D({
   data = null,
   kpis = null,
@@ -107,7 +121,7 @@ export default function SjvnMacroEnergyCorridor3D({
                 background: 'rgba(29, 78, 216, 0.2)',
                 color: '#60a5fa',
                 border: '1px solid rgba(29, 78, 216, 0.4)',
-                fontSize: 13.5,
+                fontSize: 15,
                 fontWeight: 700,
                 padding: '2px 8px',
                 borderRadius: 4,
@@ -116,7 +130,7 @@ export default function SjvnMacroEnergyCorridor3D({
                 EXECUTIVE FLEET STREAM
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
               {fleet.map((s) => `${s.name} (${s.capacity_mw} MW)`).join(' + ') || 'No stations on record'} ➔ Grid Injection ➔ Revenue Realization
             </div>
           </div>
@@ -134,7 +148,7 @@ export default function SjvnMacroEnergyCorridor3D({
               type="button"
               className={`btn btn-xs ${filterVertical === tab.id ? 'btn-primary' : 'btn-ghost'}`}
               style={{
-                fontSize: 13.5,
+                fontSize: 15,
                 padding: '4px 10px',
                 background: filterVertical === tab.id ? 'rgba(59, 130, 246, 0.3)' : 'rgba(255, 255, 255, 0.04)',
                 borderColor: filterVertical === tab.id ? '#3b82f6' : 'rgba(255, 255, 255, 0.1)',
@@ -172,22 +186,22 @@ export default function SjvnMacroEnergyCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#38bdf8', letterSpacing: '0.04em' }}>
               STAGE 1: GENERATION FLEET
             </span>
-            <span style={{ fontSize: 13.5, color: '#94a3b8' }}>{filteredStations.length} Units</span>
+            <span style={{ fontSize: 15, color: '#94a3b8' }}>{filteredStations.length} Units</span>
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Live Installed Capacity</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
             Average PAFM: {kpis?.avgPafmPct != null ? `${kpis.avgPafmPct}%` : '—'}
           </div>
 
           <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Installed Capacity</div>
+            <div style={{ fontSize: 15, color: '#94a3b8' }}>Installed Capacity</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: '#38bdf8', fontVariantNumeric: 'tabular-nums' }}>
-              {fmtNumber(totalCapacityMw, 0)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>MW</span>
+              {fmtNumber(totalCapacityMw, 0)} <span style={{ fontSize: 15, fontWeight: 500 }}>MW</span>
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
               {filteredStations.length} station{filteredStations.length === 1 ? '' : 's'} on record
             </div>
           </div>
@@ -208,22 +222,22 @@ export default function SjvnMacroEnergyCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#c084fc', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#c084fc', letterSpacing: '0.04em' }}>
               STAGE 2: GRID INJECTION
             </span>
-            <span style={{ fontSize: 13.5, color: '#94a3b8' }}>Monthly Scheduled</span>
+            <span style={{ fontSize: 15, color: '#94a3b8' }}>Monthly Scheduled</span>
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Ex-Bus Energy Supply</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
             NRPC & ERPC Certified REA
           </div>
 
           <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Gross Energy Scheduled</div>
+            <div style={{ fontSize: 15, color: '#94a3b8' }}>Gross Energy Scheduled</div>
             <div style={{ fontSize: 20, fontWeight: 700, color: '#c084fc', fontVariantNumeric: 'tabular-nums' }}>
-              {fmtNumber(totalGenMu, 1)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>MU</span>
+              {fmtNumber(totalGenMu, 1)} <span style={{ fontSize: 15, fontWeight: 500 }}>MU</span>
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
               Latest billed month · Hydro: {fmtNumber(muOf('HYDRO'), 1)} MU{mwOf('THERMAL') > 0 ? ` | Thermal: ${fmtNumber(muOf('THERMAL'), 1)} MU` : ''}
             </div>
           </div>
@@ -244,22 +258,22 @@ export default function SjvnMacroEnergyCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#fbbf24', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#fbbf24', letterSpacing: '0.04em' }}>
               STAGE 3: COMMERCIAL DEMAND
             </span>
-            <span style={{ fontSize: 13.5, color: '#94a3b8' }}>Monthly Billed</span>
+            <span style={{ fontSize: 15, color: '#94a3b8' }}>Monthly Billed</span>
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Two-Part Tariff Revenue</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
             Capacity + Energy Charges
           </div>
 
           <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ fontSize: 13.5, color: '#94a3b8' }}>Total Monthly Demand</div>
+            <div style={{ fontSize: 15, color: '#94a3b8' }}>Total Monthly Demand</div>
             <div style={{ fontSize: 20, fontWeight: 800, color: '#fbbf24', fontVariantNumeric: 'tabular-nums' }}>
-              ₹{fmtNumber(totalBillingCr, 1)} <span style={{ fontSize: 14.5, fontWeight: 500 }}>Cr</span>
+              ₹{fmtNumber(totalBillingCr, 1)} <span style={{ fontSize: 15, fontWeight: 500 }}>Cr</span>
             </div>
-            <div style={{ fontSize: 13.5, color: 'var(--slate-500)', marginTop: 3 }}>
+            <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
               Latest billed month · {kpis?.beneficiariesCount ?? 0} beneficiaries
             </div>
           </div>
@@ -280,11 +294,11 @@ export default function SjvnMacroEnergyCorridor3D({
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span style={{ fontSize: 13.5, fontWeight: 700, color: '#4ade80', letterSpacing: '0.04em' }}>
+            <span style={{ fontSize: 15, fontWeight: 700, color: '#4ade80', letterSpacing: '0.04em' }}>
               STAGE 4: CASH REALIZATION
             </span>
             <span style={{
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: 700,
               background: 'rgba(74, 222, 128, 0.2)',
               color: '#4ade80',
@@ -295,16 +309,16 @@ export default function SjvnMacroEnergyCorridor3D({
             </span>
           </div>
           <div style={{ fontSize: 16, fontWeight: 700, color: '#ffffff' }}>Collections & Aging</div>
-          <div style={{ fontSize: 14, color: '#94a3b8', marginTop: 2 }}>
+          <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
             Realized: ₹{fmtNumber(totalRealizedCr, 1)} Cr
           </div>
 
           <div style={{ marginTop: 14, background: 'rgba(0,0,0,0.35)', padding: '10px 12px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.05)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, marginBottom: 4 }}>
               <span style={{ color: '#94a3b8' }}>Realized Collections:</span>
               <span style={{ fontWeight: 700, color: '#4ade80' }}>₹{fmtNumber(totalRealizedCr, 1)} Cr</span>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}>
               <span style={{ color: '#94a3b8' }}>Overdue (past due date):</span>
               <span style={{ fontWeight: 700, color: totalOverdueCr > 0 ? '#f87171' : '#4ade80' }}>
                 ₹{fmtNumber(totalOverdueCr, 1)} Cr
@@ -322,7 +336,7 @@ export default function SjvnMacroEnergyCorridor3D({
         position: 'relative',
         zIndex: 2,
       }}>
-        <div style={{ fontSize: 14.5, fontWeight: 600, color: '#94a3b8', marginBottom: 10 }}>
+        <div style={{ fontSize: 15, fontWeight: 600, color: '#94a3b8', marginBottom: 10 }}>
           SJVN Operating Units Breakdown:
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
@@ -342,7 +356,7 @@ export default function SjvnMacroEnergyCorridor3D({
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span style={{ fontSize: 15, fontWeight: 700, color: '#f8fafc' }}>{st.name}</span>
                 <span style={{
-                  fontSize: 12.5,
+                  fontSize: 15,
                   fontWeight: 700,
                   padding: '2px 6px',
                   borderRadius: 4,
@@ -352,7 +366,7 @@ export default function SjvnMacroEnergyCorridor3D({
                   {st.capacity_mw} MW
                 </span>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, color: '#94a3b8', marginTop: 4 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8', marginTop: 4 }}>
                 <span>{st.latest_month ? `Billed ${st.latest_month}: ₹${fmtNumber(st.monthly_billing_cr, 1)} Cr` : 'Not billed yet'}</span>
                 <span style={{ color: st.overdue_dues_cr > 0 ? '#f87171' : '#4ade80' }}>
                   {st.overdue_dues_cr > 0 ? `Overdue: ₹${fmtNumber(st.overdue_dues_cr, 1)} Cr` : 'Nothing overdue'}
@@ -371,7 +385,7 @@ export default function SjvnMacroEnergyCorridor3D({
           border: '1px solid rgba(59, 130, 246, 0.3)',
           borderRadius: 8,
           padding: '12px 16px',
-          fontSize: 14.5,
+          fontSize: 15,
           color: '#cbd5e1',
           lineHeight: 1.5,
           position: 'relative',
@@ -379,7 +393,7 @@ export default function SjvnMacroEnergyCorridor3D({
         }}>
           {activeStage === 1 && (
             <div>
-              <strong style={{ color: '#38bdf8' }}>Fleet Generation Capacity:</strong> SJVN operates 2,122 MW of central hydro capacity in Himachal Pradesh (Nathpa Jhakri 1500 MW + Rampur 412 MW + Luhri Stage-I 210 MW) and 1,320 MW supercritical thermal capacity in Buxar, Bihar.
+              <strong style={{ color: '#38bdf8' }}>Fleet Generation Capacity:</strong> {fleetSentence(fleet)}
             </div>
           )}
           {activeStage === 2 && (

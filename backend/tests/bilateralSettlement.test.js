@@ -174,7 +174,7 @@ describe('buildBilateralInvoice', () => {
     expect(inv.invoice_amount).toBe(20 * 1000 * 4.5 + 1200);
   });
 
-  it('leaves GST off unless it is asked for, and never puts it on energy', () => {
+  it('never puts GST on energy, and charges it on the fee bills', () => {
     addBlock({ block: '00:00-00:15', approved: 100, actual: 100 });
     expect(buildBilateralInvoice({ transaction_id: TX, bill_type: 'BILATERAL_ENERGY' }).gst_amount).toBe(0);
     // Electricity is exempt (HSN 2716): asking for GST on an energy bill adds none, and says why.
@@ -188,6 +188,21 @@ describe('buildBilateralInvoice', () => {
       transaction_id: TX, bill_type: 'BILATERAL_SLDC', options: { gst_applicable: true, amount: 5000 },
     });
     expect(sldc.gst_amount).toBe(900);
+  });
+
+  it('charges GST on a fee bill by default; an energy bill needs no ground to carry none', () => {
+    addBlock({ block: '00:00-00:15', approved: 100, actual: 100 });
+    expect(buildBilateralInvoice({ transaction_id: TX, bill_type: 'BILATERAL_SLDC', options: { amount: 5000 } }).gst_amount).toBe(900);
+    // The energy bill has nothing taxable, so switching GST off asks for nothing.
+    expect(buildBilateralInvoice({ transaction_id: TX, bill_type: 'BILATERAL_ENERGY', options: { gst_applicable: false } }).gst_amount).toBe(0);
+    expect(() => buildBilateralInvoice({ transaction_id: TX, bill_type: 'BILATERAL_SLDC', options: { amount: 5000, gst_applicable: false } }))
+      .toThrow(/gst_exemption_ground/);
+    const lut = buildBilateralInvoice({
+      transaction_id: TX, bill_type: 'BILATERAL_SLDC',
+      options: { amount: 5000, gst_applicable: false, gst_exemption_ground: 'EXPORT_LUT', gst_exemption_ref: 'AD0201260009999' },
+    });
+    expect(lut.gst_amount).toBe(0);
+    expect(lut.gst_exemption_ground).toBe('EXPORT_LUT');
   });
 
   it('withholds TDS on the value of the supply, not on the GST added to it', () => {
@@ -236,7 +251,9 @@ describe('buildBilateralInvoice', () => {
   it('bills the SLDC consent fee flat, off the rate master', () => {
     addBlock({ block: '00:00-00:15', approved: 100, actual: 100 });
     const inv = buildBilateralInvoice({ transaction_id: TX, bill_type: 'BILATERAL_SLDC' });
-    expect(inv.invoice_amount).toBe(5000);
+    // GST at 18% applies by default on a fee bill.
+    expect(inv.gst_amount).toBe(900);
+    expect(inv.invoice_amount).toBe(5900);
     expect(inv.tds_deducted).toBe(0);
   });
 

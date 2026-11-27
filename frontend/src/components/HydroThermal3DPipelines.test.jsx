@@ -258,6 +258,22 @@ describe('Hydro & Thermal 10 3D Settlement & Operations Pipelines', () => {
       const count = (t) => host.textContent.split(t).length - 1;
       expect(count('Buxar Thermal Power Project')).toBe(1);
     });
+
+    it('says the stage-1 fleet note from the stations on record, not a typed-in sentence', () => {
+      render(<SjvnMacroEnergyCorridor3D stations={STATIONS.slice(0, 2)} />);
+      const stage1 = Array.from(host.querySelectorAll('span')).find((d) => d.textContent === 'STAGE 1: GENERATION FLEET');
+      act(() => stage1.click());
+      expect(host.textContent).toContain('Stations on record: 1,912 MW hydro (Nathpa Jhakri HPS 1,500 MW + Rampur HPS 412 MW).');
+      expect(host.textContent).not.toContain('2,122 MW');
+      expect(host.textContent).not.toContain('supercritical thermal capacity in Buxar');
+    });
+
+    it('stage-1 note says no stations when none are on record', () => {
+      render(<SjvnMacroEnergyCorridor3D />);
+      const stage1 = Array.from(host.querySelectorAll('span')).find((d) => d.textContent === 'STAGE 1: GENERATION FLEET');
+      act(() => stage1.click());
+      expect(host.textContent).toContain('No stations on record.');
+    });
   });
 
   describe('10. LatePaymentSurchargeLadder3D', () => {

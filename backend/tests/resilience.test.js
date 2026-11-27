@@ -58,6 +58,9 @@ describe('error handling at the edge', () => {
       .attach('logo', Buffer.alloc(6 * 1024 * 1024, 1), 'huge.png');
     expect(r.status).toBe(413);
     expect(r.body.error).toMatch(/too large/i);
+    // Every upload route builds its multer through sizedUpload, so the refusal
+    // names that route's own limit (entities logo: 5 MB), never a global figure.
+    expect(r.body.error).toBe('The file is too large: this upload takes files up to 5 MB.');
   });
 
   // The message on an unexpected failure is a SQL statement or an absolute

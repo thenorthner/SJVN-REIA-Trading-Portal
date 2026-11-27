@@ -138,6 +138,7 @@ const TradingMarginInvoiceSummary = lazy(() => import('./pages/trading/TradingMa
 const ExchangeEnergySettlementInvoice = lazy(() => import('./pages/trading/ExchangeEnergySettlementInvoice.jsx'));
 const BilateralEnergySettlementInvoice = lazy(() => import('./pages/trading/BilateralEnergySettlementInvoice.jsx'));
 const ChargesUploader = lazy(() => import('./pages/trading/ChargesUploader.jsx'));
+const ExchangeChargesRegister = lazy(() => import('./pages/trading/ExchangeChargesRegister.jsx'));
 const RldcScheduleUploader = lazy(() => import('./pages/trading/RldcScheduleUploader.jsx'));
 const RefundReportUploader = lazy(() => import('./pages/trading/RefundReportUploader.jsx'));
 const LatestRefundUploader = lazy(() => import('./pages/trading/LatestRefundUploader.jsx'));
@@ -641,6 +642,7 @@ export default function App() {
         <Route path="invoices/bilateral-sldc-consent" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><BilateralSldcConsentInvoice /></ProtectedRoute>} />
         <Route path="invoices/bilateral-open-access" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><BilateralOpenAccessInvoice /></ProtectedRoute>} />
         <Route path="uploader/charges" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><ChargesUploader /></ProtectedRoute>} />
+        <Route path="uploader/charges-register" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><ExchangeChargesRegister /></ProtectedRoute>} />
         <Route path="uploader/rldc-schedule" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><RldcScheduleUploader /></ProtectedRoute>} />
         <Route path="uploader/refund-report" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><RefundReportUploader /></ProtectedRoute>} />
         <Route path="uploader/refund-report-latest" element={<ProtectedRoute roles={TRADING_INTERNAL_ROLES}><LatestRefundUploader /></ProtectedRoute>} />

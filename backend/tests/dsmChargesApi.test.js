@@ -10,7 +10,7 @@ import { seedDsmSlabs } from '../src/services/dsmCharges.js';
 // a deviation off it.
 
 const DATE = '2026-09-01';
-let trader, viewer, TX;
+let trader, checker, viewer, TX;
 
 beforeEach(() => {
   // Blocks reference the slab that priced them, so they go first.
@@ -18,6 +18,8 @@ beforeEach(() => {
   db.prepare('DELETE FROM dsm_charge_slabs').run();
   seedDsmSlabs();
   trader = tokenFor('TRADING_USER');
+  // Verifying is a second desk user's step (maker-checker, 26-Nov-2026).
+  checker = tokenFor('TRADING_USER');
   viewer = tokenFor('MANAGEMENT');
 
   TX = newId('BLT');
@@ -36,8 +38,9 @@ function addBlock(approved = 100) {
 
 async function verifyBand(slabName, chargeValue) {
   const slab = db.prepare('SELECT id FROM dsm_charge_slabs WHERE slab_name = ?').get(slabName);
-  return request(app).patch(`/api/masters/dsm/slabs/${slab.id}`).set(auth(trader))
-    .send({ charge_value: chargeValue, is_verified: 1, source_note: 'CERC DSM Regulations 2024, notification' });
+  await request(app).patch(`/api/masters/dsm/slabs/${slab.id}`).set(auth(trader))
+    .send({ charge_value: chargeValue, source_note: 'CERC DSM Regulations 2024, notification' });
+  return request(app).post(`/api/masters/dsm/slabs/${slab.id}/verify`).set(auth(checker)).send({});
 }
 
 describe('slab register', () => {
@@ -59,7 +62,7 @@ describe('slab register', () => {
 
   it('refuses to mark a slab verified while it has no rate', async () => {
     const slab = db.prepare(`SELECT id FROM dsm_charge_slabs WHERE deviation_side = 'UNDER' LIMIT 1`).get();
-    const r = await request(app).patch(`/api/masters/dsm/slabs/${slab.id}`).set(auth(trader)).send({ is_verified: 1 });
+    const r = await request(app).post(`/api/masters/dsm/slabs/${slab.id}/verify`).set(auth(checker)).send({});
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/verified without its rate/);
   });

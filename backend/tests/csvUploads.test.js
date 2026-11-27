@@ -25,6 +25,11 @@ beforeAll(async () => {
   process.env.SJVN_CERC_DIR = dir;
   ({ app } = await import('../src/server.js'));
   db = (await import('../src/db/index.js')).default;
+  // A charges file's portfolios must be on the portfolio master.
+  db.prepare("INSERT OR IGNORE INTO trading_clients (id, name, client_type) VALUES ('TCL-CSV-TEST', 'CSV Test Client', 'DISCOM')").run();
+  db.prepare("INSERT OR IGNORE INTO trading_clients (id, name, client_type) VALUES ('TCL-CSV-TEST9', 'CSV Test Client 9', 'DISCOM')").run();
+  db.prepare(`INSERT OR IGNORE INTO client_exchange_portfolios (id, client_id, exchange, portfolio_id, portfolio_name)
+    VALUES ('CEP-CSV-1', 'TCL-CSV-TEST', 'IEX', 'TESTPF01', 'CSV Test'), ('CEP-CSV-9', 'TCL-CSV-TEST9', 'IEX', 'TESTPF09', 'CSV Test 9')`).run();
 });
 
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -36,7 +41,7 @@ function send(fields, file, headers = desk()) {
   return r;
 }
 
-const CHARGES = { upload_kind: 'CHARGES', start_date: '2026-10-01', end_date: '2026-10-07', charges_type: 'Exchange Fee' };
+const CHARGES = { upload_kind: 'CHARGES', exchange: 'IEX', start_date: '2026-10-01', end_date: '2026-10-07', charges_type: 'Exchange Fee' };
 
 describe('Charges uploader', () => {
   it('refuses an upload that carries no file', async () => {
@@ -175,6 +180,27 @@ describe('MMR Excel uploader', () => {
 
     expect((await send({ ...MMR, month: 11 }, workbook())).status).toBe(201);
     expect(fs.existsSync(path.join(dir, '2025-11', 'MMC_Report_2025-11.previous.xlsx'))).toBe(true);
+
+    // Filed in the document manager like a fetched report: one document for the
+    // month, a version for each upload, the older one pointing at the kept copy.
+    const docs = db.prepare("SELECT id FROM documents WHERE document_type = 'CERC_REPORT' AND title = 'CERC MMC Report 2025-11'").all();
+    expect(docs).toHaveLength(1);
+    const versions = db.prepare('SELECT version_number, file_path, file_name FROM document_versions WHERE document_id = ? ORDER BY version_number').all(docs[0].id);
+    expect(versions.map((v) => v.version_number)).toEqual([1, 2]);
+    expect(versions[0].file_path).toMatch(/MMC_Report_2025-11\.v1-[0-9a-f]{8}\.xlsx$/);
+    expect(fs.existsSync(versions[0].file_path)).toBe(true);
+    expect(versions[1].file_path).toMatch(/MMC_Report_2025-11\.xlsx$/);
+
+    // A third upload: every older version still opens a file of its own, not
+    // the .previous.xlsx copy the next upload overwrites.
+    expect((await send({ ...MMR, month: 11 }, workbook())).status).toBe(201);
+    const three = db.prepare('SELECT version_number, file_path FROM document_versions WHERE document_id = ? ORDER BY version_number').all(docs[0].id);
+    expect(three.map((v) => v.version_number)).toEqual([1, 2, 3]);
+    expect(new Set(three.map((v) => v.file_path)).size).toBe(3);
+    expect(three[0].file_path).toBe(versions[0].file_path);
+    expect(three[1].file_path).toMatch(/MMC_Report_2025-11\.v2-[0-9a-f]{8}\.xlsx$/);
+    for (const v of three) expect(fs.existsSync(v.file_path)).toBe(true);
+    expect(db.prepare("SELECT document_id FROM cerc_fetch_log WHERE report_period = '2025-11' AND status = 'PROCESSED' ORDER BY rowid DESC LIMIT 1").get().document_id).toBe(docs[0].id);
   });
 
   it('refuses a workbook with no market data and leaves the month as it was', async () => {
@@ -196,6 +222,10 @@ describe('CEA Excel uploader', () => {
       ['Northern Region', '', ''],
       ['Delhi', 'State', 2050.5],
       ['Haryana', 'State', 3800],
+      // A region's or the country's total is not a state, whatever it carries.
+      ['Northern Region', 'ALL', 0],
+      ['Total (Northern Region)', 'ALL', 5850.5],
+      ['All India', 'ALL', 5850.5],
     ]), 'Capacity');
     return XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' });
   };
@@ -217,6 +247,12 @@ describe('CEA Excel uploader', () => {
     expect(res.body.rows).toBe(2);
     expect((await cea({ month: 6, year: 2025, category: 'INSTALLED_CAPACITY' })).status).toBe(200);
     expect(held()).toEqual([{ state: 'Delhi', capacity_mw: 2050.5 }, { state: 'Haryana', capacity_mw: 3800 }]);
+  });
+
+  it('names its own 15 MB limit when a file is over it, not the 10 MB of other routes', async () => {
+    const res = await cea({ month: 6, year: 2025, category: 'INSTALLED_CAPACITY' }, Buffer.alloc(15 * 1024 * 1024 + 1, 1), 'big.xlsx');
+    expect(res.status).toBe(413);
+    expect(res.body.error).toBe('The file is too large: this upload takes files up to 15 MB.');
   });
 
   it('refuses month 13, a file with no figures, and the wrong role', async () => {

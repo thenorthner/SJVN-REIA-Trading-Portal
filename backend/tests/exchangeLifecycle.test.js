@@ -261,7 +261,8 @@ describe('exchange settlement endpoint', () => {
     const r = await request(app).get(`/api/exchange-contracts/${c.id}/settlement`)
       .query({ bill_type: 'TRADING_MARGIN' }).set(auth(trader));
     expect(r.status).toBe(200);
-    expect(r.body.invoice_amount).toBe(3000);
+    // Margin 3,000 plus GST at 18%, charged by default.
+    expect(r.body.invoice_amount).toBe(3540);
     expect(db.prepare('SELECT COUNT(*) n FROM view_bill_invoices').get().n).toBe(0);
   });
 
@@ -284,7 +285,8 @@ describe('exchange invoice generation', () => {
     const r = await request(app).post(`/api/exchange-contracts/${c.id}/invoices`).set(auth(trader))
       .send({ bill_type: 'EXCHANGE_ENERGY', invoice_date: '2026-09-08' });
     expect(r.status).toBe(201);
-    expect(r.body.invoice_amount).toBe(100 * 1000 * 4.5 + 100 * 1000 * 0.03);
+    // GST at 18% on the margin only; the energy is exempt (HSN 2716).
+    expect(r.body.invoice_amount).toBe(100 * 1000 * 4.5 + 100 * 1000 * 0.03 + 540);
     expect(r.body.exchange_contract_id).toBe(c.id);
     expect(r.body.quantum_mwh).toBe(100);
     expect(r.body.rate_per_unit).toBe(4.5);
@@ -332,7 +334,7 @@ describe('exchange invoice generation', () => {
     const margin = await request(app).post(`/api/exchange-contracts/${c.id}/invoices`).set(auth(trader))
       .send({ bill_type: 'TRADING_MARGIN', invoice_date: '2026-09-08' });
     expect(margin.status).toBe(201);
-    expect(margin.body.invoice_amount).toBe(3000);
+    expect(margin.body.invoice_amount).toBe(3540);
     expect(margin.body.invoice_no).toMatch(/^SJVN\/MARGIN\/NDMC\/202609\/\d+$/);
   });
 
@@ -416,6 +418,7 @@ describe('exchange invoice generation', () => {
     const r = await request(app).post(`/api/exchange-contracts/${c.id}/invoices`).set(auth(trader))
       .send({ bill_type: 'EXCHANGE_ENERGY' });
     expect(r.status).toBe(201);
-    expect(r.body.invoice_amount).toBe(100 * 1000 * 4.5 - 100 * 1000 * 0.03);
+    // The GST on the margin retained is retained with it.
+    expect(r.body.invoice_amount).toBe(100 * 1000 * 4.5 - 100 * 1000 * 0.03 - 540);
   });
 });

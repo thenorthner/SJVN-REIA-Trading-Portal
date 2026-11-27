@@ -4,6 +4,7 @@ import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId, logAudit, isCalendarDate } from '../util.js';
 import { computeOaCharges } from '../services/oaCharges.js';
 import { reconcileOaCharges, actualsByMonth } from '../services/oaReconciliation.js';
+import { normaliseRegion } from '../services/gridRegions.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -51,7 +52,9 @@ function paramsFromBody(b = {}) {
   for (const [key, label] of [['injection_state', 'Injection state'], ['drawal_state', 'Drawal state']]) {
     if (!blank(b[key]) && !states.includes(b[key])) problems.push(`${label} ${b[key]} has no STU rate in the rate master`);
   }
-  if (!blank(b.region) && !istsRegions().includes(b.region)) problems.push(`Corridor ${b.region} has no ISTS rate in the rate master`);
+  // A corridor may arrive under a legacy name (EAST, Northern): it is the grid code that is held.
+  const region = blank(b.region) ? null : normaliseRegion(b.region);
+  if (region && !istsRegions().includes(region)) problems.push(`Corridor ${b.region} has no ISTS rate in the rate master`);
   const overrides = b.bearer_overrides && typeof b.bearer_overrides === 'object' ? b.bearer_overrides : {};
   if (Object.values(overrides).some((v) => !BEARERS.includes(v))) problems.push(`A charge is borne by ${BEARERS.join(' or ')}`);
   return {
@@ -59,7 +62,7 @@ function paramsFromBody(b = {}) {
     params: {
       quantum_mwh: qty, days, on_date: b.on_date || istToday(),
       ists_rate: istsRate, injection_state: b.injection_state || null, drawal_state: b.drawal_state || null,
-      include_ists: b.include_ists !== false, region: b.region || null, bearer_overrides: overrides,
+      include_ists: b.include_ists !== false, region, bearer_overrides: overrides,
     },
   };
 }

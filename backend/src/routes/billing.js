@@ -5,7 +5,10 @@ import { newId, isCalendarDate } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import {
   BILL_TYPES, ALL_BILL_TYPES, priceBill, raiseInvoice, billingObjection,
+  exchangeContractObjection, BILLABLE_EXCHANGE_STATUSES,
 } from '../services/billingRegister.js';
+import { refreshExchangeContractStatus } from '../services/exchangeSettlement.js';
+import { isOwnEntity, counterpartyName, GST_EXEMPTION_GROUNDS } from '../services/tradingTaxProfile.js';
 import { BOS_UNIT_MWH } from '../services/billCharges.js';
 
 // The Bill section's own API: one client-first way in to all six bills.
@@ -24,22 +27,34 @@ router.get('/meta', requireRole(...ROLE_GROUPS.TRADING_ALL), (_req, res) => {
   res.json({
     bill_types: ALL_BILL_TYPES.map((code) => ({ code, ...BILL_TYPES[code] })),
     contract_kinds: ['BILATERAL', 'EXCHANGE'],
+    // The only grounds a taxable bill may go out without GST on.
+    gst_exemption_grounds: Object.entries(GST_EXEMPTION_GROUNDS).map(([code, g]) => ({ code, label: g.label })),
   });
 });
 
-/** Every counterparty that holds a contract of either kind. */
+/**
+ * Every counterparty that holds a contract of either kind.
+ *
+ * SJVN is the trader on all of them, so it is never its own client. The list
+ * used to take COALESCE(procurer_name, counterparty), and where SJVN itself is
+ * the procurer — it buys from the generator to sell on — that put "SJVN" in the
+ * client list. The client is the first named party that is not SJVN.
+ */
 router.get('/clients', requireRole(...ROLE_GROUPS.TRADING_ALL), (_req, res) => {
-  const rows = db.prepare(`
-    SELECT client_name AS name, client_id, 'EXCHANGE' AS kind FROM exchange_contracts
-      WHERE client_name IS NOT NULL AND status != 'CANCELLED'
-    UNION
-    SELECT COALESCE(procurer_name, counterparty) AS name, client_id, 'BILATERAL' AS kind
-      FROM bilateral_transactions WHERE status != 'CANCELLED'
-  `).all();
+  const rows = [
+    ...db.prepare(`
+      SELECT client_name AS name, client_id, 'EXCHANGE' AS kind FROM exchange_contracts
+        WHERE client_name IS NOT NULL AND status != 'CANCELLED'
+    `).all(),
+    ...db.prepare(`
+      SELECT procurer_name, counterparty, client_id, 'BILATERAL' AS kind
+        FROM bilateral_transactions WHERE status != 'CANCELLED'
+    `).all().map((r) => ({ name: counterpartyName(r.procurer_name, r.counterparty), client_id: r.client_id, kind: r.kind })),
+  ];
 
   const byName = new Map();
   for (const r of rows) {
-    if (!r.name) continue;
+    if (!r.name || isOwnEntity(r.name)) continue;
     if (!byName.has(r.name)) byName.set(r.name, { name: r.name, client_id: r.client_id || null, kinds: new Set() });
     const entry = byName.get(r.name);
     entry.kinds.add(r.kind);
@@ -76,11 +91,14 @@ router.get('/contracts', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => 
     else if (client_name) { sql += ' AND (procurer_name = ? OR counterparty = ?)'; params.push(client_name, client_name); }
     sql += ' ORDER BY start_date DESC';
     for (const r of db.prepare(sql).all(...params)) {
+      // The party billed is never SJVN itself.
+      const party = counterpartyName(r.procurer_name, r.counterparty);
+      if (!party) continue;
       out.push({
         kind: 'BILATERAL',
         contract_id: r.id,
         label: r.loa_no || r.loi_contract_ref || r.id,
-        client_name: r.procurer_name || r.counterparty,
+        client_name: party,
         client_id: r.client_id,
         ppa_no: r.ppa_no,
         start_date: r.start_date,
@@ -106,6 +124,10 @@ router.get('/contracts', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => 
     else if (client_name) { sql += ' AND client_name = ?'; params.push(client_name); }
     sql += ' ORDER BY start_date DESC';
     for (const r of db.prepare(sql).all(...params)) {
+      // The stored status can lag the bids; read it fresh before saying whether
+      // the contract can be billed.
+      if (isOwnEntity(r.client_name)) continue;
+      const status = refreshExchangeContractStatus(r.id) || r.status;
       out.push({
         kind: 'EXCHANGE',
         contract_id: r.id,
@@ -115,8 +137,9 @@ router.get('/contracts', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => 
         ppa_no: r.ppa_no,
         start_date: r.start_date,
         end_date: r.end_date,
-        billable: true,
-        state: `${r.product} ${r.side} · ${r.status}`,
+        billable: BILLABLE_EXCHANGE_STATUSES.includes(status),
+        status,
+        state: `${r.product} ${r.side} · ${status}`,
       });
     }
   }
@@ -132,7 +155,10 @@ function billRequest(b) {
     from: b.from || b.start_date || null,
     to: b.to || b.end_date || null,
     options: {
+      // GST applies unless switched off with a stated zero-rating ground.
       gst_applicable: b.gst_applicable,
+      gst_exemption_ground: b.gst_exemption_ground,
+      gst_exemption_ref: b.gst_exemption_ref,
       tds_rate: b.tds_rate,
       bearer: b.bearer,
       amount: b.amount,
@@ -195,7 +221,11 @@ router.post('/preview', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     const priced = priceBill(billRequest({ ...b, from: term.from, to: term.to }));
     // Report what would stop this being raised, without refusing the preview —
     // the desk needs to see the numbers to understand why.
-    res.json({ ...priced, objection: billingObjection(priced, { allow_zero_volume: b.allow_zero_volume }) });
+    const notInForce = spec.kind === 'EXCHANGE' ? exchangeContractObjection(contract) : null;
+    res.json({
+      ...priced,
+      objection: notInForce ? { error: notInForce } : billingObjection(priced, { allow_zero_volume: b.allow_zero_volume }),
+    });
   } catch (err) {
     res.status(/not found/i.test(err.message) ? 404 : 400).json({ error: err.message });
   }
@@ -229,8 +259,11 @@ router.post('/generate', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) =
       error: `Open access is ${contract.open_access_status}; an energy bill can only be raised once it is APPROVED or PARTIAL`,
     });
   }
-  if (spec.kind === 'EXCHANGE' && contract.status === 'CANCELLED') {
-    return res.status(400).json({ error: 'This contract is CANCELLED and cannot be billed' });
+  // Only an exchange contract in force (ACTIVE, or COMPLETED for its last
+  // bills) is billable; a DRAFT one has had nothing traded under it.
+  if (spec.kind === 'EXCHANGE') {
+    const why = exchangeContractObjection(contract);
+    if (why) return res.status(400).json({ error: why });
   }
 
   let priced;

@@ -1,5 +1,6 @@
 import db from '../db/index.js';
 import { newId } from '../util.js';
+import { normaliseRegion } from './gridRegions.js';
 
 /** What a rate can be, and how it is charged. The form offers exactly these. */
 export const RATE_CATEGORIES = ['ISTS', 'STU', 'RLDC', 'SLDC', 'NOAR_FEE', 'OPERATING', 'EXCHANGE_FEE'];
@@ -26,8 +27,8 @@ const SEED_RATES = [
   { rate_category: 'STU', charge_name: 'Gujarat STU', region: 'GUJARAT', rate_value: 214.8, unit: 'Rs/MWh' },
   { rate_category: 'STU', charge_name: 'Sikkim STU', region: 'SIKKIM', rate_value: 248.6, unit: 'Rs/MWh' },
   { rate_category: 'STU', charge_name: 'Himachal Pradesh STU', region: 'HIMACHAL_PRADESH', rate_value: 327.4, unit: 'Rs/MWh' },
-  { rate_category: 'RLDC', charge_name: 'ERLDC', region: 'EAST', rate_value: 1000, unit: 'Rs/day' },
-  { rate_category: 'RLDC', charge_name: 'NRLDC', region: 'NORTH', rate_value: 1000, unit: 'Rs/day' },
+  { rate_category: 'RLDC', charge_name: 'ERLDC', region: 'ER', rate_value: 1000, unit: 'Rs/day' },
+  { rate_category: 'RLDC', charge_name: 'NRLDC', region: 'NR', rate_value: 1000, unit: 'Rs/day' },
   { rate_category: 'RLDC', charge_name: 'RLDC Fee', region: 'ALL', rate_value: 1000, unit: 'Rs/day' },
   { rate_category: 'SLDC', charge_name: 'West Bengal SLDC', region: 'WEST_BENGAL', rate_value: 1000, unit: 'Rs/day' },
   { rate_category: 'SLDC', charge_name: 'Delhi SLDC', region: 'DELHI', rate_value: 1000, unit: 'Rs/day' },
@@ -85,6 +86,8 @@ export function getEffectiveRate(chargeName, onDate, region) {
     ORDER BY effective_from DESC
   `).all(chargeName, d, d);
   if (!rows.length) return null;
+  // EAST, Eastern, ER: one corridor however it was asked for.
+  region = normaliseRegion(region);
   if (region) {
     const exact = rows.find((r) => r.region === region);
     if (exact) return exact;

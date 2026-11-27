@@ -11,6 +11,7 @@ import {
 } from '../regulatoryApprovals.js';
 import { seedEntityAliases, resolveEntityByName, addAlias } from '../services/entityResolver.js';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { entityVisibleTo, isCounterparty } from '../services/counterpartyScope.js';
@@ -138,7 +139,7 @@ const storage = multer.diskStorage({
 // A logo or a signature is a small image. Without a cap, one authenticated
 // user can stream a file of any size into uploads/ until the disk is full,
 // and a full disk stops SQLite from writing — that is, it stops the platform.
-const upload = multer({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = sizedUpload({ storage, limits: { fileSize: 5 * 1024 * 1024 } });
 
 const router = Router();
 router.use(requireAuth);

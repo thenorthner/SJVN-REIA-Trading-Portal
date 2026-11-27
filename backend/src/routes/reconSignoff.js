@@ -27,6 +27,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import XLSX from 'xlsx';
 import db from '../db/index.js';
 import { requireAuth, ROLE_GROUPS, counterpartySide } from '../middleware/auth.js';
@@ -71,7 +72,7 @@ const COUNTERPARTY_SIGNABLE = ['PENDING_SIGN_OFF', 'AUTO_MATCHED'];
 const TRADING_DESK = ['TRADING_USER', 'TRADING_ADMIN'];
 const isTradingClientStatement = (recon) => recon.scope === 'TRADING_CLIENT' || recon.counterparty_role === 'TRADING_CLIENT';
 const offlineDir = process.env.SJVN_RECON_DOC_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '../../uploads/recon-offline');
-const offlineUpload = multer({
+const offlineUpload = sizedUpload({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => { fs.mkdirSync(offlineDir, { recursive: true }); cb(null, offlineDir); },
     filename: (_req, file, cb) => cb(null, `${Date.now()}-${String(file.originalname).replace(/[^a-zA-Z0-9._-]/g, '_')}`),

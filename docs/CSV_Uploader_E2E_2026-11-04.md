@@ -108,3 +108,17 @@ The first four share one form (`CsvUploaderForm.jsx`) and one route (`/api/csv-u
    - An MMR upload creates no `documents` row, unlike the fetch.
    - The Implemented Schedule summary picks out hand-punched rows by name.
    - No frontend unit tests were added for the four rewritten screens.
+
+---
+
+## Open items closed — 27 November 2026
+
+| Open item | What it does now |
+|---|---|
+| 1. Portfolio IDs not checked | A Charges upload names its exchange (IEX / PXIL / HPX dropdown). Every portfolio in the file must be that exchange's portfolio of a client on Update Portfolio ID (`client_exchange_portfolios`, case ignored). Otherwise the whole file is refused, each such line named. The loaded line keeps the master's spelling and the client. |
+| 2. Charges register has no screen, billing ignores it | **Exchange Charges Register** (`/uploader/charges-register`, CSV File Uploader menu): month and exchange filters, totals by portfolio and head, day-by-day lines, and the bills priced off each upload. The Exchange Open Access bill uses the uploaded charges for the contract's client portfolios over the bill period. An uploaded Exchange Fee replaces the rate-master fee. Uploaded Transmission Charges replace the computed ISTS/STU legs, and uploaded SLDC Charges replace the SLDC legs. Clearing, Wheeling and Other charges are added as their own lines. |
+| 3. RLDC schedules do not feed billing | The bilateral settlement takes each block's energy from the latest uploaded revision of the RLDC schedule for the transaction's approval (`noar_contract_no`, else `loa_no`), using the buyer's MW. It falls back to the metered actual, then to the schedule. A Provisional or Revised schedule moves the energy but does not make the bill final. |
+| 4. No undo | **Withdraw** on the recent-uploads list (desk only, reason of at least 10 characters): the upload's rows are removed, and the upload stays as CANCELLED with who, when and why (audited as CSV_UPLOAD_WITHDRAWN). Withdrawal is refused (409, listing the invoices) while any bill in force was priced off the upload, because its breakup names the upload ids. It is also refused for MMR uploads, which are corrected by uploading the right workbook. Rows that an upload replaced are not restored. |
+| 7. Old CEA region rows / 10 MB message / MMR document | The October 2026 region rows at 0 MW were removed, and a migration removes them on other databases. The loader skips region, total and All-India rows whatever figure they carry. The size refusal names the limit of the route that refused the file (15 MB for CSV, MMR and CEA uploads). An MMR upload is filed in the document manager as CERC MMC Report YYYY-MM, adding a new version for a month already filed. |
+
+Tests: `backend/tests/csvUploadOpenItems.test.js`, `backend/tests/csvUploads.test.js`, `frontend/src/pages/trading/csvUploaderOpenItems.test.jsx`.

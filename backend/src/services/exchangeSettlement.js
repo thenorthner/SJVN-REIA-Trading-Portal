@@ -1,7 +1,9 @@
 import db from '../db/index.js';
 import { dropBilledOnce, gstBase } from './billCharges.js';
+import { resolveGst } from './tradingTaxProfile.js';
 import { computeOaCharges } from './oaCharges.js';
 import { getEffectiveRate } from './rateMaster.js';
+import { uploadedExchangeCharges, portfoliosFor } from './uploadedBillingSources.js';
 
 // Settlement for a power-exchange client agreement: turn the bid blocks the
 // exchange actually cleared into a billable position for a supply period, then
@@ -149,7 +151,23 @@ export function computeExchangeSettlement({ contract_id, from = null, to = null 
   // Which exchange the volume actually cleared on; a contract's bids sit on one.
   const exchangeName = bids[0]?.exchange || 'IEX';
   const feeDate = cleared.period_from || contract.start_date;
-  const fee = exchangeFeeFor(exchangeName, cleared.cleared_mwh, feeDate);
+  let fee = exchangeFeeFor(exchangeName, cleared.cleared_mwh, feeDate);
+
+  // What the exchange itself billed for the client's portfolios, where the desk
+  // has uploaded it. The exchange's own invoice is the fact; the rate master is
+  // only an estimate of it, so an uploaded fee takes the computed one's place.
+  const chargesFrom = from || cleared.period_from;
+  const chargesTo = to || cleared.period_to;
+  const uploaded = shareOfUploadedCharges(contract, exchangeName, cleared.cleared_mwh, chargesFrom, chargesTo, uploadedExchangeCharges({
+    client_id: contract.client_id,
+    exchange: exchangeName,
+    portfolio_id: contract.portfolio_id,
+    from: chargesFrom,
+    to: chargesTo,
+  }));
+  if (uploaded && uploaded.by_head['Exchange Fee'] != null) {
+    fee = { charge: fee.charge, rate: null, amount: rupees(uploaded.by_head['Exchange Fee']), warning: null, source: 'UPLOADED' };
+  }
 
   return {
     contract_id: contract.id,
@@ -164,6 +182,7 @@ export function computeExchangeSettlement({ contract_id, from = null, to = null 
       avg_clearing_price: cleared.avg_clearing_price,
       trading_margin_per_unit: marginRate,
       exchange_fee_rate: fee.rate,
+      exchange_fee_source: fee.source || 'RATE_MASTER',
     },
     money: {
       // Value of the cleared energy at the market clearing price.
@@ -175,7 +194,56 @@ export function computeExchangeSettlement({ contract_id, from = null, to = null 
       // the direction the contract runs.
       client_energy_position: isBuy ? cleared.cleared_value + marginValue : cleared.cleared_value - marginValue,
     },
-    warnings: [...cleared.warnings, fee.warning].filter(Boolean),
+    // The exchange's charges as uploaded, by head, and the uploads they came
+    // from: a bill priced off them names them, so they cannot be withdrawn
+    // from under it.
+    uploaded_charges: uploaded,
+    uploaded_sources: uploaded ? { charges_upload_ids: uploaded.upload_ids } : null,
+    warnings: [...cleared.warnings, fee.warning, uploaded?.share_warning].filter(Boolean),
+  };
+}
+
+/**
+ * The part of a portfolio's uploaded charges that falls to one contract.
+ *
+ * The exchange bills a portfolio, not a contract, and one client often trades
+ * several products (DAM and RTM, say) under one portfolio. Each of those
+ * contracts' open-access bills reading the whole portfolio's charges would bill
+ * them once per contract. They are shared among the contracts trading under
+ * the same portfolio by the volume each cleared on that exchange over the
+ * period: the exchange's fee and the transmission and SLDC charges it recovers
+ * on collective transactions are levied per MWh cleared, so a contract's share
+ * of the volume is its share of the charge. With nothing cleared by any of
+ * them, the contracts share equally.
+ */
+function shareOfUploadedCharges(contract, exchangeName, ownMwh, from, to, uploaded) {
+  if (!uploaded) return null;
+  const mine = new Set(uploaded.portfolios);
+  const sharers = db.prepare(`
+    SELECT * FROM exchange_contracts WHERE client_id = ? AND id <> ? AND IFNULL(status, '') <> 'DRAFT'
+  `).all(contract.client_id, contract.id)
+    .filter((c) => portfoliosFor(c.client_id, exchangeName, c.portfolio_id).some((p) => mine.has(p)))
+    .map((c) => ({
+      contract_id: c.id,
+      product: c.product,
+      cleared_mwh: summariseClearedBids(
+        bidsForContract(c, from, to).filter((b) => (b.exchange || 'IEX') === exchangeName),
+      ).cleared_mwh,
+    }));
+  if (!sharers.length) return { ...uploaded, share: 1, shared_with: [] };
+  const own = num(ownMwh);
+  const total = own + sharers.reduce((a, c) => a + num(c.cleared_mwh), 0);
+  const share = total > 0 ? own / total : 1 / (sharers.length + 1);
+  const byHead = {};
+  for (const [head, amount] of Object.entries(uploaded.by_head)) byHead[head] = Math.round(amount * share * 100) / 100;
+  const pct = Math.round(share * 10000) / 100;
+  return {
+    ...uploaded,
+    by_head: byHead,
+    portfolio_by_head: uploaded.by_head,
+    share,
+    shared_with: sharers,
+    share_warning: `The charges ${exchangeName} billed for ${uploaded.portfolios.join(', ')} are shared with ${sharers.map((c) => `${c.contract_id} (${c.product})`).join(', ')} by the volume each cleared; this contract bears ${pct}%`,
   };
 }
 
@@ -234,6 +302,10 @@ function marginBillLines(contract, s) {
   return lines;
 }
 
+// The uploaded heads that become a line of their own on the open-access bill.
+// The exchange fee has its own line above, priced either way.
+const UPLOADED_PASS_THROUGH_HEADS = ['Clearing Charges', 'Transmission Charges', 'Wheeling Charges', 'SLDC Charges', 'Other Charges'];
+
 function oaBillLines(contract, s, opts) {
   // Exchange-cleared energy still has to be wheeled, so it carries the same
   // open-access legs as a bilateral trade, plus the exchange's own fee.
@@ -249,11 +321,25 @@ function oaBillLines(contract, s, opts) {
   });
 
   const bearer = String(opts.bearer || 'BUYER').toUpperCase();
-  const items = bearer === 'ALL' ? oa.line_items : oa.line_items.filter((i) => i.bearer === bearer);
+  let items = bearer === 'ALL' ? oa.line_items : oa.line_items.filter((i) => i.bearer === bearer);
+
+  // Charges the exchange billed for the client's portfolios, uploaded by the
+  // desk, stand in for the rate-master estimate of the same charge: in a
+  // collective transaction the exchange pays the transmission and SLDC charges
+  // and recovers them from its members, so its figure is the one passed on.
+  // They are this client's portfolio's own, so they are not split by bearer.
+  const up = s.uploaded_charges?.by_head || {};
+  if (up['Transmission Charges'] != null) items = items.filter((i) => i.category !== 'ISTS' && i.category !== 'STU');
+  if (up['SLDC Charges'] != null) items = items.filter((i) => i.category !== 'SLDC');
   const lines = items.map((i) => line(i.charge, i.basis, i.quantum_mwh ?? i.days ?? 1, i.rate, i.amount));
 
   if (s.money.exchange_fee) {
-    lines.push(line(`${s.exchange} transaction fee`, 'Rs/MWh', s.cleared.cleared_mwh, s.rates.exchange_fee_rate, s.money.exchange_fee));
+    lines.push(s.rates.exchange_fee_source === 'UPLOADED'
+      ? line(`${s.exchange} transaction fee (as billed by ${s.exchange})`, 'lump sum', null, null, s.money.exchange_fee)
+      : line(`${s.exchange} transaction fee`, 'Rs/MWh', s.cleared.cleared_mwh, s.rates.exchange_fee_rate, s.money.exchange_fee));
+  }
+  for (const head of UPLOADED_PASS_THROUGH_HEADS) {
+    if (up[head]) lines.push(line(`${head} (as billed by ${s.exchange})`, 'lump sum', null, null, up[head]));
   }
   return { lines, warnings: oa.warnings };
 }
@@ -290,8 +376,12 @@ export function buildExchangeInvoice({ contract_id, bill_type, from = null, to =
   warnings = [...warnings, ...once.warnings];
 
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-  const gstApplicable = Boolean(options.gst_applicable);
-  const gst = gstApplicable ? rupees(gstBase(bill_type === 'EXCHANGE_ENERGY', lines) * GST_RATE) : 0;
+  // GST is charged by default on the taxable lines; switching it off needs a
+  // zero-rating ground and its LUT reference (see tradingTaxProfile.js).
+  const taxable = gstBase(bill_type === 'EXCHANGE_ENERGY', lines);
+  const gstChoice = resolveGst(options, taxable);
+  const gstApplicable = gstChoice.applicable && taxable !== 0;
+  const gst = gstChoice.applicable ? rupees(taxable * GST_RATE) : 0;
   const invoiceAmount = subtotal + gst;
 
   const tdsPct = options.tds_rate != null ? num(options.tds_rate) : DEFAULT_TDS_PCT[bill_type];
@@ -309,6 +399,8 @@ export function buildExchangeInvoice({ contract_id, bill_type, from = null, to =
     rate_per_unit: bill_type === 'EXCHANGE_ENERGY' ? settlement.rates.avg_clearing_price : null,
     subtotal,
     gst_applicable: gstApplicable,
+    gst_exemption_ground: gstChoice.ground,
+    gst_exemption_ref: gstChoice.ref,
     gst_amount: gst,
     invoice_amount: invoiceAmount,
     tds_rate: tdsPct,

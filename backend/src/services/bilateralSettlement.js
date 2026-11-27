@@ -1,8 +1,10 @@
 import db from '../db/index.js';
 import { computeOaCharges } from './oaCharges.js';
 import { dropBilledOnce, gstBase } from './billCharges.js';
+import { resolveGst, counterpartyName } from './tradingTaxProfile.js';
 import { getEffectiveRate } from './rateMaster.js';
 import { rateSegments, splitSets, sharesOn } from './bilateralRevisions.js';
+import { uploadedScheduleFor, blockKey } from './uploadedBillingSources.js';
 
 // Settlement for a bilateral open-access transaction: turn the 15-minute
 // schedule blocks into a billable quantum for a supply period, then price the
@@ -41,7 +43,27 @@ function scheduleRows(transactionId, from, to) {
   if (from) { sql += ' AND schedule_date >= ?'; params.push(from); }
   if (to) { sql += ' AND schedule_date <= ?'; params.push(to); }
   sql += ' ORDER BY schedule_date, time_block';
-  return db.prepare(sql).all(...params);
+  const rows = db.prepare(sql).all(...params);
+
+  // The RLDC's implemented schedule, where the desk has uploaded it, is the
+  // energy the account is drawn on: its latest revision for the day takes the
+  // place of the block's own actual. The approval is the one the Implemented
+  // Schedule report files this transaction's punches under.
+  const tx = db.prepare('SELECT noar_contract_no, loa_no FROM bilateral_transactions WHERE id = ?').get(transactionId);
+  const uploaded = uploadedScheduleFor(tx?.noar_contract_no || tx?.loa_no, from, to);
+  if (!uploaded.size) return rows;
+  return rows.map((r) => {
+    const up = uploaded.get(blockKey(r.schedule_date, r.time_block));
+    if (!up) return r;
+    return {
+      ...r,
+      actual_mw: up.mw,
+      // A provisional or revised RLDC schedule moves the energy but does not by
+      // itself make the bill final; a metered actual already there still does.
+      rldc_final: up.is_final || r.actual_mw != null,
+      rldc_upload_id: up.upload_id,
+    };
+  });
 }
 
 /**
@@ -53,7 +75,7 @@ function dayBuckets(rows) {
   for (const r of rows) {
     if (!days.has(r.schedule_date)) {
       days.set(r.schedule_date, {
-        date: r.schedule_date, blocks: 0, metered_blocks: 0, unpriced_deviation_blocks: 0,
+        date: r.schedule_date, blocks: 0, metered_blocks: 0, rldc_blocks: 0, unpriced_deviation_blocks: 0,
         scheduled_mwh: 0, curtailed_mwh: 0, delivered_mwh: 0, dsm_penalty: 0,
       });
     }
@@ -62,7 +84,8 @@ function dayBuckets(rows) {
     const scheduled = Math.max(0, num(r.approved_mw) - curtailed);
     const metered = r.actual_mw != null;
     d.blocks += 1;
-    if (metered) d.metered_blocks += 1;
+    if (r.rldc_upload_id) d.rldc_blocks += 1;
+    if (metered && r.rldc_final !== false) d.metered_blocks += 1;
     const delivered = metered ? Math.max(0, num(r.actual_mw)) : scheduled;
     d.scheduled_mwh += scheduled * BLOCK_HOURS;
     d.curtailed_mwh += curtailed * BLOCK_HOURS;
@@ -85,11 +108,12 @@ function dayBuckets(rows) {
  */
 function energyOver(days, factorOf = () => 1, from = null, to = null) {
   let scheduled = 0; let curtailed = 0; let delivered = 0; let dsm = 0;
-  let blocks = 0; let metered = 0; let unpriced = 0;
+  let blocks = 0; let metered = 0; let unpriced = 0; let rldc = 0;
   const dates = [];
   for (const d of days) {
     blocks += d.blocks;
     metered += d.metered_blocks;
+    rldc += d.rldc_blocks || 0;
     unpriced += d.unpriced_deviation_blocks;
     const f = factorOf(d.date);
     if (!f) continue;
@@ -102,6 +126,8 @@ function energyOver(days, factorOf = () => 1, from = null, to = null) {
   return {
     blocks,
     metered_blocks: metered,
+    // Blocks whose energy is the RLDC's uploaded implemented schedule.
+    rldc_schedule_blocks: rldc,
     // A bill is final only once every block in the period has metered data.
     is_final: blocks > 0 && metered === blocks,
     days: dates.length,
@@ -169,7 +195,9 @@ export function computeBilateralSettlement({ transaction_id, from = null, to = n
   const tx = db.prepare('SELECT * FROM bilateral_transactions WHERE id = ?').get(transaction_id);
   if (!tx) throw new Error('Bilateral transaction not found');
 
-  const days = dayBuckets(scheduleRows(tx.id, from, to));
+  const rows = scheduleRows(tx.id, from, to);
+  const days = dayBuckets(rows);
+  const rldcUploadIds = [...new Set(rows.map((r) => r.rldc_upload_id).filter(Boolean))];
   const sets = splitSets(tx.id);
   // Before the first split, and on a transaction never split, the power is the
   // transaction's own buyer's.
@@ -286,6 +314,9 @@ export function computeBilateralSettlement({ transaction_id, from = null, to = n
       dsm_penalty_amount: energy.dsm_penalty_amount,
     },
     split,
+    // The RLDC schedule uploads this settlement's energy came from, so a bill
+    // priced off them can be traced to them and they cannot be withdrawn under it.
+    uploaded_sources: rldcUploadIds.length ? { rldc_schedule_upload_ids: rldcUploadIds } : null,
   };
 }
 
@@ -439,10 +470,14 @@ export function buildBilateralInvoice({ transaction_id, bill_type, from = null, 
   warnings = [...warnings, ...once.warnings];
 
   const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-  const gstApplicable = Boolean(options.gst_applicable);
-  // Every line of a bilateral energy bill is energy, which is exempt (HSN 2716).
-  const gst = gstApplicable ? rupees(gstBase(bill_type === 'BILATERAL_ENERGY', lines) * GST_RATE) : 0;
-  if (gstApplicable && bill_type === 'BILATERAL_ENERGY') {
+  // Every line of a bilateral energy bill is energy, which is exempt (HSN 2716),
+  // so its taxable base is nil. On the fee bills GST is charged by default;
+  // switching it off needs a zero-rating ground and its LUT reference.
+  const taxable = gstBase(bill_type === 'BILATERAL_ENERGY', lines);
+  const gstChoice = resolveGst(options, taxable);
+  const gstApplicable = gstChoice.applicable && taxable !== 0;
+  const gst = gstChoice.applicable ? rupees(taxable * GST_RATE) : 0;
+  if (options.gst_applicable === true && bill_type === 'BILATERAL_ENERGY') {
     warnings = [...warnings, 'Electricity is exempt from GST (HSN 2716), so no GST is charged on an energy bill'];
   }
   const invoiceAmount = subtotal + gst;
@@ -461,13 +496,20 @@ export function buildBilateralInvoice({ transaction_id, bill_type, from = null, 
     transaction_id: tx.id,
     bill_type,
     buyer: settlement.buyer,
-    client_name: options.client_name || settlement.buyer || tx.procurer_name || tx.counterparty,
+    // The bill is addressed to the first named party that is not SJVN: where
+    // SJVN is itself the procurer (it buys to sell on), the buyer field is SJVN
+    // and the bill went to SJVN. The Bill screen lists the other party as the
+    // client; the raised bill now says the same.
+    client_name: counterpartyName(options.client_name, settlement.buyer, tx.procurer_name, tx.counterparty)
+      || options.client_name || settlement.buyer || tx.procurer_name || tx.counterparty,
     supply_from_date: settlement.energy.period_from,
     supply_to_date: settlement.energy.period_to,
     quantum_mwh: settlement.energy.delivered_mwh,
     rate_per_unit: bill_type === 'BILATERAL_ENERGY' ? settlement.rates.sale_rate_per_unit : null,
     subtotal,
     gst_applicable: gstApplicable,
+    gst_exemption_ground: gstChoice.ground,
+    gst_exemption_ref: gstChoice.ref,
     gst_amount: gst,
     invoice_amount: invoiceAmount,
     tds_rate: tdsPct,

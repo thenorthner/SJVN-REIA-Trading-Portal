@@ -4,6 +4,7 @@
  */
 import { Router } from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { secureLogAudit } from '../auditEngine.js';
@@ -22,7 +23,7 @@ const PLATFORMS = ['IEX', 'PXIL', 'HPX'];
 
 // Held in memory: the report is a session's worth of trades, not a bulk file,
 // and nothing needs the bytes after they are parsed.
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const parseUpload = (row) => (row ? {
   ...row,

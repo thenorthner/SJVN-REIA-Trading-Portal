@@ -228,7 +228,10 @@ describe('bilateral invoice generation', () => {
     const sldc = await request(app).post(`/api/bilateral/${tx.id}/invoices`).set(auth(trader))
       .send({ bill_type: 'BILATERAL_SLDC', invoice_date: '2026-09-08' });
     expect(sldc.status).toBe(201);
-    expect(sldc.body.invoice_amount).toBe(5000);
+    // ₹5,000 consent fee + GST at 18%: a fee bill is taxable by default
+    // (tradingTaxProfile.resolveGst); only electricity is exempt.
+    expect(sldc.body.invoice_amount).toBe(5900);
+    expect(sldc.body.gst_amount).toBe(900);
     expect(sldc.body.invoice_no).toMatch(/^SJVN\/BILAT\/SLDC\/NEW\/202609\/\d+$/);
   });
 
@@ -304,7 +307,7 @@ describe('bilateral invoice generation', () => {
     const r = await request(app).post(`/api/bilateral/${tx.id}/invoices`).set(auth(trader))
       .send({ bill_type: 'BILATERAL_SLDC', from: '2027-01-01', to: '2027-01-31', allow_zero_volume: true });
     expect(r.status).toBe(201);
-    expect(r.body.invoice_amount).toBe(5000);
+    expect(r.body.invoice_amount).toBe(5900); // ₹5,000 fee + 18% GST
   });
 
   it('records the settled volume back onto the transaction', async () => {

@@ -1201,7 +1201,10 @@ router.get('/:id/settlement', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res
         from: from || null,
         to: to || null,
         options: {
-          gst_applicable: req.query.gst_applicable === 'true',
+          // GST applies unless the query switches it off with a stated ground.
+          gst_applicable: req.query.gst_applicable === 'false' ? false : undefined,
+          gst_exemption_ground: req.query.gst_exemption_ground,
+          gst_exemption_ref: req.query.gst_exemption_ref,
           bearer: req.query.bearer,
           buyer: req.query.buyer || null,
         },
@@ -1260,6 +1263,8 @@ router.post('/:id/invoices', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, re
       to: b.to || null,
       options: {
         gst_applicable: b.gst_applicable,
+        gst_exemption_ground: b.gst_exemption_ground,
+        gst_exemption_ref: b.gst_exemption_ref,
         tds_rate: b.tds_rate,
         bearer: b.bearer,
         amount: b.amount,

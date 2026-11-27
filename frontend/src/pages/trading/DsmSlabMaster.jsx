@@ -9,9 +9,12 @@ import { useUrlState } from '../../lib/useUrlState.js';
 // Deviation (DSM) charge slabs.
 //
 // The band structure ships empty on purpose: a deviation charge is only as good
-// as the notified rate behind it, so a band cannot price a bill until someone
-// has entered that rate and marked the row verified. The readiness strip at the
-// top is how the desk sees what is still missing before it bills a period.
+// as the notified rate behind it, so a band cannot price a bill until one desk
+// user has entered that rate with its notification and another has verified it
+// (maker-checker, 26-Nov-2026). A verified rate is never edited: a new rate is
+// a revision from a later date, verified the same way, and the earlier version
+// keeps pricing the days before it. The readiness strip at the top is how the
+// desk sees what is still missing before it bills a period.
 
 const SIDES = ['OVER', 'UNDER', 'BOTH'];
 const SIDE_LABEL = { OVER: 'Over-injection', UNDER: 'Under-injection', BOTH: 'Either side' };
@@ -30,7 +33,7 @@ const FREQ_MAX = 55;
 const isNum = (v) => v !== '' && v != null && Number.isFinite(Number(v));
 
 /** Every problem with a slab's numbers at once. */
-function slabProblems(f, { basis, verifying }) {
+function slabProblems(f, { basis }) {
   const found = [];
   for (const [key, label] of [['freq_from_hz', 'Frequency from'], ['freq_to_hz', 'Frequency to']]) {
     if (f[key] === undefined || f[key] === '') continue;
@@ -39,11 +42,24 @@ function slabProblems(f, { basis, verifying }) {
   if (isNum(f.freq_from_hz) && isNum(f.freq_to_hz) && Number(f.freq_to_hz) <= Number(f.freq_from_hz)) found.push('Frequency to must be above frequency from.');
   if (f.charge_value !== '' && (!isNum(f.charge_value) || Number(f.charge_value) < 0)) found.push(`${basis === 'FLAT' ? 'The rate' : 'The percentage'} must be a number, not below zero.`);
   if (f.cap_paise_per_kwh !== '' && (!isNum(f.cap_paise_per_kwh) || Number(f.cap_paise_per_kwh) < 0)) found.push('The cap must be a number, not below zero.');
-  if (verifying && f.charge_value === '') found.push('A band cannot be verified without its rate.');
-  if (verifying && !String(f.source_note || '').trim()) found.push('Name the notification the rate was verified against.');
   return found;
 }
 const SEED_NOTE_PREFIX = 'Band structure only';
+/** A notification reference the checker can look up: not blank, not the seed's placeholder. */
+const namesNotification = (note) => String(note || '').trim().length >= 3 && !String(note).trim().startsWith(SEED_NOTE_PREFIX);
+const dayAfter = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+
+/**
+ * Whether this user entered the slab's rate, and so may not verify it. The id
+ * decides; a row from before the id was kept falls back to the name, as the
+ * server does (routes/dsmCharges.js).
+ */
+export function enteredByMe(row, user) {
+  if (!row || !user) return false;
+  if (row.rate_entered_by_id) return row.rate_entered_by_id === user.id;
+  const name = row.rate_entered_by || (row.created_by !== 'SYSTEM_SEED' ? row.created_by : null);
+  return !!name && name === user.name;
+}
 /** A band reads as a range, with the open ends spelled out. */
 function bandLabel(r) {
   if (r.freq_from_hz == null && r.freq_to_hz == null) return 'Any frequency';
@@ -72,7 +88,11 @@ export default function DsmSlabMaster() {
   const [showNew, setShowNew] = useState(false);
   const [newSlab, setNewSlab] = useState(EMPTY_SLAB);
   const [editing, setEditing] = useState(null);
-  const [edit, setEdit] = useState({ charge_value: '', cap_paise_per_kwh: '', is_verified: 0, source_note: '' });
+  const [edit, setEdit] = useState({ charge_value: '', cap_paise_per_kwh: '', source_note: '' });
+  const [revising, setRevising] = useState(null);
+  const [revision, setRevision] = useState({ charge_value: '', cap_paise_per_kwh: '', effective_from: '', source_note: '' });
+  const [returning, setReturning] = useState(null);
+  const [returnReason, setReturnReason] = useState('');
 
   const [preview, setPreview] = useState(EMPTY_PREVIEW);
   const [previewResult, setPreviewResult] = useState(null);
@@ -99,7 +119,6 @@ export default function DsmSlabMaster() {
     setEdit({
       charge_value: row.charge_value ?? '',
       cap_paise_per_kwh: row.cap_paise_per_kwh ?? '',
-      is_verified: row.is_verified,
       // The seeded placeholder is not a notification: open with the field empty so it has to be named.
       source_note: String(row.source_note || '').startsWith(SEED_NOTE_PREFIX) ? '' : (row.source_note || ''),
     });
@@ -112,27 +131,81 @@ export default function DsmSlabMaster() {
 
   async function submitEdit(e) {
     e.preventDefault();
-    const found = slabProblems(edit, { basis: editing.charge_basis, verifying: Number(edit.is_verified) === 1 });
-    if (edit.charge_value === '' && !found.length) found.push('Enter the rate.');
+    const found = slabProblems(edit, { basis: editing.charge_basis });
+    if (edit.charge_value === '') found.unshift('Enter the rate.');
+    // The maker names the notification; the checker verifies the rate against it.
+    if (!namesNotification(edit.source_note)) found.push('Name the notification the rate comes from, so another desk user can verify it.');
     if (found.length) return setPopup({ title: 'Before this band can be saved', items: found });
     try {
       await api.dsmSlabs.update(editing.id, {
-        charge_value: edit.charge_value === '' ? null : Number(edit.charge_value),
+        charge_value: Number(edit.charge_value),
         cap_paise_per_kwh: edit.cap_paise_per_kwh === '' ? null : Number(edit.cap_paise_per_kwh),
-        is_verified: Number(edit.is_verified) === 1 ? 1 : 0,
-        // Left blank, the band keeps the note it has.
-        source_note: edit.source_note.trim() || undefined,
+        source_note: edit.source_note.trim(),
       });
       setEditing(null); load();
-      setPopup({ tone: 'success', title: 'Band saved', message: Number(edit.is_verified) === 1 ? 'It now prices deviations in its band.' : 'It stays unverified, so deviations in it are left unpriced until someone verifies it.' });
+      setPopup({ tone: 'success', title: 'Rate saved for checking', message: 'Another desk user verifies it against the notification. Until then deviations in this band are left unpriced.' });
     } catch (err) {
       refused('Not saved', err);
     }
   }
 
+  async function verify(row) {
+    try {
+      await api.dsmSlabs.verify(row.id);
+      load();
+      setPopup({ tone: 'success', title: 'Rate verified', message: row.supersedes_id ? `It prices this band from ${fmtDate(row.effective_from)}; the earlier version keeps the days before.` : 'It now prices deviations in its band.' });
+    } catch (err) {
+      refused('Not verified', err);
+    }
+  }
+
+  async function submitReturn(e) {
+    e.preventDefault();
+    if (returnReason.trim().length < 3) return setPopup({ title: 'Say what does not match the notification', message: 'The desk user who entered the rate reads this.' });
+    try {
+      await api.dsmSlabs.sendBack(returning.id, returnReason.trim());
+      setReturning(null); setReturnReason(''); load();
+      setPopup({ tone: 'success', title: 'Sent back', message: 'The rate stays unverified until it is corrected and checked again.' });
+    } catch (err) {
+      refused('Not sent back', err);
+    }
+  }
+
+  function openRevise(row) {
+    setRevising(row);
+    setRevision({ charge_value: '', cap_paise_per_kwh: row.cap_paise_per_kwh ?? '', effective_from: '', source_note: '' });
+  }
+
+  function revisionProblems() {
+    const found = slabProblems(revision, { basis: revising.charge_basis });
+    if (revision.charge_value === '') found.unshift(`Enter the new ${revising.charge_basis === 'FLAT' ? 'rate' : 'percentage'}.`);
+    if (!revision.effective_from) found.push('Enter the date the new rate takes effect.');
+    else if (revision.effective_from <= revising.effective_from) found.push(`The new rate has to start after ${fmtDate(revising.effective_from)}, when the version it replaces starts.`);
+    if (!namesNotification(revision.source_note)) found.push('Name the notification the new rate comes from.');
+    return found;
+  }
+
+  async function submitRevise(e) {
+    e.preventDefault();
+    const found = revisionProblems();
+    if (found.length) return setPopup({ title: 'Before this revision can be saved', items: found });
+    try {
+      await api.dsmSlabs.revise(revising.id, {
+        charge_value: Number(revision.charge_value),
+        cap_paise_per_kwh: revision.cap_paise_per_kwh === '' ? null : Number(revision.cap_paise_per_kwh),
+        effective_from: revision.effective_from,
+        source_note: revision.source_note.trim(),
+      });
+      setRevising(null); load();
+      setPopup({ tone: 'success', title: 'Revision saved for checking', message: `Once another desk user verifies it, it prices from ${fmtDate(revision.effective_from)}. Until then the verified rate keeps pricing.` });
+    } catch (err) {
+      refused('Not revised', err);
+    }
+  }
+
   async function submitNew(e) {
     e.preventDefault();
-    const found = slabProblems(newSlab, { basis: newSlab.charge_basis, verifying: false });
+    const found = slabProblems(newSlab, { basis: newSlab.charge_basis });
     if (!newSlab.slab_name.trim()) found.unshift('Name the slab.');
     if (!newSlab.effective_from) found.push('Enter the date the slab takes effect.');
     if (found.length) return setPopup({ title: 'Before this slab can be added', items: found });
@@ -148,7 +221,7 @@ export default function DsmSlabMaster() {
       if (body.charge_basis === 'FLAT') body.reference_price_key = null;
       await api.dsmSlabs.create(body);
       setShowNew(false); setNewSlab(EMPTY_SLAB); load();
-      setPopup({ tone: 'success', title: `${newSlab.slab_name.trim()} added`, message: 'It cannot price a deviation until its rate is entered and verified.' });
+      setPopup({ tone: 'success', title: `${newSlab.slab_name.trim()} added`, message: 'It cannot price a deviation until its rate is entered and another desk user verifies it.' });
     } catch (err) {
       refused('Not added', err);
     }
@@ -174,6 +247,45 @@ export default function DsmSlabMaster() {
     }
   }
 
+  // A verified version with a revision after it is not revised again; the latest version is.
+  const revisedIds = new Set(slabs.filter(r => r.supersedes_id && r.is_active).map(r => r.supersedes_id));
+
+  function statusOf(r) {
+    if (r.is_verified) {
+      return <span><Badge type="success">Verified</Badge>{r.verified_by && <div style={{ fontSize: 15, color: 'var(--text-muted)' }}>by {r.verified_by}</div>}</span>;
+    }
+    if (r.charge_value == null) return <Badge type="danger">Cannot price</Badge>;
+    return (
+      <span>
+        <Badge type="warning">{r.supersedes_id ? `Revision v${r.version_no || 2} awaiting check` : 'Awaiting check'}</Badge>
+        {r.rate_entered_by && <div style={{ fontSize: 15, color: 'var(--text-muted)' }}>entered by {r.rate_entered_by}</div>}
+        {r.returned_note && <div style={{ fontSize: 15, color: 'var(--on-red)' }}>Sent back{r.returned_by ? ` by ${r.returned_by}` : ''}: {r.returned_note}</div>}
+      </span>
+    );
+  }
+
+  function actionsOf(r) {
+    const label = r.slab_name || bandLabel(r);
+    if (r.is_verified) {
+      if (revisedIds.has(r.id)) return null;
+      return <button type="button" className="btn btn-secondary btn-sm" aria-label={`Revise the rate for ${label}`} onClick={() => openRevise(r)}>Revise from a date</button>;
+    }
+    const canCheck = r.charge_value != null && namesNotification(r.source_note) && !enteredByMe(r, user);
+    return (
+      <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-secondary btn-sm" aria-label={`${r.charge_value == null ? 'Enter rate' : 'Correct rate'} for ${label}`} onClick={() => openEdit(r)}>
+          {r.charge_value == null ? 'Enter rate' : 'Correct rate'}
+        </button>
+        {canCheck && (
+          <>
+            <button type="button" className="btn btn-primary btn-sm" aria-label={`Verify the rate for ${label}`} onClick={() => verify(r)}>Verify</button>
+            <button type="button" className="btn btn-ghost btn-sm" aria-label={`Send back the rate for ${label}`} onClick={() => { setReturning(r); setReturnReason(''); }}>Send back</button>
+          </>
+        )}
+      </span>
+    );
+  }
+
   const columns = [
     { key: 'deviation_side', label: 'Side', render: r => <Badge type="neutral">{SIDE_LABEL[r.deviation_side]}</Badge> },
     { key: 'band', label: 'Frequency band', render: bandLabel },
@@ -184,33 +296,16 @@ export default function DsmSlabMaster() {
     {
       key: 'is_verified',
       label: 'Status',
-      render: r => (r.is_verified
-        ? <Badge type="success">Verified</Badge>
-        : r.charge_value != null
-          ? <Badge type="warning">Rate not verified</Badge>
-          : <Badge type="danger">Cannot price</Badge>),
+      render: statusOf,
     },
-    ...(canEdit ? [{
-      key: 'actions',
-      label: '',
-      render: r => (
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          aria-label={`${r.charge_value == null ? 'Enter rate' : 'Edit rate'} for ${r.slab_name || bandLabel(r)}`}
-          onClick={() => openEdit(r)}
-        >
-          {r.charge_value == null ? 'Enter rate' : 'Edit rate'}
-        </button>
-      ),
-    }] : []),
+    ...(canEdit ? [{ key: 'actions', label: '', render: actionsOf }] : []),
   ];
 
   return (
     <div>
       <PageHeader
         title="Deviation (DSM) Charge Slabs"
-        subtitle="Frequency-linked deviation rates. A band prices a block only once its notified rate is entered and verified."
+        subtitle="Frequency-linked deviation rates. A band prices a block only once its notified rate is entered by one desk user and verified by another."
         actions={canEdit && <button type="button" className="btn btn-primary" onClick={() => setShowNew(true)}>+ New slab</button>}
       />
 
@@ -226,6 +321,9 @@ export default function DsmSlabMaster() {
             tone={readiness.unverified ? 'warning' : 'success'}
             hint={readiness.unverified ? 'Deviations in these bands stay unpriced' : 'Every band can price'}
           />
+          {readiness.revisions_pending > 0 && (
+            <StatCard label="Revisions awaiting check" value={readiness.revisions_pending} tone="warning" hint="The verified rate keeps pricing until each is verified" />
+          )}
         </div>
       )}
 
@@ -262,17 +360,23 @@ export default function DsmSlabMaster() {
           </select>
         )}
       >
-        {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Slab rates are entered and verified by the trading desk.</div>}
+        {!canEdit && <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>Slab rates are entered by one trading desk user and verified by another.</div>}
         {error && <div className="alert alert-error" role="alert" style={{ marginBottom: 10 }}>{error}</div>}
         <Table columns={columns} rows={slabs} loading={loading} emptyMessage={side ? `No ${SIDE_LABEL[side] || side} slabs configured. Choose Both sides to see every band.` : (canEdit ? 'No slabs configured. Add the first band with + New slab.' : 'No slabs configured yet. The trading desk enters them.')} />
       </Card>
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing?.slab_name || 'Enter rate'} width="form">
         <form onSubmit={submitEdit} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
-            Enter the rate from the notified CERC / SERC deviation settlement slab. Until this band is
-            marked verified, deviations falling in it are recorded but left unpriced.
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
+            Enter the rate from the notified CERC / SERC deviation settlement slab and name the
+            notification. Another desk user verifies it; until then deviations falling in this band are
+            recorded but left unpriced.
           </p>
+          {editing?.returned_note && (
+            <div className="alert alert-error" role="status" style={{ marginBottom: 12 }}>
+              Sent back{editing.returned_by ? ` by ${editing.returned_by}` : ''}: {editing.returned_note}
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 15 }}>
             <Field label={editing?.charge_basis === 'FLAT' ? 'Rate (paise/kWh)' : 'Percentage of reference'} required>
               <input type="number" step="0.01" min="0" inputMode="decimal" name="charge_value" autoComplete="off" className="input" value={edit.charge_value}
@@ -283,25 +387,76 @@ export default function DsmSlabMaster() {
                 onChange={e => setEdit({ ...edit, cap_paise_per_kwh: e.target.value })} />
             </Field>
           </div>
-          <Field label="Notification" required={Number(edit.is_verified) === 1}>
+          <Field label="Notification" required>
             <input className="input" name="source_note" autoComplete="off" maxLength={300} value={edit.source_note} onChange={e => setEdit({ ...edit, source_note: e.target.value })}
+              onBlur={() => { if (edit.source_note && !namesNotification(edit.source_note)) setPopup({ title: 'Name the notification the rate comes from' }); }}
               placeholder="e.g. CERC DSM Regulations notification reference…" />
           </Field>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 14, fontSize: 15.5 }}>
-            <input type="checkbox" name="is_verified" checked={Number(edit.is_verified) === 1}
-              onChange={e => setEdit({ ...edit, is_verified: e.target.checked ? 1 : 0 })} />
-            Verified against the notification — allow this band to price bills
-          </label>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Save Rate</button>
+            <button type="submit" className="btn btn-primary">Save for checking</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!revising} onClose={() => setRevising(null)} title={revising ? `Revise ${revising.slab_name || bandLabel(revising)}` : 'Revise'} width="form">
+        <form onSubmit={submitRevise} noValidate>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
+            The verified rate ({revising ? rateLabel(revising) : ''}) is kept for the periods it priced. The new rate
+            is a new version from the date you give; another desk user verifies it, and the verified version keeps
+            pricing until then.
+          </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 15 }}>
+            <Field label={revising?.charge_basis === 'FLAT' ? 'New rate (paise/kWh)' : 'New percentage of reference'} required>
+              <input type="number" step="0.01" min="0" inputMode="decimal" name="revision_charge_value" autoComplete="off" className="input" value={revision.charge_value}
+                onChange={e => setRevision({ ...revision, charge_value: e.target.value })} />
+            </Field>
+            <Field label="Cap (paise/kWh)">
+              <input type="number" step="0.01" min="0" inputMode="decimal" name="revision_cap" autoComplete="off" className="input" value={revision.cap_paise_per_kwh}
+                onChange={e => setRevision({ ...revision, cap_paise_per_kwh: e.target.value })} />
+            </Field>
+            <Field label="Effective from" required>
+              <input type="date" name="revision_effective_from" autoComplete="off" className="input" value={revision.effective_from}
+                min={revising ? dayAfter(revising.effective_from) : undefined}
+                max={revising?.effective_to || undefined}
+                onChange={e => setRevision({ ...revision, effective_from: e.target.value })}
+                onBlur={() => { if (revision.effective_from && revising && revision.effective_from <= revising.effective_from) setPopup({ title: `The new rate has to start after ${fmtDate(revising.effective_from)}` }); }} />
+            </Field>
+          </div>
+          <Field label="Notification" required>
+            <input className="input" name="revision_source_note" autoComplete="off" maxLength={300} value={revision.source_note}
+              onChange={e => setRevision({ ...revision, source_note: e.target.value })}
+              onBlur={() => { if (revision.source_note && !namesNotification(revision.source_note)) setPopup({ title: 'Name the notification the new rate comes from' }); }}
+              placeholder="e.g. CERC (DSM) Amendment Regulations notification reference…" />
+          </Field>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => setRevising(null)}>Cancel</button>
+            <button type="submit" className="btn btn-primary">Save for checking</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!returning} onClose={() => setReturning(null)} title="Send the rate back" width="form">
+        <form onSubmit={submitReturn} noValidate>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
+            The band stays unpriced. The desk user who entered the rate reads this and corrects it.
+          </p>
+          <Field label="What does not match the notification" required>
+            <input className="input" name="return_reason" autoComplete="off" maxLength={300} value={returnReason}
+              onChange={e => setReturnReason(e.target.value)}
+              onBlur={() => { if (returnReason && returnReason.trim().length < 3) setPopup({ title: 'Say what does not match the notification' }); }}
+              placeholder="e.g. Annexure II says 303 paise/kWh…" />
+          </Field>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => setReturning(null)}>Cancel</button>
+            <button type="submit" className="btn btn-primary">Send back</button>
           </div>
         </form>
       </Modal>
 
       <Modal open={showNew} onClose={() => setShowNew(false)} title="New slab" width="form">
         <form onSubmit={submitNew} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--slate-500)', marginBottom: 14 }}>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
             A band covers [from, to) — a frequency exactly on a boundary belongs to the band above it.
             Leave an end blank to leave that side open.
           </p>

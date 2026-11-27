@@ -11,6 +11,7 @@ import { restateBidFromTransactions } from '../services/recTrading.js';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import {
   recordRegistryStep, followUpQueue, lotEvents, lotDocuments, addLotDocument, getLotDocument,
   RegistryError, REC_DOC_DIR,
@@ -20,7 +21,7 @@ const router = Router();
 router.use(requireAuth);
 
 fs.mkdirSync(REC_DOC_DIR, { recursive: true });
-const recDocUpload = multer({
+const recDocUpload = sizedUpload({
   storage: multer.diskStorage({
     destination: (req, _file, cb) => {
       const dir = path.join(REC_DOC_DIR, String(req.params.id).replace(/[^A-Za-z0-9_-]/g, ''));

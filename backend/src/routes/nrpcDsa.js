@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import fs from 'fs';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { logAudit } from '../util.js';
@@ -18,7 +19,7 @@ const WRITE = [...new Set([...ROLE_GROUPS.REIA_MAKE, ...ROLE_GROUPS.HYDRO_THERMA
 // Statements run a few hundred KB; the largest in the archive is under 2 MB.
 // Held in memory because nothing needs the bytes once they are parsed — what
 // is kept is the digest, so the same file cannot be counted twice.
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
+const upload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
 
 // The sections of the statement that are SJVN's own stations.
 const SJVN_STATIONS = ['NATHPA JHAKRI HEP', 'RAMPUR HEP', 'SJVN GREEN ENERGY'];

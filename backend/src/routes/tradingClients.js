@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import db from '../db/index.js';
+import { isOwnEntity } from '../services/tradingTaxProfile.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId } from '../util.js';
+import { newId, isCalendarDate } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { TRADING_CLIENT_ROLES, clientScope, mayUseClient } from '../services/tradingClientScope.js';
 import { contactProblem } from '../services/kycValidation.js';
@@ -41,6 +42,8 @@ router.get('/', requireRole(...REGISTER_READ), (req, res) => {
   if (include_demo !== 'true' && status === 'ACTIVE') {
     rows = rows.filter((r) => !isDemoName(r.name));
   }
+  // SJVN is the trader, never its own client: a row by that name is not one to bill.
+  rows = rows.filter((r) => !isOwnEntity(r.name));
   res.json(rows);
 });
 
@@ -56,6 +59,25 @@ const RISK_RATINGS = ['LOW', 'MEDIUM', 'HIGH'];
 
 // Contact details on the client master. Each is optional; a value given is
 // trimmed and must look like what it claims to be. A blank becomes null.
+/**
+ * A clearance typed on the client master carries both of its dates. A NOC
+ * counts from its first day (services/standingClearance.js), so an expiry
+ * with no start left the master showing a client cleared on days before the
+ * SLDC had cleared it. Both blank is no clearance on record, which is allowed.
+ */
+function nocDateProblems(from, till) {
+  const out = [];
+  const f = from == null ? '' : String(from).trim();
+  const t = till == null ? '' : String(till).trim();
+  if (!f && !t) return out;
+  if (!f) out.push('NOC Valid From is required with NOC Valid Till: a clearance counts from its first day');
+  else if (!isCalendarDate(f)) out.push('NOC Valid From must be a real date (YYYY-MM-DD)');
+  if (!t) out.push('NOC Valid Till is required with NOC Valid From');
+  else if (!isCalendarDate(t)) out.push('NOC Valid Till must be a real date (YYYY-MM-DD)');
+  if (f && t && isCalendarDate(f) && isCalendarDate(t) && t < f) out.push('NOC Valid Till is before NOC Valid From');
+  return out;
+}
+
 const CONTACT_FIELDS = ['contact_person', 'address', 'pin_code', 'mobile', 'email'];
 function readContact(body, errors) {
   const out = {};
@@ -84,6 +106,7 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   // carrying a raw SQLite constraint message.
   const errors = [];
   if (!String(b.name || '').trim()) errors.push('name is required');
+  else if (isOwnEntity(b.name)) errors.push('SJVN is the trader on every contract and cannot be registered as its own client');
   if (!CLIENT_TYPES.includes(b.client_type)) errors.push(`client_type must be one of: ${CLIENT_TYPES.join(', ')}`);
   if (b.risk_rating && !RISK_RATINGS.includes(b.risk_rating)) errors.push(`risk_rating must be one of: ${RISK_RATINGS.join(', ')}`);
   const limit = Number(b.exposure_limit ?? 0);
@@ -100,19 +123,21 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   `).get(String(b.name || '').trim());
   if (duplicate) errors.push('An active trading client with this name already exists');
   const contact = readContact(b, errors);
+  errors.push(...nocDateProblems(b.noc_valid_from, b.noc_valid_till));
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
 
   const id = newId('TCL');
   db.prepare(`
-    INSERT INTO trading_clients (id, entity_id, name, client_type, noc_valid_till, ppa_ref, exposure_limit, credit_limit, virtual_account_no, risk_rating, status, documents,
+    INSERT INTO trading_clients (id, entity_id, name, client_type, noc_valid_from, noc_valid_till, ppa_ref, exposure_limit, credit_limit, virtual_account_no, risk_rating, status, documents,
       contact_person, address, pin_code, mobile, email)
-    VALUES (@id, @entity_id, @name, @client_type, @noc_valid_till, @ppa_ref, @exposure_limit, @credit_limit, @virtual_account_no, @risk_rating, 'ACTIVE', @documents,
+    VALUES (@id, @entity_id, @name, @client_type, @noc_valid_from, @noc_valid_till, @ppa_ref, @exposure_limit, @credit_limit, @virtual_account_no, @risk_rating, 'ACTIVE', @documents,
       @contact_person, @address, @pin_code, @mobile, @email)
   `).run({
     id,
     entity_id: b.entity_id || null,
     name: String(b.name).trim(),
     client_type: b.client_type,
+    noc_valid_from: b.noc_valid_from || null,
     noc_valid_till: b.noc_valid_till || null,
     ppa_ref: b.ppa_ref || null,
     exposure_limit: limit,
@@ -140,6 +165,15 @@ router.put('/:id', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   const contact = readContact(req.body || {}, contactErrors);
   if (contactErrors.length) return res.status(400).json({ error: contactErrors[0], errors: contactErrors });
   const merged = { ...existing, ...req.body, ...contact };
+  // Checked when the request touches the clearance, so a client onboarded with
+  // only an expiry can still have its name or limits corrected.
+  const body = req.body || {};
+  if ('noc_valid_from' in body || 'noc_valid_till' in body) {
+    const nocErrors = nocDateProblems(merged.noc_valid_from, merged.noc_valid_till);
+    if (nocErrors.length) return res.status(400).json({ error: nocErrors[0], errors: nocErrors });
+  }
+  merged.noc_valid_from = merged.noc_valid_from || null;
+  merged.noc_valid_till = merged.noc_valid_till || null;
   const creditLimit = Number(merged.credit_limit ?? 0);
   if (!Number.isFinite(creditLimit) || creditLimit < 0) return res.status(400).json({ error: 'credit_limit must be a non-negative number' });
   merged.credit_limit = creditLimit;
@@ -154,7 +188,7 @@ router.put('/:id', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
   `).get(String(merged.name || '').trim(), existing.id);
   if (duplicate) return res.status(400).json({ error: 'Another active trading client already uses this name' });
   db.prepare(`
-    UPDATE trading_clients SET name=@name, client_type=@client_type, noc_valid_till=@noc_valid_till,
+    UPDATE trading_clients SET name=@name, client_type=@client_type, noc_valid_from=@noc_valid_from, noc_valid_till=@noc_valid_till,
       ppa_ref=@ppa_ref, exposure_limit=@exposure_limit, credit_limit=@credit_limit, virtual_account_no=@virtual_account_no, risk_rating=@risk_rating, status=@status,
       contact_person=@contact_person, address=@address, pin_code=@pin_code, mobile=@mobile, email=@email
     WHERE id=@id

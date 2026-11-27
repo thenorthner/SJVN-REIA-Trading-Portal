@@ -18,7 +18,7 @@ let desk;
 
 function bill({ amount, status = 'SENT', period = PERIOD, ledger = true }) {
   const inv = createTradingInvoice(
-    { client_id: CLIENT, invoice_kind: 'EXCHANGE', billing_period: period, sjvn_margin: amount, gst_applicable: false, tds_section: 'NONE' },
+    { client_id: CLIENT, invoice_kind: 'EXCHANGE', billing_period: period, sjvn_margin: amount, gst_applicable: false, gst_exemption_ground: 'SEZ_LUT', gst_exemption_ref: 'AD0201260001234', tds_section: 'NONE' },
     { postLedger: ledger },
   );
   db.prepare('UPDATE trading_invoices SET status = ? WHERE id = ?').run(status, inv.id);

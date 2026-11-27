@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
-import { Card, Field, Badge, fmtNumber } from '../../components/ui.jsx';
+import { Card, Field, Badge, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 
 /**
  * Generate Bill — the client-first way in to all six bills.
@@ -20,7 +20,10 @@ const EMPTY = {
   from: '',
   to: '',
   lps: 'No',
-  gst_applicable: false,
+  // GST on the margin and fee lines is the rule, not an option the desk ticks.
+  gst_applicable: true,
+  gst_exemption_ground: '',
+  gst_exemption_ref: '',
   allow_zero_volume: false,
   invoice_date: '',
   remarks: '',
@@ -33,6 +36,15 @@ const GST_NOTE = {
   BILATERAL_ENERGY: 'Electricity is exempt from GST (HSN 2716) — an energy bill carries none',
   EXCHANGE_ENERGY: 'Charge GST at 18% on the trading margin (the energy itself is exempt)',
 };
+
+/** What stops GST being left off: a ground from the list and its LUT reference. */
+export function gstProblems(form) {
+  if (form.bill_type === 'BILATERAL_ENERGY' || form.gst_applicable) return [];
+  const out = [];
+  if (!form.gst_exemption_ground) out.push('Pick the legal ground for billing without GST, or tick GST back on.');
+  if (String(form.gst_exemption_ref || '').trim().length < 5) out.push('Give the LUT reference (ARN) the supply is zero-rated under.');
+  return out;
+}
 
 // A group of radios or a lone checkbox with its own label sits under a
 // legend; a <label> (what Field renders) may name only one control.
@@ -64,6 +76,7 @@ export default function BillGenerationForm() {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [raised, setRaised] = useState(null);
+  const [popup, setPopup] = useState(null);
 
   useEffect(() => {
     api.billing.meta().then(setMeta).catch(() => {});
@@ -96,7 +109,7 @@ export default function BillGenerationForm() {
     }));
     setError('');
     setRaised(null);
-    if (['from', 'to', 'lps', 'gst_applicable', 'contract_id'].includes(field)) setPreview(null);
+    if (['from', 'to', 'lps', 'gst_applicable', 'gst_exemption_ground', 'gst_exemption_ref', 'contract_id'].includes(field)) setPreview(null);
   };
 
   function body() {
@@ -106,6 +119,10 @@ export default function BillGenerationForm() {
       lps: form.lps,
       gst_applicable: form.bill_type === 'BILATERAL_ENERGY' ? false : form.gst_applicable,
     };
+    if (b.gst_applicable === false && form.bill_type !== 'BILATERAL_ENERGY') {
+      b.gst_exemption_ground = form.gst_exemption_ground;
+      b.gst_exemption_ref = form.gst_exemption_ref.trim();
+    }
     if (form.allow_zero_volume) b.allow_zero_volume = true;
     if (form.from) b.from = form.from;
     if (form.to) b.to = form.to;
@@ -114,7 +131,14 @@ export default function BillGenerationForm() {
     return b;
   }
 
+  function checkGst() {
+    const found = gstProblems(form);
+    if (found.length) setPopup({ title: 'GST cannot be left off without a ground', items: found });
+    return found.length === 0;
+  }
+
   async function runPreview(over = {}) {
+    if (!checkGst()) return;
     setBusy('preview');
     setError('');
     setRaised(null);
@@ -130,6 +154,7 @@ export default function BillGenerationForm() {
 
   async function onGenerate(e) {
     e.preventDefault();
+    if (!checkGst()) return;
     setBusy('generate');
     setError('');
     try {
@@ -150,6 +175,7 @@ export default function BillGenerationForm() {
 
   return (
     <div style={{ padding: 20, maxWidth: 900, margin: '0 auto' }}>
+      <AlertPopup open={!!popup} tone="error" title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
       <div className="form-section-header" style={{ marginTop: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span>Bill Generation</span>
         <Link to="/billing/view-bills" className="btn btn-sm btn-primary">View Bills →</Link>
@@ -182,7 +208,7 @@ export default function BillGenerationForm() {
                 </option>
                 {contracts.map((c) => (
                   <option key={c.contract_id} value={c.contract_id} disabled={!c.billable}>
-                    {c.label} · {c.start_date} to {c.end_date}{c.billable ? '' : ' (not billable yet)'}
+                    {c.label} · {c.start_date} to {c.end_date}{c.billable ? '' : (c.status === 'DRAFT' ? ' (DRAFT — nothing traded yet)' : ' (not billable yet)')}
                   </option>
                 ))}
               </select>
@@ -218,6 +244,24 @@ export default function BillGenerationForm() {
                 {GST_NOTE[form.bill_type] || 'Charge GST at 18%'}
               </label>
             </Group>
+
+            {form.bill_type && form.bill_type !== 'BILATERAL_ENERGY' && !form.gst_applicable && (
+              <>
+                <Field label="Ground for billing without GST" required>
+                  <select className="input" name="gst_exemption_ground" required value={form.gst_exemption_ground}
+                    onChange={(e) => set('gst_exemption_ground', e.target.value)}
+                    onBlur={() => { if (!form.gst_exemption_ground) setPopup({ title: 'Ground needed', message: 'Pick the legal ground for billing without GST, or tick GST back on.' }); }}>
+                    <option value="">— select an option —</option>
+                    {(meta.gst_exemption_grounds || []).map((g) => <option key={g.code} value={g.code}>{g.label}</option>)}
+                  </select>
+                </Field>
+                <Field label="LUT reference (ARN)" required>
+                  <input className="input" name="gst_exemption_ref" required autoComplete="off" value={form.gst_exemption_ref}
+                    onChange={(e) => set('gst_exemption_ref', e.target.value)}
+                    onBlur={() => { if (form.gst_exemption_ref.trim().length < 5) setPopup({ title: 'LUT reference needed', message: 'Give the LUT reference (ARN) the supply is zero-rated under.' }); }} />
+                </Field>
+              </>
+            )}
           </div>
 
           {selected && (

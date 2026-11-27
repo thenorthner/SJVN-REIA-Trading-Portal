@@ -209,13 +209,13 @@ describe('generating a bill', () => {
     expect(r.body.invoice_no).toMatch(/^SJVN\/ENERGY\/NEW\/202609\/\d+$/);
   });
 
-  it('raises an exchange bill through the same route', async () => {
+  it('refuses an exchange bill on a DRAFT contract, under which nothing has traded', async () => {
     const c = await exchangeContract();
+    expect(c.status).toBe('DRAFT');
     const r = await request(app).post('/api/billing/generate').set(auth(trader))
       .send({ bill_type: 'TRADING_MARGIN', contract_id: c.id, allow_zero_volume: true, invoice_date: '2026-09-08' });
-    // Nothing cleared, so the margin bill has nothing in it at all.
     expect(r.status).toBe(400);
-    expect(r.body.error).toMatch(/Nothing to bill/);
+    expect(r.body.error).toMatch(/DRAFT/);
   });
 
   it('refuses to bill energy before open access is granted', async () => {

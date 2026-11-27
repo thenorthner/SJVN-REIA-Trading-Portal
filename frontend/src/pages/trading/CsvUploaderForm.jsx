@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.js';
-import { AlertPopup, Badge } from '../../components/ui.jsx';
+import { Link } from 'react-router-dom';
+import { AlertPopup, Badge, Modal } from '../../components/ui.jsx';
+import WriteOnly from '../../components/WriteOnly.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { fmtDate, fmtDateTime } from '../../datetime.js';
@@ -23,10 +25,13 @@ function countCsvRows(text) {
 
 const EMPTY_FORM = {
   start_date: '', end_date: '', reading_date: '', revision_no: '',
-  charges_type: '', upload_type: '', rldc: '',
+  charges_type: '', upload_type: '', rldc: '', exchange: '',
 };
 
-const labelStyle = { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)' };
+// A withdrawal says why; a word or two is not a reason anyone can audit.
+const MIN_REASON = 10;
+
+const labelStyle = { display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, fontSize: 15, fontWeight: 600, color: 'var(--slate-600)' };
 const inputStyle = { width: '100%', padding: '10px 14px', borderRadius: 8, border: '1px solid var(--slate-300)', backgroundColor: 'var(--slate-50)', outline: 'none' };
 const cellStyle = { padding: '12px 20px', textAlign: 'left' };
 const numCellStyle = { ...cellStyle, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
@@ -44,7 +49,10 @@ function Req() {
 /** The period or day an upload is for, as the list shows it. */
 function periodOf(r) {
   if (r.reading_date) return `${fmtDate(r.reading_date)} · rev ${r.revision_no ?? '—'}`;
-  if (r.start_date) return r.end_date && r.end_date !== r.start_date ? `${fmtDate(r.start_date)} – ${fmtDate(r.end_date)}` : fmtDate(r.start_date);
+  if (r.start_date) {
+    const span = r.end_date && r.end_date !== r.start_date ? `${fmtDate(r.start_date)} – ${fmtDate(r.end_date)}` : fmtDate(r.start_date);
+    return r.exchange ? `${r.exchange} · ${span}` : span;
+  }
   return '—';
 }
 
@@ -59,14 +67,18 @@ function periodOf(r) {
  * @param {{
  *   kind: 'CHARGES'|'RLDC_SCHEDULE'|'REFUND'|'REFUND_LATEST',
  *   title: string,
- *   fields: Array<'dates'|'reading'|'charges_type'|'upload_type'|'rldc'>,
+ *   fields: Array<'exchange'|'dates'|'reading'|'charges_type'|'upload_type'|'rldc'>,
+ *   registerLink?: string,
  * }} props
  */
-export default function CsvUploaderForm({ kind, title, fields }) {
+export default function CsvUploaderForm({ kind, title, fields, registerLink }) {
   const fileRef = useRef(null);
   const { user } = useAuth() || {};
   const canUpload = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
-  const [meta, setMeta] = useState({ charges_types: [], upload_types: [], rldcs: [], templates: {} });
+  const [meta, setMeta] = useState({ charges_types: [], exchanges: [], upload_types: [], rldcs: [], templates: {} });
+  // The upload being withdrawn, and the reason typed for it.
+  const [withdrawing, setWithdrawing] = useState(null);
+  const [reason, setReason] = useState('');
   const [form, setForm] = useState(EMPTY_FORM);
   const [file, setFile] = useState(null);
   const [rowCount, setRowCount] = useState(0);
@@ -145,6 +157,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
       if (!form.reading_date) out.push('Choose the reading date.');
       if (!/^\d{1,4}$/.test(String(form.revision_no).trim())) out.push('Revision No. must be a whole number (0, 1, 2 …).');
     }
+    if (show('exchange') && !form.exchange) out.push('Choose the exchange the charges are from.');
     if (show('charges_type') && !form.charges_type) out.push('Choose the charges type.');
     if (show('upload_type') && !form.upload_type) out.push('Choose the upload type.');
     if (show('rldc') && !form.rldc) out.push('Choose the RLDC region.');
@@ -155,6 +168,42 @@ export default function CsvUploaderForm({ kind, title, fields }) {
   function onEndBlur() {
     if (form.start_date && form.end_date && form.end_date < form.start_date) {
       setPopup({ tone: 'error', title: 'Check the dates', message: 'The end date is before the start date.' });
+    }
+  }
+
+  function reasonProblem() {
+    return reason.trim().length < MIN_REASON ? `Say why the upload is being withdrawn (at least ${MIN_REASON} characters).` : null;
+  }
+
+  function onReasonBlur() {
+    const why = reason.trim() && reasonProblem();
+    if (why) setPopup({ tone: 'error', title: 'Check the reason', message: why });
+  }
+
+  async function confirmWithdraw(e) {
+    e.preventDefault();
+    const why = reasonProblem();
+    if (why) {
+      setPopup({ tone: 'error', title: 'Before this can be withdrawn', message: why });
+      return;
+    }
+    setBusy(true);
+    try {
+      const out = await api.csvUploads.withdraw(withdrawing.id, reason.trim());
+      setPopup({
+        tone: 'success',
+        title: `${out.upload.filename} withdrawn`,
+        message: `${out.rows_removed} row${out.rows_removed === 1 ? '' : 's'} it loaded ${out.rows_removed === 1 ? 'was' : 'were'} removed. The upload stays on the list as Withdrawn, with your reason.`,
+      });
+      setWithdrawing(null);
+      setReason('');
+      loadRecent();
+    } catch (err) {
+      const data = err.response?.data || {};
+      const items = (data.errors || []).filter((x) => x !== data.error);
+      setPopup({ tone: 'error', title: 'Not withdrawn', message: data.error || 'The upload could not be withdrawn.', items });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -191,6 +240,32 @@ export default function CsvUploaderForm({ kind, title, fields }) {
         items={popup?.items}
         onClose={() => setPopup(null)}
       />
+      <Modal open={!!withdrawing} onClose={() => { setWithdrawing(null); setReason(''); }} title="Withdraw this upload">
+        {withdrawing && (
+          <form onSubmit={confirmWithdraw} noValidate>
+            <p style={{ marginTop: 0, fontSize: 15, color: 'var(--slate-700)' }}>
+              <strong style={{ overflowWrap: 'anywhere' }}>{withdrawing.filename}</strong> ({withdrawing.id}) loaded {withdrawing.row_count} row{withdrawing.row_count === 1 ? '' : 's'}.
+              Withdrawing removes them. A bill already raised from them stops this; rows this file replaced are not brought back.
+            </p>
+            <label htmlFor="withdraw-reason" style={labelStyle}>Reason <Req /></label>
+            <textarea
+              id="withdraw-reason"
+              name="reason"
+              className="input"
+              rows={3}
+              aria-required="true"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              onBlur={onReasonBlur}
+              style={{ ...inputStyle, fontSize: 15, resize: 'vertical' }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
+              <button type="button" className="btn btn-outline" onClick={() => { setWithdrawing(null); setReason(''); }}>Cancel</button>
+              <button type="submit" className="btn btn-danger" disabled={busy}>{busy ? 'Withdrawing…' : 'Withdraw upload'}</button>
+            </div>
+          </form>
+        )}
+      </Modal>
       <div style={{
         background: 'var(--surface)',
         borderRadius: '16px',
@@ -209,9 +284,12 @@ export default function CsvUploaderForm({ kind, title, fields }) {
               </span>
               {title}
             </h3>
-            <button type="button" className="btn btn-outline" onClick={downloadSample} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <Download size={14} aria-hidden="true" /> Download Template
-            </button>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {registerLink && <Link to={registerLink} className="btn btn-outline">See what is loaded</Link>}
+              <button type="button" className="btn btn-outline" onClick={downloadSample} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Download size={14} aria-hidden="true" /> Download Template
+              </button>
+            </div>
           </div>
 
           {template && (
@@ -222,7 +300,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                   <span key={c}>{i > 0 && ', '}{template.required.includes(c) ? <strong>{c}*</strong> : c}</span>
                 ))}
               </div>
-              <div style={{ marginTop: 6, fontSize: 14.5 }}>* must be filled on every row. A row for something already loaded replaces it.</div>
+              <div style={{ marginTop: 6, fontSize: 15 }}>* must be filled on every row. A row for something already loaded replaces it.</div>
             </div>
           )}
 
@@ -233,6 +311,21 @@ export default function CsvUploaderForm({ kind, title, fields }) {
           ) : (
             <>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 24, marginBottom: 28 }}>
+                {show('exchange') && (
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <label htmlFor={`${kind}-exchange`} style={labelStyle}>
+                      <Tag size={14} aria-hidden="true" /> Exchange <Req />
+                    </label>
+                    <select id={`${kind}-exchange`} name="exchange" aria-required="true" className="input" value={form.exchange} onChange={(e) => set('exchange', e.target.value)} style={{ ...inputStyle, cursor: 'pointer' }}>
+                      <option value="" disabled>-- select exchange --</option>
+                      {(meta.exchanges || []).map((t) => <option key={t} value={t}>{t}</option>)}
+                    </select>
+                    <div style={{ marginTop: 6, fontSize: 15, color: 'var(--slate-500)' }}>
+                      Every portfolio in the file must be one this exchange gave a client, as recorded on Update Portfolio ID.
+                    </div>
+                  </div>
+                )}
+
                 {show('dates') && (
                   <>
                     <div className="form-group">
@@ -305,7 +398,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
               </div>
 
               <div className="form-group" style={{ marginBottom: 32 }}>
-                <div id={`${kind}-file-label`} style={{ display: 'block', marginBottom: 8, fontSize: 14.5, fontWeight: 600, color: 'var(--slate-600)' }}>
+                <div id={`${kind}-file-label`} style={{ display: 'block', marginBottom: 8, fontSize: 15, fontWeight: 600, color: 'var(--slate-600)' }}>
                   Data Source (CSV) <Req />
                 </div>
 
@@ -339,7 +432,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--on-green)', fontSize: 16, overflowWrap: 'anywhere' }}>{file.name}</div>
-                        <div style={{ color: 'var(--on-green-2)', fontSize: 14.5, marginTop: 4 }}>{rowCount} data row{rowCount === 1 ? '' : 's'} · {(file.size / 1024).toFixed(1)} KB</div>
+                        <div style={{ color: 'var(--on-green-2)', fontSize: 15, marginTop: 4 }}>{rowCount} data row{rowCount === 1 ? '' : 's'} · {(file.size / 1024).toFixed(1)} KB</div>
                       </div>
                       <button
                         type="button"
@@ -358,7 +451,7 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                       </div>
                       <div>
                         <div style={{ fontWeight: 600, color: 'var(--slate-700)', fontSize: 16 }}>{isDragging ? 'Drop CSV here' : 'Click or drag CSV file to upload'}</div>
-                        <div style={{ color: 'var(--slate-500)', fontSize: 14.5, marginTop: 4 }}>Only .csv files are supported</div>
+                        <div style={{ color: 'var(--slate-500)', fontSize: 15, marginTop: 4 }}>Only .csv files are supported</div>
                       </div>
                     </div>
                   )}
@@ -381,11 +474,11 @@ export default function CsvUploaderForm({ kind, title, fields }) {
             <h4 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, color: 'var(--slate-700)' }}>Recent Submissions</h4>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14.5 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 15 }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--slate-200)', color: 'var(--slate-500)' }}>
-                  {['ID', 'File Name', 'For', 'Rows Loaded', 'Status', 'Uploaded'].map((h) => (
-                    <th key={h} scope="col" style={{ ...(h === 'Rows Loaded' ? numCellStyle : cellStyle), fontWeight: 600 }}>{h}</th>
+                  {['ID', 'File Name', 'For', 'Rows Loaded', 'Status', 'Uploaded', ...(canUpload ? [''] : [])].map((h) => (
+                    <th key={h || 'actions'} scope="col" style={{ ...(h === 'Rows Loaded' ? numCellStyle : cellStyle), fontWeight: 600 }}>{h}</th>
                   ))}
                 </tr>
               </thead>
@@ -397,18 +490,35 @@ export default function CsvUploaderForm({ kind, title, fields }) {
                     <td style={{ ...cellStyle, color: 'var(--slate-600)', whiteSpace: 'nowrap' }}>{periodOf(r)}</td>
                     <td style={{ ...numCellStyle, color: 'var(--slate-600)' }}>
                       {r.status === 'PROCESSED' ? r.row_count : '—'}
-                      {r.rows_replaced > 0 && <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>{r.rows_replaced} replaced</div>}
+                      {r.rows_replaced > 0 && <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.rows_replaced} replaced</div>}
                     </td>
                     <td style={cellStyle}>
                       {/* An upload from before the file was read kept only its name. */}
                       {r.status === 'SUBMITTED' ? <Badge type="neutral">Name only</Badge>
                         : r.status === 'PROCESSED' ? <Badge type="success">Loaded</Badge>
-                          : <Badge status={r.status}>{r.status}</Badge>}
+                          : r.status === 'CANCELLED' && r.withdrawn_at ? <Badge type="warning">Withdrawn</Badge>
+                            : <Badge status={r.status}>{r.status}</Badge>}
+                      {r.withdraw_reason && (
+                        <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 4, maxWidth: 220, overflowWrap: 'break-word' }}>
+                          {r.withdraw_reason}{r.withdrawn_by_name ? ` — ${r.withdrawn_by_name}` : ''}
+                        </div>
+                      )}
                     </td>
                     <td style={{ ...cellStyle, color: 'var(--slate-600)', whiteSpace: 'nowrap' }}>
                       {fmtDateTime(r.created_at)}
-                      {r.created_by_name && <div style={{ fontSize: 14, color: 'var(--slate-500)' }}>{r.created_by_name}</div>}
+                      {r.created_by_name && <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.created_by_name}</div>}
                     </td>
+                    {canUpload && (
+                      <td style={cellStyle}>
+                        <WriteOnly>
+                          {r.status === 'PROCESSED' && (
+                            <button type="button" className="btn btn-outline btn-sm" onClick={() => { setReason(''); setWithdrawing(r); }} aria-label={`Withdraw ${r.filename}`}>
+                              Withdraw
+                            </button>
+                          )}
+                        </WriteOnly>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

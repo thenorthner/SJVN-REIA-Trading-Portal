@@ -215,9 +215,12 @@ describe('buildExchangeInvoice', () => {
   it('bills energy plus margin on a buy-side contract', () => {
     makeBid({ blocks: [{ time_block: '00:00-00:15', mw: 100, price: 4.2, cleared: 100, clearedPrice: 4.5 }] });
     const inv = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'EXCHANGE_ENERGY' });
-    expect(inv.invoice_amount).toBe(25 * 1000 * 4.5 + 25 * 1000 * 0.03);
+    // GST at 18% on the margin only (750 → 135); the energy is exempt.
+    expect(inv.gst_amount).toBe(135);
+    expect(inv.invoice_amount).toBe(25 * 1000 * 4.5 + 25 * 1000 * 0.03 + 135);
     expect(inv.tds_rate).toBe(0.1);
-    expect(inv.tds_deducted).toBe(Math.round(inv.invoice_amount * 0.001));
+    // Withheld on the value excluding GST.
+    expect(inv.tds_deducted).toBe(Math.round((inv.invoice_amount - 135) * 0.001));
   });
 
   it('shows the margin as a deduction on a sell-side energy bill', () => {
@@ -226,13 +229,15 @@ describe('buildExchangeInvoice', () => {
     const inv = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'EXCHANGE_ENERGY' });
     const margin = inv.line_items.find((l) => /margin/i.test(l.description));
     expect(margin.amount).toBeLessThan(0);
-    expect(inv.invoice_amount).toBe(25 * 1000 * 4.5 - 25 * 1000 * 0.03);
+    // The margin retained is SJVN's service to the seller, so its GST is
+    // retained with it.
+    expect(inv.invoice_amount).toBe(25 * 1000 * 4.5 - 25 * 1000 * 0.03 - 135);
   });
 
   it('raises a margin-only bill off the same cleared volume', () => {
     makeBid({ blocks: [{ time_block: '00:00-00:15', mw: 100, price: 4.2, cleared: 100, clearedPrice: 4.5 }] });
     const inv = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'TRADING_MARGIN' });
-    expect(inv.invoice_amount).toBe(750);
+    expect(inv.invoice_amount).toBe(750 + 135);
     expect(inv.tds_deducted).toBe(0);
   });
 
@@ -245,12 +250,21 @@ describe('buildExchangeInvoice', () => {
     expect(fee.amount).toBe(100 * 20); // 100 MWh cleared
   });
 
-  it('leaves GST off unless it is asked for', () => {
+  it('charges GST on the margin by default, and leaves it off only on a stated zero-rating ground', () => {
     makeBid({ blocks: [{ time_block: '00:00-00:15', mw: 100, price: 4.2, cleared: 100, clearedPrice: 4.5 }] });
-    const plain = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'TRADING_MARGIN' });
-    const taxed = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'TRADING_MARGIN', options: { gst_applicable: true } });
-    expect(plain.gst_amount).toBe(0);
+    const taxed = buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'TRADING_MARGIN' });
     expect(taxed.gst_amount).toBe(Math.round(750 * 0.18));
+    expect(taxed.gst_applicable).toBe(true);
+    // Unticking alone is not a ground.
+    expect(() => buildExchangeInvoice({ contract_id: CONTRACT, bill_type: 'TRADING_MARGIN', options: { gst_applicable: false } }))
+      .toThrow(/gst_exemption_ground/);
+    const sez = buildExchangeInvoice({
+      contract_id: CONTRACT, bill_type: 'TRADING_MARGIN',
+      options: { gst_applicable: false, gst_exemption_ground: 'SEZ_LUT', gst_exemption_ref: 'AD0201260001234' },
+    });
+    expect(sez.gst_amount).toBe(0);
+    expect(sez.gst_exemption_ground).toBe('SEZ_LUT');
+    expect(sez.gst_exemption_ref).toBe('AD0201260001234');
   });
 
   it('rejects a bill type the exchange desk does not raise', () => {

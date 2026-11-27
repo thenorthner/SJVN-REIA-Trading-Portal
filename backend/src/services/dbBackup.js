@@ -19,10 +19,19 @@ import { db } from '../db/index.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-/** Where snapshots go. Overridable so the tests do not write into the repo. */
+/**
+ * Where snapshots go. Overridable so the tests do not write into the repo.
+ *
+ * A server started on a throwaway database (SJVN_DB_PATH) keeps its snapshots
+ * beside that database. Writing them into backend/backups made the rotation
+ * delete the oldest snapshot of the real platform.db.
+ */
 export function backupDir() {
-  return process.env.SJVN_BACKUP_DIR
-    || path.resolve(__dirname, '../../backups');
+  if (process.env.SJVN_BACKUP_DIR) return process.env.SJVN_BACKUP_DIR;
+  if (process.env.SJVN_DB_PATH) {
+    return path.join(path.dirname(path.resolve(process.env.SJVN_DB_PATH)), 'backups');
+  }
+  return path.resolve(__dirname, '../../backups');
 }
 
 /**

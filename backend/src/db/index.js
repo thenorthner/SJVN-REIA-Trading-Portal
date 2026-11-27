@@ -6,6 +6,7 @@ import { v4 as uuidv4 } from 'uuid';
 import bcrypt from 'bcryptjs';
 import { catalogForEntityType, summarizeApprovals } from '../regulatoryApprovals.js';
 import { migrateTradingDeskVerticals } from './migrations/tradingDeskVerticals.js';
+import { migrateOpenAccessControls } from './migrations/openAccessControls.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // SJVN_DB_PATH lets the test suite point at a throwaway database. Without it the
@@ -2150,6 +2151,38 @@ try {
 }
 
 /**
+ * Trading bill billing open items (26-Nov-2026):
+ *  - a taxable bill raised without GST records the zero-rating ground and its
+ *    LUT reference on the bill (view_bill_invoices, trading_invoices);
+ *  - a receipt is reversed by a new, negative row linked to it — never by
+ *    deleting or overwriting it — and only once (view_bill_payments).
+ */
+function migrateTradingBillOpenItems() {
+  const tables = db.prepare(`SELECT name FROM sqlite_master WHERE type='table'`).all().map((r) => r.name);
+  for (const table of ['view_bill_invoices', 'trading_invoices']) {
+    if (!tables.includes(table)) continue;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+    for (const name of ['gst_exemption_ground', 'gst_exemption_ref']) {
+      if (!cols.includes(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} TEXT;`);
+    }
+  }
+  if (tables.includes('view_bill_payments')) {
+    const cols = db.prepare('PRAGMA table_info(view_bill_payments)').all().map((c) => c.name);
+    for (const name of ['reverses_payment_id', 'reversal_reason_code', 'reversal_reason']) {
+      if (!cols.includes(name)) db.exec(`ALTER TABLE view_bill_payments ADD COLUMN ${name} TEXT;`);
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS uq_view_bill_payment_reversal
+             ON view_bill_payments(reverses_payment_id) WHERE reverses_payment_id IS NOT NULL;`);
+  }
+}
+
+try {
+  migrateTradingBillOpenItems();
+} catch (e) {
+  console.error('Trading bill open-items migration failed:', e.message);
+}
+
+/**
  * CSV File Uploader: the rows a file carries, kept where the reports read them.
  * The uploaders used to keep a file's name and the row count the browser
  * claimed, and drop the file. Each loaded row now says which upload brought it
@@ -2185,6 +2218,27 @@ function migrateCsvUploadRows() {
     CREATE INDEX IF NOT EXISTS idx_exchange_charge_lines_key ON exchange_charge_lines(charge_date, portfolio_id, charge_head);
     CREATE INDEX IF NOT EXISTS idx_impl_sched_blocks_upload ON implemented_schedule_blocks(reading_date, approval_no, upload_id);
   `);
+  // A charges file is for one exchange, and each line's portfolio is one the
+  // exchange gave a client of ours (client_exchange_portfolios), so a line can
+  // be billed to that client. A wrong upload can be withdrawn with a reason;
+  // the row stays, CANCELLED, as the record that it was loaded and taken back.
+  // (Created just above on a fresh database, so not in `tables` yet.)
+  tables.push('exchange_charge_lines');
+  addCols('exchange_charge_lines', [['exchange', 'TEXT'], ['client_id', 'TEXT']]);
+  addCols('csv_uploads', [
+    ['exchange', 'TEXT'], ['withdrawn_at', 'TEXT'], ['withdrawn_by', 'TEXT'],
+    ['withdrawn_by_name', 'TEXT'], ['withdraw_reason', 'TEXT'], ['rows_withdrawn', 'INTEGER'],
+  ]);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_exchange_charge_lines_upload ON exchange_charge_lines(upload_id)');
+  // CEA capacity loaded before the loader skipped region headings kept them as
+  // "states" at 0 MW (October 2026: Northern, Western, Southern, Eastern). The
+  // table is state-wise and a region is the sum of its states, so they go.
+  if (tables.includes('cea_installed_capacity')) {
+    db.prepare(`
+      DELETE FROM cea_installed_capacity
+      WHERE IFNULL(capacity_mw, 0) = 0 AND (state LIKE '%Region%' OR state LIKE 'Total%' OR state LIKE '%All India%')
+    `).run();
+  }
   if (tables.includes('nrldc_refunds')) {
     const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     const iso = (v) => {
@@ -4610,6 +4664,14 @@ try {
   migrateTradingDeskVerticals(db);
 } catch (e) {
   console.error('Trading-desk verticals fix failed:', e.message);
+}
+
+// Open Access: rate approval, DSM verification and versions, grid region codes,
+// a clearance's first day on the client master (26-Nov-2026).
+try {
+  migrateOpenAccessControls(db);
+} catch (e) {
+  console.error('Open Access controls migration failed:', e.message);
 }
 
 export default db;

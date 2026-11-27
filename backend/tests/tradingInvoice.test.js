@@ -42,10 +42,34 @@ describe('pricing rules, shared by both shapes', () => {
     expect(p.net_payable).toBe(8652259);
   });
 
-  it('charges GST on the taxable value, never on the value net of TDS', () => {
+  it('charges no GST on electricity, even when asked to (HSN 2716 exempt)', () => {
     const p = priceTradingInvoice({ invoice_kind: 'POWER_SUPPLY_ONLY', quantum_mwh: 1000, rate_per_unit: 100, gst_applicable: true });
-    expect(p.gst_amount).toBe(Math.round(p.subtotal * 0.18));
-    expect(p.total_amount).toBe(p.subtotal + p.gst_amount);
+    expect(p.gst_amount).toBe(0);
+    expect(p.total_amount).toBe(p.subtotal);
+  });
+
+  it('charges GST on the margin of a combined bill by default, never on the energy', () => {
+    const p = priceTradingInvoice({ invoice_kind: 'COMBINED', quantum_mwh: 1000, rate_per_unit: 100, margin_rate: 5 });
+    expect(p.trading_margin).toBe(5000);
+    expect(p.gst_amount).toBe(900);
+    expect(p.total_amount).toBe(p.subtotal + 900);
+  });
+
+  it('charges GST on a settlement bill by default and keeps DSM out of its base', () => {
+    const p = priceTradingInvoice({ invoice_kind: 'BILATERAL', transmission_charges: 8000, dsm_charges: 1500, sjvn_margin: 30000 });
+    expect(p.gst_amount).toBe(Math.round(38000 * 0.18));
+  });
+
+  it('refuses GST switched off without a zero-rating ground', () => {
+    expect(() => priceTradingInvoice({ invoice_kind: 'EXCHANGE', sjvn_margin: 30000, gst_applicable: false }))
+      .toThrow(/gst_exemption_ground/);
+    expect(() => priceTradingInvoice({ invoice_kind: 'EXCHANGE', sjvn_margin: 30000, gst_applicable: false, gst_exemption_ground: 'CLIENT_ASKED', gst_exemption_ref: 'AD0201260001234' }))
+      .toThrow(/gst_exemption_ground/);
+    expect(() => priceTradingInvoice({ invoice_kind: 'EXCHANGE', sjvn_margin: 30000, gst_applicable: false, gst_exemption_ground: 'SEZ_LUT' }))
+      .toThrow(/LUT reference/);
+    const p = priceTradingInvoice({ invoice_kind: 'EXCHANGE', sjvn_margin: 30000, gst_applicable: false, gst_exemption_ground: 'SEZ_LUT', gst_exemption_ref: 'AD0201260001234' });
+    expect(p.gst_amount).toBe(0);
+    expect(p.gst_exemption_ground).toBe('SEZ_LUT');
   });
 
   it('withholds on the taxable value, not on GST', () => {
@@ -56,7 +80,7 @@ describe('pricing rules, shared by both shapes', () => {
   it('applies the same rules to a settlement bill', () => {
     const p = priceTradingInvoice({
       invoice_kind: 'EXCHANGE', exchange_fee: 5000, clearing_charges: 2000, regulatory_levy: 1000,
-      sjvn_margin: 30000, gst_applicable: false,
+      sjvn_margin: 30000, gst_applicable: false, gst_exemption_ground: 'SEZ_LUT', gst_exemption_ref: 'AD0201260001234',
     });
     expect(p.subtotal).toBe(38000);
     expect(p.total_amount).toBe(38000);           // face value gross, not 38000 - tds
@@ -68,7 +92,7 @@ describe('pricing rules, shared by both shapes', () => {
 
   it('sums a bilateral settlement bill from its own legs', () => {
     const p = priceTradingInvoice({
-      invoice_kind: 'BILATERAL', transmission_charges: 8000, dsm_charges: 1500, sjvn_margin: 30000, gst_applicable: false,
+      invoice_kind: 'BILATERAL', transmission_charges: 8000, dsm_charges: 1500, sjvn_margin: 30000,
     });
     expect(p.subtotal).toBe(39500);
   });

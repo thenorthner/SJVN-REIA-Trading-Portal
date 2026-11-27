@@ -1,5 +1,6 @@
 import db from '../db/index.js';
 import { newId, genSjvnInvoiceNo, clientCodeFor, isCalendarDate } from '../util.js';
+import { GST_RATE, resolveGst } from './tradingTaxProfile.js';
 
 // One place where a trading invoice is priced and written.
 //
@@ -12,13 +13,14 @@ import { newId, genSjvnInvoiceNo, clientCodeFor, isCalendarDate } from '../util.
 // the face value is gross and TDS is a withholding shown against it.
 //
 // The rules applied here, once, for both shapes:
-//   subtotal    the taxable value of the bill
-//   gst         18% of subtotal when applicable — never net of TDS
+//   subtotal    the value of the bill
+//   gst         18% of the taxable part — the margin and fee legs, never the
+//               electricity (HSN 2716, exempt) — charged unless zero-rated on
+//               a stated ground; never net of TDS
 //   total       subtotal + gst, the invoice's face value
 //   tds         withheld on subtotal (not on GST), by section
 //   net_payable total - tds, what the client actually remits
 
-const GST_RATE = 0.18;
 // 194C is 2% on a company and 1% on an individual or HUF; the desk's clients
 // are companies. It was set at 10%, the 194J professional-fee rate, which
 // withheld five times the tax on every settlement bill.
@@ -69,7 +71,13 @@ export function priceTradingInvoice(body) {
   if (!shape) throw new Error(`Unknown invoice_kind: ${body.invoice_kind}`);
 
   const { subtotal, trading_margin } = subtotalFor(shape, body);
-  const gst = body.gst_applicable ? Math.round(subtotal * GST_RATE) : 0;
+  // GST is on the desk's service only. Electricity — the power-supply value on
+  // an energy bill and the deviation (DSM) charge on a bilateral settlement —
+  // is exempt (HSN 2716). It applies by default; switching it off needs a
+  // zero-rating ground and its LUT reference (tradingTaxProfile.js).
+  const taxable = shape === 'ENERGY' ? trading_margin : subtotal - (Number(body.dsm_charges) || 0);
+  const choice = resolveGst(body, taxable);
+  const gst = choice.applicable ? Math.round(Math.max(0, taxable) * GST_RATE) : 0;
   const total = subtotal + gst;
   const tds = resolveTds(shape, body, subtotal);
 
@@ -77,6 +85,10 @@ export function priceTradingInvoice(body) {
     shape,
     subtotal,
     trading_margin,
+    taxable_value: taxable,
+    gst_applicable: choice.applicable && taxable > 0,
+    gst_exemption_ground: choice.ground,
+    gst_exemption_ref: choice.ref,
     gst_amount: gst,
     total_amount: total,
     tds_section: tds.section,
@@ -136,14 +148,16 @@ export function createTradingInvoice(body, { postLedger = false } = {}) {
       trade_date, settlement_date, trade_type,
       exchange_fee, clearing_charges, regulatory_levy, sjvn_margin, transmission_charges, dsm_charges,
       gst_applicable, gst_amount, total_amount,
-      tds_section, tds_rate, tds_amount, net_payable, status
+      tds_section, tds_rate, tds_amount, net_payable, status,
+      gst_exemption_ground, gst_exemption_ref
     ) VALUES (
       @id, @invoice_no, @client_id, @invoice_kind, @billing_period, @quantum_mwh,
       @rate_per_unit, @trading_margin,
       @trade_date, @settlement_date, @trade_type,
       @exchange_fee, @clearing_charges, @regulatory_levy, @sjvn_margin, @transmission_charges, @dsm_charges,
       @gst_applicable, @gst_amount, @total_amount,
-      @tds_section, @tds_rate, @tds_amount, @net_payable, 'DRAFT'
+      @tds_section, @tds_rate, @tds_amount, @net_payable, 'DRAFT',
+      @gst_exemption_ground, @gst_exemption_ref
     )
   `);
 
@@ -178,7 +192,9 @@ export function createTradingInvoice(body, { postLedger = false } = {}) {
       sjvn_margin: n(body.sjvn_margin),
       transmission_charges: n(body.transmission_charges),
       dsm_charges: n(body.dsm_charges),
-      gst_applicable: body.gst_applicable ? 1 : 0,
+      gst_applicable: priced.gst_applicable ? 1 : 0,
+      gst_exemption_ground: priced.gst_exemption_ground,
+      gst_exemption_ref: priced.gst_exemption_ref,
       gst_amount: priced.gst_amount,
       total_amount: priced.total_amount,
       tds_section: priced.tds_section,

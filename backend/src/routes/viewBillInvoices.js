@@ -167,10 +167,13 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
 router.get('/:id', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
   const row = findRow(req.params.id);
   if (!row) return res.status(404).json({ error: 'Not found' });
+  // Each receipt says whether it has been reversed, and by which row, so the
+  // screen offers Reverse only on a live receipt.
   const payments = db.prepare(`
-    SELECT * FROM view_bill_payments WHERE view_bill_invoice_id = ? ORDER BY payment_date, created_at
+    SELECT p.*, (SELECT r.id FROM view_bill_payments r WHERE r.reverses_payment_id = p.id) AS reversed_by_id
+    FROM view_bill_payments p WHERE p.view_bill_invoice_id = ? ORDER BY p.payment_date, p.created_at
   `).all(row.id);
-  res.json({ ...row, payments, standing: standing(row) });
+  res.json({ ...row, payments, standing: standing(row), reversal_reasons: REVERSAL_REASONS });
 });
 
 router.get('/:id/pdf', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
@@ -183,7 +186,15 @@ router.get('/:id/pdf', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
   `).all(row.id);
   const payments = db.prepare('SELECT * FROM view_bill_payments WHERE view_bill_invoice_id = ? ORDER BY payment_date, created_at').all(row.id);
   secureLogAudit(req, { action: 'EXPORT_VIEW_BILL_PDF', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id });
-  generateTradingViewBillPdf(row, notes, res, { payments, standing: standing(row) });
+  // The recipient's GSTIN, PAN and address for the tax-invoice particulars:
+  // from its entity, by the trading client the contract is under or by name.
+  const recipient = db.prepare(`
+    SELECT e.name, e.gst_no, e.pan_no, e.address FROM entities e
+    WHERE LOWER(TRIM(e.name)) = LOWER(TRIM(?))
+       OR e.id = (SELECT entity_id FROM trading_clients WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)))
+    LIMIT 1
+  `).get(row.client_name || '', row.client_name || '') || null;
+  generateTradingViewBillPdf(row, notes, res, { payments, standing: standing(row), recipient });
 });
 
 const EDITABLE = ['client_name', 'invoice_amount', 'invoice_date', 'invoice_due_date', 'supply_from_date', 'supply_to_date'];
@@ -293,10 +304,95 @@ router.post('/:id/payment', requireRole(...PAYMENT_ROLES), (req, res) => {
         bank_name = COALESCE(@bank, bank_name)
       WHERE id = @id
     `).run({ id: row.id, rate: tdsRate, bank: String(b.bank_name || '').trim() || null });
+    // The latest date is the latest live receipt's, not a reversal's.
+    rollUpReceipts(row.id);
   })();
   secureLogAudit(req, { action: 'RECORD_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, details: { payment_id: payId, amount, tds, payment_date: date } });
   const updated = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id);
   res.json({ ...updated, standing: standing(updated) });
+});
+
+/** Recompute the ledger's receipt columns from the receipts, reversals included. */
+function rollUpReceipts(invoiceId) {
+  db.prepare(`
+    UPDATE view_bill_invoices SET
+      received_amount = (SELECT SUM(amount) FROM view_bill_payments WHERE view_bill_invoice_id = @id),
+      tds_deducted = (SELECT SUM(tds_deducted) FROM view_bill_payments WHERE view_bill_invoice_id = @id),
+      payment_date = (SELECT MAX(p.payment_date) FROM view_bill_payments p
+                       WHERE p.view_bill_invoice_id = @id AND p.reverses_payment_id IS NULL
+                         AND NOT EXISTS (SELECT 1 FROM view_bill_payments r WHERE r.reverses_payment_id = p.id))
+    WHERE id = @id
+  `).run({ id: invoiceId });
+}
+
+// Why a receipt is being reversed. A bounced cheque and a wrong UTR are the two
+// the desk meets; the others are keying errors. The reason text is required
+// whichever is picked, so the audit trail says what happened.
+export const REVERSAL_REASONS = {
+  BOUNCED_CHEQUE: 'Cheque bounced / dishonoured',
+  WRONG_UTR: 'Wrong UTR — the credit is not this client\'s',
+  WRONG_INVOICE: 'Recorded against the wrong invoice',
+  DUPLICATE_ENTRY: 'Same receipt recorded twice',
+  OTHER: 'Other (explain)',
+};
+
+/**
+ * Reverse a receipt. Finance alone (FINANCE_CONFIRM): it is Finance that says
+ * money is or is not in SJVN's bank. The receipt is never deleted or edited: a
+ * new row carrying the negative of its amount and TDS, linked to it, is added,
+ * and a unique index lets a receipt be reversed once. Outstanding is the sum of
+ * every row, so it rises back by what the receipt had settled.
+ *
+ * keep_tds: the client's TDS stands when the deduction is already in its TDS
+ * return / Form 26AS (a cheque that bounced does not undo a TDS deposit), so
+ * only the cash is reversed.
+ */
+router.post('/:id/payments/:paymentId/reverse', requireRole(...ROLE_GROUPS.FINANCE_CONFIRM), (req, res) => {
+  const row = findRow(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Not found' });
+  const pay = db.prepare('SELECT * FROM view_bill_payments WHERE id = ? AND view_bill_invoice_id = ?').get(req.params.paymentId, row.id);
+  if (!pay) return res.status(404).json({ error: 'No such receipt on this invoice' });
+  if (pay.reverses_payment_id) return res.status(409).json({ error: 'This row is itself a reversal; it cannot be reversed' });
+  const done = db.prepare('SELECT id, payment_date FROM view_bill_payments WHERE reverses_payment_id = ?').get(pay.id);
+  if (done) return res.status(409).json({ error: `This receipt was already reversed on ${done.payment_date}` });
+
+  const b = req.body || {};
+  const code = String(b.reason_code || '').trim().toUpperCase();
+  const reason = String(b.reason || '').trim();
+  const date = String(b.reversal_date || istToday()).trim();
+  const complaint = (() => {
+    if (!REVERSAL_REASONS[code]) return `reason_code must be one of ${Object.keys(REVERSAL_REASONS).join(', ')}`;
+    if (reason.length < 5) return 'Say why the receipt is being reversed (bank memo, UTR checked, …)';
+    if (!isCalendarDate(date)) return 'reversal_date must be a real date, YYYY-MM-DD';
+    if (date < pay.payment_date) return `A receipt cannot be reversed before it was received (${pay.payment_date})`;
+    if (date > istToday()) return 'The reversal date cannot be in the future';
+    return null;
+  })();
+  if (complaint) return res.status(400).json({ error: complaint });
+
+  const keepTds = b.keep_tds === true || b.keep_tds === 'true';
+  const revId = newId('VBP');
+  try {
+    db.transaction(() => {
+      db.prepare(`
+        INSERT INTO view_bill_payments (id, view_bill_invoice_id, amount, tds_rate, tds_deducted, payment_date, bank_name, reference, remarks,
+          created_by, created_by_id, reverses_payment_id, reversal_reason_code, reversal_reason)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `).run(revId, row.id, -Number(pay.amount), pay.tds_rate, keepTds ? 0 : -Number(pay.tds_deducted || 0), date,
+        pay.bank_name, pay.reference, `Reversal of receipt of ${pay.payment_date}: ${REVERSAL_REASONS[code]} — ${reason}`,
+        actorName(req), req.user?.id || null, pay.id, code, reason);
+      rollUpReceipts(row.id);
+    })();
+  } catch (err) {
+    if (/UNIQUE/i.test(err.message)) return res.status(409).json({ error: 'This receipt was already reversed' });
+    throw err;
+  }
+  secureLogAudit(req, {
+    action: 'REVERSE_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, reason,
+    details: { payment_id: pay.id, reversal_id: revId, reason_code: code, amount: pay.amount, tds_kept: keepTds },
+  });
+  const updated = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id);
+  res.status(201).json({ ...updated, reversal_id: revId, standing: standing(updated) });
 });
 
 router.post('/:id/cancel', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {

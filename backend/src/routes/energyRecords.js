@@ -14,6 +14,7 @@
  */
 import { Router } from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import XLSX from 'xlsx';
 import db from '../db/index.js';
 import { requireAuth, ROLE_GROUPS, counterpartySide } from '../middleware/auth.js';
@@ -25,7 +26,7 @@ import { contractVerticalSql, parseVertical } from '../services/verticals.js';
 const router = Router();
 router.use(requireAuth);
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const upload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // SJVN staff read every station's energy; the Hydro and Thermal desks' own
 // dashboards read their stations' REA here and were refused (Hydro QA run 16).

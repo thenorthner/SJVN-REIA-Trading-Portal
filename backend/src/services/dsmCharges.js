@@ -80,6 +80,10 @@ export function deviationSide(deviationMwh) {
  * Bands are half-open [from, to): a frequency exactly on a boundary belongs to
  * the band above it, so 50.05 Hz is "above the normal band" and not both. A slab
  * naming the side explicitly beats a BOTH slab covering the same band.
+ *
+ * A verified rate is never edited (26-Nov-2026): a revision is a new version of
+ * the band from a later date, so a past block is still read against the rate
+ * that was in force on its own day.
  */
 export function getEffectiveSlab({ side, frequencyHz, onDate } = {}) {
   if (!side || frequencyHz == null || !Number.isFinite(Number(frequencyHz))) return null;
@@ -88,6 +92,9 @@ export function getEffectiveSlab({ side, frequencyHz, onDate } = {}) {
   const rows = db.prepare(`
     SELECT * FROM dsm_charge_slabs
     WHERE is_active = 1
+      -- A revision waiting for its checker does not take over from the
+      -- verified version before it; it prices from its first day once verified.
+      AND NOT (supersedes_id IS NOT NULL AND is_verified = 0)
       AND deviation_side IN (?, 'BOTH')
       AND effective_from <= ?
       AND (effective_to IS NULL OR effective_to >= ?)

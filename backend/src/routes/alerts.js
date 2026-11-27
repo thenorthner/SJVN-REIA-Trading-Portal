@@ -24,7 +24,7 @@ router.use(requireAuth);
  * any record, so a renewed clearance still showed as expired and a closed
  * auction window still showed twenty days.
  */
-const SEVERITY_ORDER = { EXPIRED: 0, RENEWAL_DUE: 1, NOT_ON_RECORD: 2, ACTIVE: 3 };
+const SEVERITY_ORDER = { EXPIRED: 0, RENEWAL_DUE: 1, NOT_ON_RECORD: 2, NOT_YET_IN_FORCE: 2, ACTIVE: 3 };
 
 router.get('/compliance-ticker', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
@@ -38,7 +38,7 @@ router.get('/compliance-ticker', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, 
     clearance = getClearance(req.query.portfolio_id);
   } else {
     const groups = clearancesNeedingAttention();
-    const all = [...groups.expired, ...groups.renewal_due, ...groups.not_on_record, ...groups.active];
+    const all = [...groups.expired, ...groups.renewal_due, ...groups.not_on_record, ...(groups.not_yet_in_force || []), ...groups.active];
     // Surface the most pressing one so the bar cannot read green while a
     // clearance elsewhere on the desk has lapsed.
     clearance = all.sort((a, b) => SEVERITY_ORDER[a.state] - SEVERITY_ORDER[b.state])[0] || null;

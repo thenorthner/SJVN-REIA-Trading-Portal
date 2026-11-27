@@ -1,7 +1,7 @@
 import db from '../db/index.js';
 import { newId, genSjvnInvoiceNo, clientCodeFor } from '../util.js';
 import { buildBilateralInvoice, BILATERAL_BILL_TYPES } from './bilateralSettlement.js';
-import { buildExchangeInvoice, EXCHANGE_BILL_TYPES } from './exchangeSettlement.js';
+import { buildExchangeInvoice, EXCHANGE_BILL_TYPES, refreshExchangeContractStatus } from './exchangeSettlement.js';
 import { isOneOff } from './billCharges.js';
 
 // One place where a settled bill is priced and written into the View Bills
@@ -188,8 +188,9 @@ export function raiseInvoice({
       supply_from_date, supply_to_date, invoice_generated_on,
       tds_rate, tds_deducted, remarks, status,
       bilateral_id, exchange_contract_id, quantum_mwh, rate_per_unit, gst_amount, breakup_json,
-      settlement_basis, generated_from, supersedes_invoice_id, bilateral_buyer
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, 'SETTLEMENT', ?, ?)
+      settlement_basis, generated_from, supersedes_invoice_id, bilateral_buyer,
+      gst_exemption_ground, gst_exemption_ref
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, 'SETTLEMENT', ?, ?, ?, ?)
   `).run(
     id,
     bill_type,
@@ -213,6 +214,9 @@ export function raiseInvoice({
     basis,
     supersedes?.id || null,
     priced.buyer || null,
+    // A taxable bill raised without GST carries the ground it was zero-rated on.
+    priced.gst_exemption_ground || null,
+    priced.gst_exemption_ref || null,
   );
 
   if (supersedes) {
@@ -251,6 +255,29 @@ export function billingObjection(priced, { allow_zero_volume = false } = {}) {
       would_bill: priced.invoice_amount,
       warnings: priced.warnings,
     };
+  }
+  return null;
+}
+
+/**
+ * The exchange contract statuses a bill may be raised under. A DRAFT agreement
+ * has had no bid go live under it — it is not yet in force, so nothing has been
+ * traded, margined or wheeled to bill. COMPLETED stays billable: the last
+ * month's bills are raised after the window closes.
+ */
+export const BILLABLE_EXCHANGE_STATUSES = ['ACTIVE', 'COMPLETED'];
+
+/**
+ * Why an exchange contract cannot be billed, or null. Its status is refreshed
+ * from its bids first, so a contract whose first bid has just gone live is not
+ * refused on a stale DRAFT.
+ */
+export function exchangeContractObjection(contract) {
+  if (!contract) return null;
+  const status = contract.status === 'CANCELLED' ? 'CANCELLED' : (refreshExchangeContractStatus(contract.id) || contract.status);
+  if (status === 'CANCELLED') return 'This contract is CANCELLED and cannot be billed';
+  if (!BILLABLE_EXCHANGE_STATUSES.includes(status)) {
+    return `This contract is ${status}: no bid has gone live under it yet, so there is nothing to bill. A contract is billable once it is ACTIVE.`;
   }
   return null;
 }

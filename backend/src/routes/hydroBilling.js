@@ -11,6 +11,7 @@ import { Router } from 'express';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { fileURLToPath } from 'url';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS, PLATFORM_ADMINS } from '../middleware/auth.js';
@@ -18,7 +19,7 @@ import { newId, genInvoiceNo, pushNotification } from '../util.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const reaUpload = multer({ dest: 'temp/', limits: { fileSize: 30 * 1024 * 1024 } });
+const reaUpload = sizedUpload({ dest: 'temp/', limits: { fileSize: 30 * 1024 * 1024 } });
 
 function monthFromFileName(name) {
   // NRPC reissues a month as a corrigendum when it corrects an account —

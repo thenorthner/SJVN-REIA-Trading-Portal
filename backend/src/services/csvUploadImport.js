@@ -183,6 +183,10 @@ export function parseUpload(kind, buffer, form = {}) {
   const problems = [];
   const rows = [];
   const seen = new Map();
+  const findPortfolio = kind === 'CHARGES' ? db.prepare(`
+    SELECT portfolio_id, client_id FROM client_exchange_portfolios
+    WHERE exchange = ? AND portfolio_id = ? COLLATE NOCASE
+  `) : null;
   grid.slice(1).forEach((cells, i) => {
     const line = i + 2; // the header is line 1
     const out = {};
@@ -218,6 +222,16 @@ export function parseUpload(kind, buffer, form = {}) {
       out.charge_head = form.charges_type;
       if (out.charge_date && (out.charge_date < form.start_date || out.charge_date > form.end_date)) {
         bad.push(`${out.charge_date} is outside ${form.start_date} to ${form.end_date}`);
+      }
+      // Every portfolio must be one the exchange gave a client of ours (the
+      // Update Portfolio ID master). A charge on a portfolio nobody holds cannot
+      // be billed to anyone, and one typed wrong would sit unbilled for ever.
+      // The match ignores case, as the master does; the row takes the master's
+      // spelling and its client.
+      if (out.portfolio_id) {
+        const hit = findPortfolio.get(form.exchange, out.portfolio_id);
+        if (!hit) bad.push(`portfolio_id "${out.portfolio_id}" is not a ${form.exchange} portfolio of any client on Update Portfolio ID`);
+        else { out.portfolio_id = hit.portfolio_id; out.client_id = hit.client_id; }
       }
       key = `${out.charge_date}|${norm(out.portfolio_id)}`;
     } else if (kind === 'RLDC_SCHEDULE') {
@@ -256,12 +270,20 @@ export function parseUpload(kind, buffer, form = {}) {
  */
 export function loadRows(kind, uploadId, rows, form) {
   if (kind === 'CHARGES') {
-    const del = db.prepare('DELETE FROM exchange_charge_lines WHERE charge_date = ? AND portfolio_id = ? AND charge_head = ?');
-    const ins = db.prepare(`INSERT INTO exchange_charge_lines (id, upload_id, charge_date, portfolio_id, charge_head, amount_inr) VALUES (?, ?, ?, ?, ?, ?)`);
+    // A line loaded before charges named their exchange has none; its portfolio
+    // is the key it was loaded under, so a file for that portfolio replaces it.
+    const del = db.prepare(`
+      DELETE FROM exchange_charge_lines
+      WHERE charge_date = ? AND portfolio_id = ? AND charge_head = ? AND (exchange = ? OR exchange IS NULL)
+    `);
+    const ins = db.prepare(`
+      INSERT INTO exchange_charge_lines (id, upload_id, charge_date, portfolio_id, charge_head, amount_inr, exchange, client_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `);
     let replaced = 0;
     for (const r of rows) {
-      replaced += del.run(r.charge_date, r.portfolio_id, r.charge_head).changes;
-      ins.run(newId('XCL'), uploadId, r.charge_date, r.portfolio_id, r.charge_head, r.amount_inr);
+      replaced += del.run(r.charge_date, r.portfolio_id, r.charge_head, form.exchange).changes;
+      ins.run(newId('XCL'), uploadId, r.charge_date, r.portfolio_id, r.charge_head, r.amount_inr, form.exchange, r.client_id || null);
     }
     return { loaded: rows.length, replaced };
   }
@@ -322,4 +344,63 @@ export function loadRows(kind, uploadId, rows, form) {
     );
   }
   return { loaded: rows.length, replaced };
+}
+
+/** Where each kind's rows live, by the upload that loaded them. */
+const ROW_TABLE = {
+  CHARGES: 'exchange_charge_lines',
+  RLDC_SCHEDULE: 'implemented_schedule_blocks',
+  REFUND: 'nrldc_refunds',
+  REFUND_LATEST: 'nrldc_refunds',
+};
+
+/**
+ * The bills in force that were priced off an upload's rows. A settlement that
+ * read uploaded charges or an uploaded schedule lists the upload ids it read in
+ * its breakup (settlement.uploaded_sources), so the bill can be traced back.
+ */
+export function billsUsingUpload(uploadId) {
+  return db.prepare(`
+    SELECT id, invoice_no, bill_type, client_name FROM view_bill_invoices
+    WHERE status = 'ACTIVE' AND breakup_json LIKE ?
+    ORDER BY invoice_date, invoice_no
+  `).all(`%"${String(uploadId).replace(/[%_"]/g, '')}"%`);
+}
+
+/**
+ * Take back a wrong upload: its rows go, its record stays as CANCELLED with who
+ * withdrew it, when and why. Refused while any bill in force was priced off its
+ * rows: that bill is cancelled (or credit-noted) first, as an issued bill is
+ * never altered underneath. Rows an upload replaced are not brought back; the
+ * earlier file is uploaded again if they are wanted.
+ */
+export function withdrawUpload(uploadId, { reason, actor = {} } = {}) {
+  const up = db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(uploadId);
+  if (!up) throw Object.assign(new CsvUploadError('No such upload.'), { status: 404 });
+  const why = String(reason || '').trim();
+  if (why.length < 10) throw new CsvUploadError('Say why the upload is being withdrawn (at least 10 characters).');
+  if (up.status === 'CANCELLED') throw Object.assign(new CsvUploadError(`${up.id} was already withdrawn on ${up.withdrawn_at}.`), { status: 409 });
+  if (up.upload_kind === 'MMR_EXCEL') {
+    throw new CsvUploadError("An MMR upload replaces CERC's report for the month; it is put right by uploading the right workbook, not withdrawn.");
+  }
+  if (up.status !== 'PROCESSED') {
+    throw new CsvUploadError(`${up.id} kept only the file's name and loaded no rows, so there is nothing to withdraw.`);
+  }
+  const bills = billsUsingUpload(up.id);
+  if (bills.length) {
+    throw Object.assign(new CsvUploadError(
+      `${bills.length} bill${bills.length === 1 ? '' : 's'} in force ${bills.length === 1 ? 'was' : 'were'} priced off this upload, so it cannot be withdrawn. Cancel or credit-note ${bills.length === 1 ? 'that bill' : 'those bills'} first.`,
+      bills.map((b) => `${b.invoice_no} (${b.bill_type}, ${b.client_name})`),
+    ), { status: 409 });
+  }
+  let removed = 0;
+  db.transaction(() => {
+    removed = db.prepare(`DELETE FROM ${ROW_TABLE[up.upload_kind]} WHERE upload_id = ?`).run(up.id).changes;
+    db.prepare(`
+      UPDATE csv_uploads SET status = 'CANCELLED', withdrawn_at = datetime('now'), withdrawn_by = ?,
+        withdrawn_by_name = ?, withdraw_reason = ?, rows_withdrawn = ?
+      WHERE id = ?
+    `).run(actor.id || null, actor.name || null, why, removed, up.id);
+  })();
+  return { upload: db.prepare('SELECT * FROM csv_uploads WHERE id = ?').get(up.id), rows_removed: removed };
 }

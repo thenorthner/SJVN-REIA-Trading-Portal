@@ -6,7 +6,8 @@ export default function ChargesUploader() {
     <CsvUploaderForm
       kind="CHARGES"
       title="Charges File Upload"
-      fields={['dates', 'charges_type']}
+      fields={['exchange', 'dates', 'charges_type']}
+      registerLink="/uploader/charges-register"
     />
   );
 }

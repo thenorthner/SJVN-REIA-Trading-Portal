@@ -12,6 +12,7 @@ import { notifyCounterparty } from '../paymentSecurityEngine.js';
 import { PRESENTED_STATUSES } from '../services/counterpartyScope.js';
 import { energyRowProblems, maxEnergyMwh, hoursInMonth, duplicateOfPreviousMonth } from '../services/energyRules.js';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { exec } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -22,10 +23,10 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 // The uploaded workbook is parsed into memory in one go, so an unbounded file
 // is an out-of-memory kill of the whole server, not just a failed import.
-const upload = multer({ dest: 'temp/', limits: { fileSize: 15 * 1024 * 1024 } });
+const upload = sizedUpload({ dest: 'temp/', limits: { fileSize: 15 * 1024 * 1024 } });
 // The account tables are a page of stations, and nothing needs the bytes once
 // the rows are read, so they never touch the disk.
-const accountUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
+const accountUpload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 const router = Router();
 router.use(requireAuth);

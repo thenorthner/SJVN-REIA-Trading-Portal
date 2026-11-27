@@ -10,104 +10,52 @@ import { reiaTerm } from '../reiaBeta.js';
  * Displays live aggregated MW, cumulative CERC Trading Margin yield, and pass-through back-to-back sync.
  */
 
-const GENERATORS = [
-  {
-    id: 'GEN-ADANI-250',
-    name: 'Adani Green Energy Ltd',
-    tech: 'Solar PV',
-    capacity_mw: 250,
-    contract_no: 'PPA-SOLAR-250MW',
-    tariff: 2.82,
-    cod: '2025-08-15',
-    status: 'ONLINE',
-    color: '#10b981',
-  },
-  {
-    id: 'GEN-SUNRISE-50',
-    name: 'Sunrise Solar Power Ltd',
-    tech: 'Solar PV',
-    capacity_mw: 50,
-    contract_no: 'PPA-SUN-50MW',
-    tariff: 2.88,
-    cod: '2024-11-20',
-    status: 'ONLINE',
-    color: '#06b6d4',
-  },
-  {
-    id: 'GEN-RENEW-100',
-    name: 'ReNew Energy Global',
-    tech: 'Wind Onshore',
-    capacity_mw: 100,
-    contract_no: 'PPA-WIND-100MW',
-    tariff: 2.95,
-    cod: '2025-03-30',
-    status: 'ONLINE',
-    color: '#38bdf8',
-  },
-  {
-    id: 'GEN-GREENKO-120',
-    name: 'Greenko Power & Energy',
-    tech: 'Hybrid (Solar + Pumped)',
-    capacity_mw: 120,
-    contract_no: 'PPA-RTC-120MW',
-    tariff: 3.15,
-    cod: '2025-06-10',
-    status: 'ONLINE',
-    color: '#818cf8',
-  },
-];
+// The two sides of the REIA book as the contracts on record have them: each
+// active PPA is a generator SJVN buys from, each active PSA a buyer it sells to.
+// This used to be a typed-in roster of named developers and DISCOMs with
+// invented tariffs, "LC covered" tags and a fixed margin, shown on the REIA
+// dashboard as if it were the portfolio (Frontend tests review, 26-Nov).
+const COLORS = ['#10b981', '#06b6d4', '#38bdf8', '#818cf8', '#f59e0b', '#a78bfa'];
+const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
-const DISCOMS = [
-  {
-    id: 'DIS-PSPCL',
-    name: 'PSPCL (Punjab)',
-    state: 'Punjab',
-    capacity_mw: 200,
-    share_percent: 38.5,
-    psa_no: 'PSA-PB-200MW',
-    landed_tariff: 2.89,
-    lc_status: 'ACTIVE_COVERED',
-    color: '#38bdf8',
-  },
-  {
-    id: 'DIS-HPPC',
-    name: 'HPPC (Haryana)',
-    state: 'Haryana',
-    capacity_mw: 150,
-    share_percent: 28.8,
-    psa_no: 'PSA-HR-150MW',
-    landed_tariff: 2.89,
-    lc_status: 'ACTIVE_COVERED',
-    color: '#818cf8',
-  },
-  {
-    id: 'DIS-NDMC',
-    name: 'NDMC (Delhi)',
-    state: 'Delhi',
-    capacity_mw: 100,
-    share_percent: 19.2,
-    psa_no: 'PSA-DL-100MW',
-    landed_tariff: 2.95,
-    lc_status: 'ACTIVE_COVERED',
-    color: 'var(--on-blue)',
-  },
-  {
-    id: 'DIS-RUVNL',
-    name: 'RUVNL (Rajasthan)',
-    state: 'Rajasthan',
-    capacity_mw: 70,
-    share_percent: 13.5,
-    psa_no: 'PSA-RJ-70MW',
-    landed_tariff: 3.02,
-    lc_status: 'ACTIVE_COVERED',
-    color: 'var(--on-blue)',
-  },
-];
+export function flowFromContracts(contracts) {
+  const active = (contracts || []).filter((c) => !c.status || c.status === 'ACTIVE');
+  const generators = active.filter((c) => c.contract_type === 'PPA').map((c, i) => ({
+    id: `PPA-${c.id}`,
+    name: c.seller_name || 'Generator not named',
+    tech: c.project_type || 'Not stated',
+    capacity_mw: num(c.capacity_mw),
+    contract_no: c.contract_no,
+    tariff: c.tariff_per_unit == null ? null : num(c.tariff_per_unit),
+    color: COLORS[i % COLORS.length],
+  }));
+  const psas = active.filter((c) => c.contract_type === 'PSA');
+  const psaMw = psas.reduce((s, c) => s + num(c.capacity_mw), 0);
+  const discoms = psas.map((c) => ({
+    id: `PSA-${c.id}`,
+    name: c.buyer_name || 'Buyer not named',
+    capacity_mw: num(c.capacity_mw),
+    share_percent: psaMw > 0 ? Math.round((num(c.capacity_mw) / psaMw) * 1000) / 10 : 0,
+    psa_no: c.contract_no,
+    landed_tariff: c.tariff_per_unit == null ? null : num(c.tariff_per_unit),
+    security: c.payment_security_type || null,
+    margin_per_mwh: c.trading_margin_per_mwh == null ? null : num(c.trading_margin_per_mwh),
+  }));
+  // Capacity-weighted trading margin over the PSAs that carry one (Rs/MWh in
+  // the contract, shown per kWh = per unit). None carry one -> null, not a guess.
+  const withMargin = discoms.filter((d) => d.margin_per_mwh != null && d.capacity_mw > 0);
+  const marginMw = withMargin.reduce((s, d) => s + d.capacity_mw, 0);
+  const marginPerUnit = marginMw > 0
+    ? withMargin.reduce((s, d) => s + d.margin_per_mwh * d.capacity_mw, 0) / marginMw / 1000
+    : null;
+  return { generators, discoms, psaMw, marginPerUnit };
+}
+
+const conduitY = (idx, count) => (count <= 1 ? 130 : 30 + (idx * (260 - 60)) / (count - 1));
+const rate = (v) => (v == null ? 'tariff not set' : `₹${v.toFixed(2)}/u`);
 
 export default function MacroEnergyGrid3D({
-  activeContractsCount = 8,
-  contractedCapacity = 520,
-  tradingMarginPerUnit = 0.07,
+  contracts = null,
   onOpenSettlementTrail,
 }) {
   const [metricMode, setMetricMode] = useState('CAPACITY'); // 'CAPACITY' | 'REVENUE'
@@ -115,9 +63,9 @@ export default function MacroEnergyGrid3D({
   const [hoveredDiscomId, setHoveredDiscomId] = useState(null);
   const [selectedEntity, setSelectedEntity] = useState(null);
 
+  const { generators: GENERATORS, discoms: DISCOMS, psaMw, marginPerUnit } = flowFromContracts(contracts);
   const totalCapacityMw = GENERATORS.reduce((s, g) => s + g.capacity_mw, 0);
-  const monthlyScheduledMwh = totalCapacityMw * 1000 * 0.235 * 720 / 1000; // approx 23.5% CUF
-  const monthlyMarginYield = (monthlyScheduledMwh * 1000 * tradingMarginPerUnit); // in Rupees
+  const marginText = marginPerUnit == null ? 'not set on any PSA' : `+₹${marginPerUnit.toFixed(2)} / kWh`;
 
   return (
     <div style={{
@@ -176,21 +124,8 @@ export default function MacroEnergyGrid3D({
               <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#f8fafc' }}>
                 Macro Energy & {reiaTerm('Trading Margin')} Grid
               </h3>
-              <span style={{
-                fontSize: 14,
-                textTransform: 'uppercase',
-                background: 'rgba(16, 185, 129, 0.15)',
-                color: '#10b981',
-                border: '1px solid rgba(16, 185, 129, 0.3)',
-                padding: '2px 8px',
-                borderRadius: 4,
-                fontWeight: 700,
-                letterSpacing: 0.5,
-              }}>
-                Live Pass-Through Synced
-              </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginTop: 2 }}>
+            <div style={{ fontSize: 15, color: '#94a3b8', marginTop: 2 }}>
               SJVN Limited (REIA Intermediary Desk) · CERC Section 63 Regulated Portfolio
             </div>
           </div>
@@ -214,7 +149,7 @@ export default function MacroEnergyGrid3D({
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
-                fontSize: 14.5,
+                fontSize: 15,
                 fontWeight: 600,
                 cursor: 'pointer',
                 transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
@@ -231,7 +166,7 @@ export default function MacroEnergyGrid3D({
                 border: 'none',
                 padding: '5px 12px',
                 borderRadius: 6,
-                fontSize: 14.5,
+                fontSize: 15,
                 fontWeight: 600,
                 cursor: 'pointer',
                 transition: 'color 0.2s, background-color 0.2s, border-color 0.2s, box-shadow 0.2s, opacity 0.2s, transform 0.2s, filter 0.2s, outline-color 0.2s, fill 0.2s, stroke 0.2s',
@@ -246,11 +181,11 @@ export default function MacroEnergyGrid3D({
             border: '1px solid rgba(56, 189, 248, 0.25)',
             padding: '5px 10px',
             borderRadius: 6,
-            fontSize: 14.5,
+            fontSize: 15,
             color: '#38bdf8',
             fontWeight: 600,
           }}>
-            {reiaTerm('Trading Margin')}: <strong>+₹0.07 / kWh</strong>
+            {reiaTerm('Trading Margin')}: <strong>{marginText}</strong>
           </div>
         </div>
       </div>
@@ -271,7 +206,7 @@ export default function MacroEnergyGrid3D({
           {/* COLUMN 1: GENERATION SOURCE POOL (IPPs) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{
-              fontSize: 14.5,
+              fontSize: 15,
               fontWeight: 700,
               textTransform: 'uppercase',
               color: '#10b981',
@@ -284,6 +219,9 @@ export default function MacroEnergyGrid3D({
               <span>{fmtNumber(totalCapacityMw)} MW Pool</span>
             </div>
 
+            {GENERATORS.length === 0 && (
+              <div style={{ fontSize: 15, color: '#94a3b8' }}>No active PPAs on record</div>
+            )}
             {GENERATORS.map((gen, idx) => {
               const isHovered = hoveredGenId === gen.id;
               const isSelected = selectedEntity?.id === gen.id;
@@ -312,7 +250,7 @@ export default function MacroEnergyGrid3D({
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
                     <strong style={{ fontSize: 15, color: '#f8fafc' }}>{gen.name}</strong>
                     <span style={{
-                      fontSize: 14,
+                      fontSize: 15,
                       fontWeight: 700,
                       color: gen.color,
                       background: 'rgba(255,255,255,0.06)',
@@ -323,10 +261,10 @@ export default function MacroEnergyGrid3D({
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: '#94a3b8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8' }}>
                     <span>{gen.contract_no}</span>
                     <strong style={{ color: '#10b981' }}>
-                      {metricMode === 'CAPACITY' ? `${fmtNumber(gen.capacity_mw)} MW` : `₹${gen.tariff.toFixed(2)}/u`}
+                      {metricMode === 'CAPACITY' ? `${fmtNumber(gen.capacity_mw)} MW` : rate(gen.tariff)}
                     </strong>
                   </div>
                 </div>
@@ -344,7 +282,7 @@ export default function MacroEnergyGrid3D({
                 </linearGradient>
               </defs>
               {GENERATORS.map((gen, idx) => {
-                const startY = 30 + (idx * (260 - 60) / (GENERATORS.length - 1));
+                const startY = conduitY(idx, GENERATORS.length);
                 const endY = 130;
                 const isHovered = hoveredGenId === gen.id;
 
@@ -390,7 +328,7 @@ export default function MacroEnergyGrid3D({
               border: '1px solid rgba(56, 189, 248, 0.4)',
               padding: '3px 10px',
               borderRadius: 20,
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: 800,
               color: '#38bdf8',
               letterSpacing: 0.6,
@@ -403,7 +341,7 @@ export default function MacroEnergyGrid3D({
             <div style={{ fontSize: 16, fontWeight: 800, color: '#f8fafc', marginBottom: 2 }}>
               Central Intermediary Engine
             </div>
-            <div style={{ fontSize: 14.5, color: '#94a3b8', marginBottom: 14 }}>
+            <div style={{ fontSize: 15, color: '#94a3b8', marginBottom: 14 }}>
               Zero-Balancing Pass-Through Synchronization
             </div>
 
@@ -415,12 +353,12 @@ export default function MacroEnergyGrid3D({
               padding: '12px 14px',
               marginBottom: 12,
             }}>
-              <div style={{ fontSize: 14.5, color: '#94a3b8' }}>Aggregated Throughput</div>
+              <div style={{ fontSize: 15, color: '#94a3b8' }}>Aggregated Throughput</div>
               <div style={{ fontSize: 24, fontWeight: 800, color: '#38bdf8', marginTop: 2 }}>
                 {fmtNumber(totalCapacityMw)} MW
               </div>
-              <div style={{ fontSize: 14, color: 'var(--slate-500)', marginTop: 3 }}>
-                Est. {fmtNumber(Math.round(monthlyScheduledMwh))} MWh / month
+              <div style={{ fontSize: 15, color: 'var(--slate-500)', marginTop: 3 }}>
+                Contracted under active PPAs
               </div>
             </div>
 
@@ -432,11 +370,11 @@ export default function MacroEnergyGrid3D({
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
-              fontSize: 14.5,
+              fontSize: 15,
             }}>
-              <span style={{ color: '#94a3b8' }}>{reiaTerm('Trading Margin')} Yield:</span>
-              <strong style={{ color: '#10b981', fontSize: 14.5 }}>
-                ₹{(monthlyMarginYield / 100000).toFixed(2)} Lakh / mo
+              <span style={{ color: '#94a3b8' }}>{reiaTerm('Trading Margin')} (PSA-weighted):</span>
+              <strong style={{ color: '#10b981', fontSize: 15 }}>
+                {marginText}
               </strong>
             </div>
           </div>
@@ -452,7 +390,7 @@ export default function MacroEnergyGrid3D({
               </defs>
               {DISCOMS.map((dis, idx) => {
                 const startY = 130;
-                const endY = 30 + (idx * (260 - 60) / (DISCOMS.length - 1));
+                const endY = conduitY(idx, DISCOMS.length);
                 const isHovered = hoveredDiscomId === dis.id;
 
                 return (
@@ -481,7 +419,7 @@ export default function MacroEnergyGrid3D({
           {/* COLUMN 3: STATE DISCOM OFF-TAKERS */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <div style={{
-              fontSize: 14.5,
+              fontSize: 15,
               fontWeight: 700,
               textTransform: 'uppercase',
               color: '#818cf8',
@@ -490,10 +428,13 @@ export default function MacroEnergyGrid3D({
               display: 'flex',
               justifyContent: 'space-between',
             }}>
-              <span>3. State DISCOMs ({DISCOMS.length})</span>
-              <span>100% Allocated</span>
+              <span>3. Buyers under PSA ({DISCOMS.length})</span>
+              <span>{fmtNumber(psaMw)} MW sold</span>
             </div>
 
+            {DISCOMS.length === 0 && (
+              <div style={{ fontSize: 15, color: '#94a3b8' }}>No active PSAs on record</div>
+            )}
             {DISCOMS.map((dis, idx) => {
               const isHovered = hoveredDiscomId === dis.id;
               const isSelected = selectedEntity?.id === dis.id;
@@ -521,22 +462,24 @@ export default function MacroEnergyGrid3D({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
                     <strong style={{ fontSize: 15, color: '#f8fafc' }}>{dis.name}</strong>
-                    <span style={{
-                      fontSize: 14,
-                      fontWeight: 700,
-                      color: '#10b981',
-                      background: 'rgba(16, 185, 129, 0.12)',
-                      padding: '1px 5px',
-                      borderRadius: 3,
-                    }}>
-                      LC COVERED
-                    </span>
+                    {dis.security && (
+                      <span style={{
+                        fontSize: 15,
+                        fontWeight: 700,
+                        color: '#10b981',
+                        background: 'rgba(16, 185, 129, 0.12)',
+                        padding: '1px 5px',
+                        borderRadius: 3,
+                      }}>
+                        {dis.security}
+                      </span>
+                    )}
                   </div>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, color: '#94a3b8' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#94a3b8' }}>
                     <span>{dis.psa_no}</span>
                     <strong style={{ color: '#38bdf8' }}>
-                      {metricMode === 'CAPACITY' ? `${fmtNumber(dis.capacity_mw)} MW (${dis.share_percent}%)` : `₹${dis.landed_tariff.toFixed(2)}/u`}
+                      {metricMode === 'CAPACITY' ? `${fmtNumber(dis.capacity_mw)} MW (${dis.share_percent}%)` : rate(dis.landed_tariff)}
                     </strong>
                   </div>
                 </div>
@@ -567,12 +510,12 @@ export default function MacroEnergyGrid3D({
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: selectedEntity.color || '#38bdf8' }} />
               <strong style={{ color: '#f8fafc', fontSize: 15.5 }}>{selectedEntity.name}</strong>
-              <span style={{ fontSize: 14.5, color: '#94a3b8' }}>
-                ({selectedEntity.tech || selectedEntity.state || 'REIA Portfolio'})
+              <span style={{ fontSize: 15, color: '#94a3b8' }}>
+                ({selectedEntity.tech || 'PSA buyer'})
               </span>
             </div>
-            <div style={{ fontSize: 14.5, color: '#cbd5e1', marginTop: 4 }}>
-              Contract: <strong>{selectedEntity.contract_no || selectedEntity.psa_no}</strong> · Allocated Capacity: <strong style={{ color: '#38bdf8' }}>{selectedEntity.capacity_mw} MW</strong> · Base Tariff: <strong>₹{Number(selectedEntity.tariff || selectedEntity.landed_tariff).toFixed(2)} / unit</strong>
+            <div style={{ fontSize: 15, color: '#cbd5e1', marginTop: 4 }}>
+              Contract: <strong>{selectedEntity.contract_no || selectedEntity.psa_no}</strong> · Allocated Capacity: <strong style={{ color: '#38bdf8' }}>{selectedEntity.capacity_mw} MW</strong> · Tariff: <strong>{rate(selectedEntity.tariff ?? selectedEntity.landed_tariff)}</strong>
             </div>
           </div>
 
@@ -587,7 +530,7 @@ export default function MacroEnergyGrid3D({
                   border: 'none',
                   padding: '6px 12px',
                   borderRadius: 6,
-                  fontSize: 14.5,
+                  fontSize: 15,
                   fontWeight: 600,
                   cursor: 'pointer',
                 }}

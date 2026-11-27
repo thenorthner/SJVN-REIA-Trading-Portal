@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { unreadablePdf, UNREADABLE_PDF_MESSAGE } from '../services/fileChecks.js';
 import fs from 'fs';
 import path from 'path';
@@ -43,7 +44,7 @@ const storage = multer.diskStorage({
     cb(null, `${Date.now()}-${safe}`);
   },
 });
-const upload = multer({ storage, limits: { fileSize: 8 * 1024 * 1024 } });
+const upload = sizedUpload({ storage, limits: { fileSize: 8 * 1024 * 1024 } });
 const EVIDENCE_TYPES = ['.pdf', '.png', '.jpg', '.jpeg', '.xlsx', '.xls', '.csv', '.doc', '.docx', '.txt', '.eml', '.msg'];
 
 const router = Router();

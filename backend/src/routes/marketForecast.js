@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { secureLogAudit } from '../auditEngine.js';
 import {
@@ -15,7 +16,7 @@ router.use(requireAuth);
 router.use(requireRole(...ROLE_GROUPS.TRADING_ALL));
 
 // A day's block-wise file is a few kilobytes; a month of them is well under one.
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
+const upload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 const handle = (fn) => (req, res) => {
   try {

@@ -88,6 +88,7 @@ function ensureClient(c) {
       exposure_limit = MAX(COALESCE(exposure_limit, 0), @exposure_limit),
       sldc_name = COALESCE(sldc_name, @sldc_name),
       noc_valid_till = COALESCE(noc_valid_till, @noc_valid_till),
+      noc_valid_from = COALESCE(noc_valid_from, CASE WHEN COALESCE(standing_clearance_no, @standing_clearance_no) = @standing_clearance_no THEN @noc_valid_from END),
       standing_clearance_no = COALESCE(standing_clearance_no, @standing_clearance_no),
       noar_id = COALESCE(noar_id, @noar_id),
       tgna_approved_mw = COALESCE(tgna_approved_mw, @tgna_approved_mw),
@@ -183,7 +184,7 @@ export function seedExchangeDesk() {
     ndmc: {
       id: 'TCL-EX-NDMC', entity_id: 'ENT-EX-NDMC', short_code: 'NDMC',
       name: 'New Delhi Municipal Council', client_type: 'DISCOM',
-      exposure_limit: 500000000, sldc_name: 'Delhi', noc_valid_till: '2027-03-31',
+      exposure_limit: 500000000, sldc_name: 'Delhi', noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31',
       standing_clearance_no: 'SLDC-DL/SC/2026/0144', noar_id: 'NOAR-NDMC-001',
       tgna_approved_mw: 250, periphery_loss_percent: 3.2,
       exchanges: { IEX: 'N2DL0SJV0000', PXIL: 'PX-NDMC-001', HPX: 'HPX-NDMC-001' },
@@ -191,7 +192,7 @@ export function seedExchangeDesk() {
     hppc: {
       id: 'TCL-EX-HPPC', entity_id: 'ENT-EX-HPPC', short_code: 'HPPC',
       name: 'Haryana Power Purchase Centre', client_type: 'DISCOM',
-      exposure_limit: 400000000, sldc_name: 'Haryana', noc_valid_till: '2027-03-31',
+      exposure_limit: 400000000, sldc_name: 'Haryana', noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31',
       standing_clearance_no: 'HVPN-SLDC/SC/2026/088', noar_id: 'NOAR-HPPC-001',
       tgna_approved_mw: 180, periphery_loss_percent: 4.1,
       exchanges: { IEX: 'N2HR0HPP0001' },
@@ -199,7 +200,7 @@ export function seedExchangeDesk() {
     pspcl: {
       id: 'TCL-EX-PSPCL', entity_id: 'ENT-EX-PSPCL', short_code: 'PSPCL',
       name: 'Punjab State Power Corporation Ltd', client_type: 'DISCOM',
-      exposure_limit: 350000000, sldc_name: 'Punjab', noc_valid_till: '2027-03-31',
+      exposure_limit: 350000000, sldc_name: 'Punjab', noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31',
       standing_clearance_no: 'PSTCL-SLDC/SC/2026/061', noar_id: 'NOAR-PSPCL-001',
       tgna_approved_mw: 150, periphery_loss_percent: 3.8,
       exchanges: { IEX: 'N2PB0PSP0001' },
@@ -207,7 +208,7 @@ export function seedExchangeDesk() {
     teesta: {
       id: 'TCL-SEED-GEN1', entity_id: 'ENT-EX-TEESTA', short_code: 'TEESTA',
       name: 'Teesta Urja Ltd', client_type: 'GENERATOR',
-      exposure_limit: 200000000, sldc_name: 'Sikkim', noc_valid_till: '2027-03-31',
+      exposure_limit: 200000000, sldc_name: 'Sikkim', noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31',
       standing_clearance_no: 'SSLD-SC/2026/012', noar_id: 'NOAR-TEESTA-001',
       tgna_approved_mw: 200, periphery_loss_percent: 2.5,
       exchanges: { IEX: 'E1SK0TST0001' },
@@ -215,7 +216,7 @@ export function seedExchangeDesk() {
     adani: {
       id: 'TCL-SEED-GEN3', entity_id: 'ENT-EX-ADANI', short_code: 'ADANI',
       name: 'Adani Green Energy Ltd', client_type: 'GENERATOR',
-      exposure_limit: 300000000, sldc_name: 'Gujarat', noc_valid_till: '2027-03-31',
+      exposure_limit: 300000000, sldc_name: 'Gujarat', noc_valid_from: '2026-04-01', noc_valid_till: '2027-03-31',
       standing_clearance_no: 'GETCO-SLDC/SC/2026/204', noar_id: 'NOAR-ADANI-001',
       tgna_approved_mw: 300, periphery_loss_percent: 3.0,
       exchanges: { IEX: 'W2GJ0AGE0001', PXIL: 'PX-AGE-001' },

@@ -65,7 +65,7 @@ const istToday = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0,
  * on its first day, the next time the clearance is read.
  */
 export function syncClientClearance(clientId) {
-  const client = db.prepare('SELECT id, standing_clearance_no, noc_valid_till FROM trading_clients WHERE id = ?').get(clientId);
+  const client = db.prepare('SELECT id, standing_clearance_no, noc_valid_from, noc_valid_till FROM trading_clients WHERE id = ?').get(clientId);
   if (!client) return;
   const latest = db.prepare(`
     SELECT * FROM noc_updations WHERE client_id = ? AND status = 'ACTIVE' AND noc_valid_from <= ?
@@ -75,20 +75,21 @@ export function syncClientClearance(clientId) {
   const fromRegister = !!db.prepare('SELECT 1 FROM noc_updations WHERE client_id = ? AND noc_reference_no = ?')
     .get(clientId, client.standing_clearance_no || '');
   if (latest) {
-    if (latest.noc_reference_no === client.standing_clearance_no && latest.noc_valid_to === client.noc_valid_till) return;
+    if (latest.noc_reference_no === client.standing_clearance_no && latest.noc_valid_to === client.noc_valid_till
+      && latest.noc_valid_from === client.noc_valid_from) return;
     // A later clearance entered on the client master itself is not overwritten by an older one here.
     if (!fromRegister && client.noc_valid_till && client.noc_valid_till > latest.noc_valid_to) return;
     db.prepare(`
       UPDATE trading_clients
-      SET noc_valid_till = ?, sldc_name = ?, standing_clearance_no = ?, noar_id = COALESCE(NULLIF(noar_id, ''), ?)
+      SET noc_valid_from = ?, noc_valid_till = ?, sldc_name = ?, standing_clearance_no = ?, noar_id = COALESCE(NULLIF(noar_id, ''), ?)
       WHERE id = ?
-    `).run(latest.noc_valid_to, AUTHORITY_NAMES[latest.issuing_authority] || latest.issuing_authority, latest.noc_reference_no, latest.noar_id, clientId);
+    `).run(latest.noc_valid_from, latest.noc_valid_to, AUTHORITY_NAMES[latest.issuing_authority] || latest.issuing_authority, latest.noc_reference_no, latest.noar_id, clientId);
     return;
   }
   // The last clearance this register put on the master was cancelled: the master
   // no longer has a clearance behind it.
   if (fromRegister) {
-    db.prepare('UPDATE trading_clients SET noc_valid_till = NULL, standing_clearance_no = NULL WHERE id = ?').run(clientId);
+    db.prepare('UPDATE trading_clients SET noc_valid_from = NULL, noc_valid_till = NULL, standing_clearance_no = NULL WHERE id = ?').run(clientId);
   }
 }
 
@@ -98,10 +99,15 @@ const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); retur
  * The clearance on record for a client, with its derived state.
  *
  * `state` is one of:
- *   ACTIVE          in force
- *   RENEWAL_DUE     in force, but inside the clause 26 notice window
- *   EXPIRED         lapsed — trading now has no open-access approval behind it
- *   NOT_ON_RECORD   no expiry captured for this client yet
+ *   ACTIVE            in force
+ *   RENEWAL_DUE       in force, but inside the clause 26 notice window
+ *   EXPIRED           lapsed — trading now has no open-access approval behind it
+ *   NOT_YET_IN_FORCE  on record, but its first day is still ahead: a NOC
+ *                     counts from its first day, not from the day it is typed
+ *   NOT_ON_RECORD     no expiry captured for this client yet
+ *
+ * A clearance typed on the client master before 26-Nov-2026 may have no first
+ * day; it is read as in force up to its expiry, as it always was.
  *
  * NOT_ON_RECORD is deliberately distinct from EXPIRED. Absent paperwork is not
  * evidence of a lapsed clearance, and treating it as one would refuse bids for
@@ -119,9 +125,11 @@ export function getClearance(clientId) {
 
   let daysLeft = null;
   let state = 'NOT_ON_RECORD';
+  const validFrom = client.noc_valid_from || null;
   if (valid) {
     daysLeft = Math.round((startOfDay(expiry) - startOfDay(new Date())) / 86400000);
-    if (daysLeft < 0) state = 'EXPIRED';
+    if (validFrom && validFrom > istToday()) state = 'NOT_YET_IN_FORCE';
+    else if (daysLeft < 0) state = 'EXPIRED';
     else if (daysLeft <= noticeDays) state = 'RENEWAL_DUE';
     else state = 'ACTIVE';
   }
@@ -133,6 +141,7 @@ export function getClearance(clientId) {
     sldc_name: client.sldc_name || null,
     standing_clearance_no: client.standing_clearance_no || null,
     noar_id: client.noar_id || null,
+    valid_from: validFrom,
     valid_till: client.noc_valid_till || null,
     tgna_approved_mw: client.tgna_approved_mw ?? null,
     max_ramp_rate_mw_per_min: client.max_ramp_rate_mw_per_min ?? null,
@@ -212,6 +221,13 @@ export function checkBidCompliance({
       clause: 26,
       code: 'CLEARANCE_RENEWAL_DUE',
       message: `Standing clearance expires in ${clearance.days_left} day(s) on ${clearance.valid_till}. Clause 26 requires the renewal declaration to reach ${clearance.sldc_name || 'the SLDC'} at least ${clearance.renewal_notice_days} days before expiry.`,
+    });
+  } else if (clearance.valid_from && (deliveryDate || istToday()) < clearance.valid_from) {
+    // A clearance counts from its first day: delivery before it has none behind it.
+    violations.push({
+      clause: 26,
+      code: 'CLEARANCE_NOT_YET_IN_FORCE',
+      message: `Standing clearance${clearance.standing_clearance_no ? ` ${clearance.standing_clearance_no}` : ''} for ${clearance.client_name} starts on ${clearance.valid_from}; delivery on ${deliveryDate || istToday()} is before it.`,
     });
   } else if (clearance.state === 'NOT_ON_RECORD') {
     warnings.push({
@@ -315,6 +331,7 @@ export function clearancesNeedingAttention() {
     expired: all.filter((c) => c.state === 'EXPIRED'),
     renewal_due: all.filter((c) => c.state === 'RENEWAL_DUE'),
     not_on_record: all.filter((c) => c.state === 'NOT_ON_RECORD'),
+    not_yet_in_force: all.filter((c) => c.state === 'NOT_YET_IN_FORCE'),
     active: all.filter((c) => c.state === 'ACTIVE'),
   };
 }

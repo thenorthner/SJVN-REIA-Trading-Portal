@@ -1705,7 +1705,7 @@ CREATE TABLE IF NOT EXISTS trading_invoices (
   total_amount REAL NOT NULL,
   -- TDS withheld on the buyer's payment. Energy sales attract Section 194Q at
   -- 0.1% of the gross (taxable) value; open-access / transmission charges attract
-  -- 194C at 10%. NONE when no withholding applies (e.g. pure trading margin).
+  -- 194C at 2% (company) or 1% (individual / HUF). NONE when no withholding applies (e.g. pure trading margin).
   -- tds_rate is stored as a fraction (0.001 = 0.1%, 0.10 = 10%), tds_amount is the
   -- rupee value withheld, and net_payable = total_amount - tds_amount is what the
   -- buyer actually remits. Matches the ISET ledger's "Invoice after TDS Deduction".
@@ -2418,14 +2418,15 @@ CREATE TABLE IF NOT EXISTS settlement_statements (
 -- withholds tax against on open-access charges (CTUIL for ISTS, GRID-INDIA for
 -- RLDC, the state STUs/SLDCs). PANs are the real ones from the ISET ledger. The
 -- default section/rate is what applies to their charges: open-access and
--- transmission charges attract Section 194C at 10%.
+-- transmission charges attract Section 194C at 2% (company) or 1% (individual /
+-- HUF).
 CREATE TABLE IF NOT EXISTS tds_vendors (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   pan TEXT,
   category TEXT,                    -- CTU / RLDC / STU / SLDC / OTHER
   default_section TEXT NOT NULL DEFAULT '194C' CHECK (default_section IN ('194Q','194C','194J','NONE')),
-  default_rate REAL NOT NULL DEFAULT 0.10,
+  default_rate REAL NOT NULL DEFAULT 0.02,
   is_active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );

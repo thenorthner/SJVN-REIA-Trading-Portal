@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
-import { Modal, Field, Card, Badge, fmtNumber } from '../../components/ui.jsx';
+import { Modal, Field, Card, Badge, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { askText } from '../../lib/dialogs.js';
 import { useUrlState } from '../../lib/useUrlState.js';
 
@@ -90,6 +90,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
   const canEdit = ROLE_GROUPS.TRADING_WRITE.includes(user?.role);
   const canPay = canEdit || user?.role === 'FINANCE_USER';
   const canNote = canPay;
+  // Reversing a receipt says money is not in SJVN's bank after all: Finance's
+  // call alone, as confirming it was (FINANCE_CONFIRM on the API).
+  const canReverse = user?.role === 'FINANCE_USER';
 
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -115,6 +118,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
   const [formError, setFormError] = useState('');
   const [notes, setNotes] = useState([]);
   const [reasonCodes, setReasonCodes] = useState([]);
+  const [reverseOf, setReverseOf] = useState(null);   // the receipt being reversed
+  const [revForm, setRevForm] = useState({ reason_code: '', reason: '', reversal_date: '', keep_tds: false });
+  const [popup, setPopup] = useState(null);
 
   const say = (type, text) => setMessage(text ? { type, text } : null);
 
@@ -348,6 +354,38 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     }
   }
 
+  function openReverse(p) {
+    setReverseOf(p);
+    setRevForm({ reason_code: '', reason: '', reversal_date: todayIso(), keep_tds: false });
+  }
+
+  function reverseProblems() {
+    const out = [];
+    if (!revForm.reason_code) out.push('Pick why the receipt is being reversed.');
+    if (revForm.reason.trim().length < 5) out.push('Say what happened — the bank memo, the UTR checked.');
+    if (!revForm.reversal_date) out.push('Give the date of the reversal.');
+    else if (reverseOf && revForm.reversal_date < String(reverseOf.payment_date).slice(0, 10)) out.push('A receipt cannot be reversed before the date it was received.');
+    return out;
+  }
+
+  async function saveReverse(e) {
+    e.preventDefault();
+    const found = reverseProblems();
+    if (found.length) { setPopup({ title: 'Before the receipt can be reversed', items: found }); return; }
+    setBusy(true);
+    try {
+      const saved = await api.viewBillInvoices.reversePayment(viewRow.id, reverseOf.id, { ...revForm, reason: revForm.reason.trim() });
+      say('success', `Receipt reversed on ${viewRow.invoice_no} — ₹${fmtNumber(saved?.standing?.outstanding ?? 0, 2)} outstanding`);
+      setReverseOf(null);
+      openView(viewRow);
+      load();
+    } catch (err) {
+      setPopup({ title: 'The receipt was not reversed', message: err.response?.data?.error || 'Reload the invoice and try again.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function cancelInv(r) {
     const reason = await askText(`Why is ${r.invoice_no} being cancelled? A cancelled invoice cannot be brought back.`, { title: 'Cancel invoice', okLabel: 'Cancel the invoice' });
     if (!reason || !reason.trim()) return;
@@ -560,10 +598,18 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--slate-200)' }}>
                 <div><strong>Payments received</strong></div>
                 {viewRow.payments.map((p) => (
-                  <div key={p.id}>
+                  <div key={p.id} style={p.reversed_by_id ? { color: 'var(--slate-500)' } : undefined}>
                     {fmtDisplayDate(p.payment_date)} · ₹{fmtNumber(p.amount, 2)}
-                    {Number(p.tds_deducted) ? ` + TDS ₹${fmtNumber(p.tds_deducted, 2)}` : ''}
+                    {Number(p.tds_deducted) ? ` ${Number(p.tds_deducted) < 0 ? '' : '+ '}TDS ₹${fmtNumber(p.tds_deducted, 2)}` : ''}
                     {p.bank_name ? ` · ${p.bank_name}` : ''}
+                    {p.reference ? ` · ${p.reference}` : ''}
+                    {p.reverses_payment_id && <> {' '}<Badge type="warning">reversal</Badge> {p.reversal_reason}</>}
+                    {p.reversed_by_id && <> {' '}<Badge type="neutral">reversed</Badge></>}
+                    {canReverse && !p.reverses_payment_id && !p.reversed_by_id && viewRow.status !== 'CANCELLED' && (
+                      <>
+                        {' '}<button type="button" className="btn-link" onClick={() => openReverse(p)} aria-label={`Reverse the receipt of ${fmtDisplayDate(p.payment_date)}`}>Reverse</button>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>
@@ -585,6 +631,47 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
               )) : <div style={{ color: 'var(--slate-500)' }}>No notes raised.</div>}
             </div>
           </div>
+        </Modal>
+      )}
+
+      <AlertPopup open={!!popup} tone="error" title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
+      {reverseOf && viewRow && (
+        <Modal open onClose={() => setReverseOf(null)} title={`Reverse receipt · ${viewRow.invoice_no}`} width="form">
+          <form onSubmit={saveReverse} noValidate>
+            <p style={{ fontSize: 15, marginTop: 0 }}>
+              The receipt of {fmtDisplayDate(reverseOf.payment_date)} for ₹{fmtNumber(reverseOf.amount, 2)}
+              {Number(reverseOf.tds_deducted) ? ` (+ TDS ₹${fmtNumber(reverseOf.tds_deducted, 2)})` : ''} stays on record; a reversal entry is added against it and the amount becomes outstanding again. A receipt is reversed once.
+            </p>
+            <Field label="Why" required>
+              <select className="input" name="reason_code" value={revForm.reason_code}
+                onChange={(e) => setRevForm({ ...revForm, reason_code: e.target.value })}
+                onBlur={() => { if (!revForm.reason_code) setPopup({ title: 'Reason needed', message: 'Pick why the receipt is being reversed.' }); }}>
+                <option value="">— select an option —</option>
+                {Object.entries(viewRow.reversal_reasons || {}).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </Field>
+            <Field label="What happened" required>
+              <textarea className="input" name="reason" rows={3} value={revForm.reason}
+                onChange={(e) => setRevForm({ ...revForm, reason: e.target.value })}
+                onBlur={() => { if (revForm.reason.trim().length < 5) setPopup({ title: 'Say what happened', message: 'Give the bank memo or the UTR you checked.' }); }} />
+            </Field>
+            <Field label="Date of reversal" required>
+              <input type="date" className="input" name="reversal_date" value={revForm.reversal_date}
+                min={String(reverseOf.payment_date || '').slice(0, 10) || undefined} max={todayIso()}
+                onChange={(e) => setRevForm({ ...revForm, reversal_date: e.target.value })} />
+            </Field>
+            {Number(reverseOf.tds_deducted) > 0 && (
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 15, margin: '8px 0' }}>
+                <input type="checkbox" name="keep_tds" checked={revForm.keep_tds} onChange={(e) => setRevForm({ ...revForm, keep_tds: e.target.checked })} />
+                Keep the TDS — it already shows in the client's Form 26AS
+              </label>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 12 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setReverseOf(null)}>Back</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Reversing…' : 'Reverse receipt'}</button>
+            </div>
+          </form>
         </Modal>
       )}
 

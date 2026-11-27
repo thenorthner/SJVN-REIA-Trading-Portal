@@ -8,9 +8,9 @@ import { MemoryRouter } from 'react-router-dom';
 // surcharge position, the split between developers and buyers, the age of the
 // outstanding, or where the CERC Form-IV filings stand.
 
-const state = vi.hoisted(() => ({ payload: null }));
+const state = vi.hoisted(() => ({ payload: null, contractCalls: [] }));
 vi.mock('../../api/client.js', () => {
-  const api = { dashboard: { reia: () => Promise.resolve(state.payload) } };
+  const api = { dashboard: { reia: () => Promise.resolve(state.payload) }, contracts: { list: (params) => { state.contractCalls.push(params); return Promise.resolve([]); } } };
   return { api, default: api };
 });
 // recharts measures a DOM box jsdom does not lay out; the cards are what matter.
@@ -83,6 +83,14 @@ afterEach(() => { act(() => root.unmount()); host.remove(); });
 const render = async () => {
   await act(async () => { root.render(<MemoryRouter><ReiaDashboard /></MemoryRouter>); });
 };
+
+describe('REIA dashboard — the contract flow is fed from the contracts on record', () => {
+  it('asks for the active REIA contracts, not a typed-in roster', async () => {
+    state.contractCalls = [];
+    await render();
+    expect(state.contractCalls).toContainEqual({ status: 'ACTIVE', vertical: 'REIA' });
+  });
+});
 
 describe('REIA dashboard — the CP-58-61 figures', () => {
   it('reports the surcharge recovered and what is still recoverable', async () => {

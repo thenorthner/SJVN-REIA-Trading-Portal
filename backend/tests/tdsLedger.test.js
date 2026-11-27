@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import db from '../src/db/index.js';
-import { seedTdsVendors, recordTds, recordChallan, pendingByVendor, summary, panComplianceGaps } from '../src/services/tdsLedger.js';
+import { seedTdsVendors, rate194C, recordTds, recordChallan, pendingByVendor, summary, panComplianceGaps } from '../src/services/tdsLedger.js';
 
 beforeEach(() => {
   db.prepare('DELETE FROM tds_ledger').run();
@@ -25,17 +25,35 @@ describe('vendor master', () => {
 });
 
 describe('recordTds', () => {
-  it('reproduces the ledger deduction on open-access charges', () => {
-    // April ledger: CTUIL ISTS 80,568 withheld 8,057 under 194C at 10%.
+  it('withholds 194C at 2% on a company agency\'s open-access charges', () => {
+    // April ledger: CTUIL ISTS 80,568. CTUIL is a company, so 194C is 2%, not
+    // the 10% the ledger's sheet carried (that is the 194J rate).
     const r = recordTds({ vendorName: 'CTUIL', taxableAmount: 80568 });
     expect(r.section).toBe('194C');
-    expect(r.rate).toBe(0.10);
-    expect(r.tds_amount).toBe(8057);
+    expect(r.rate).toBe(0.02);
+    expect(r.tds_amount).toBe(1611);
     expect(r.vendor_pan).toBe('AAJCC2026N');
   });
 
-  it('reproduces the May deduction too', () => {
-    expect(recordTds({ vendorName: 'CTUIL', taxableAmount: 97111 }).tds_amount).toBe(9711);
+  it('seeds no 194C vendor at 10%', () => {
+    expect(db.prepare("SELECT COUNT(*) c FROM tds_vendors WHERE default_section = '194C' AND default_rate = 0.10").get().c).toBe(0);
+  });
+
+  it('corrects a vendor seeded earlier at 10%', () => {
+    db.prepare("UPDATE tds_vendors SET default_rate = 0.10 WHERE name = 'CTUIL'").run();
+    seedTdsVendors();
+    expect(db.prepare("SELECT default_rate FROM tds_vendors WHERE name = 'CTUIL'").get().default_rate).toBe(0.02);
+  });
+
+  it('takes 1% for an individual or HUF payee, by the PAN\'s fourth letter', () => {
+    expect(rate194C('ABCPK1234L')).toBe(0.01);
+    expect(rate194C('ABCHK1234L')).toBe(0.01);
+    expect(rate194C('AAJCC2026N')).toBe(0.02);
+    expect(rate194C(null)).toBe(0.02);
+  });
+
+  it('reproduces the May base too', () => {
+    expect(recordTds({ vendorName: 'CTUIL', taxableAmount: 97111 }).tds_amount).toBe(1942);
   });
 
   it('applies a 194Q override at 0.1% for energy', () => {
@@ -43,6 +61,15 @@ describe('recordTds', () => {
     const r = recordTds({ vendorName: 'NTPCREL', section: '194Q', rate: 0.001, taxableAmount: 8660920 });
     expect(r.tds_amount).toBe(8661);
     expect(r.section).toBe('194Q');
+  });
+
+  it('takes the section\'s own rate when no rate is given', () => {
+    // CTUIL's default is 194C at 2%; a 194Q deduction against it is 0.1%, not
+    // the vendor's 194C rate and not the old 10% fallback.
+    expect(recordTds({ vendorName: 'CTUIL', section: '194Q', taxableAmount: 1000000 }).rate).toBe(0.001);
+    expect(recordTds({ vendorName: 'Unknown Seller', section: '194Q', taxableAmount: 1000000 }).tds_amount).toBe(1000);
+    expect(recordTds({ vendorName: 'Unknown Contractor', section: '194C', taxableAmount: 1000 }).rate).toBe(0.02);
+    expect(recordTds({ vendorName: 'Unknown Consultant', section: '194J', taxableAmount: 1000 }).rate).toBe(0.10);
   });
 
   it('always derives the amount from taxable x rate', () => {
@@ -69,10 +96,10 @@ describe('challan and liability', () => {
   it('clears the liability once a challan is recorded', () => {
     const a = recordTds({ vendorName: 'CTUIL', taxableAmount: 80568 });
     recordTds({ vendorName: 'CTUIL', taxableAmount: 97111 });
-    expect(pendingByVendor().find(v => v.vendor_name === 'CTUIL').tds_pending).toBe(8057 + 9711);
+    expect(pendingByVendor().find(v => v.vendor_name === 'CTUIL').tds_pending).toBe(1611 + 1942);
 
     recordChallan(a.id, { challanNo: 'CH-001', challanDate: '2026-05-07' });
-    expect(pendingByVendor().find(v => v.vendor_name === 'CTUIL').tds_pending).toBe(9711);
+    expect(pendingByVendor().find(v => v.vendor_name === 'CTUIL').tds_pending).toBe(1942);
   });
 
   it('marks the entry deposited', () => {
@@ -89,9 +116,9 @@ describe('challan and liability', () => {
     recordTds({ vendorName: 'CTUIL', taxableAmount: 97111, period: '2026-04' });
     recordChallan(a.id, { challanNo: 'CH-004' });
     const row = summary('2026-04').find(s => s.vendor_name === 'CTUIL');
-    expect(row.tds_total).toBe(8057 + 9711);
-    expect(row.tds_deposited).toBe(8057);
-    expect(row.tds_pending).toBe(9711);
+    expect(row.tds_total).toBe(1611 + 1942);
+    expect(row.tds_deposited).toBe(1611);
+    expect(row.tds_pending).toBe(1942);
   });
 });
 

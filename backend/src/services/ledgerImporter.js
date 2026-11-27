@@ -1,6 +1,7 @@
 import XLSX from 'xlsx';
 import db from '../db/index.js';
 import { newId } from '../util.js';
+import { normaliseRegion } from './gridRegions.js';
 import { resolveEntityByName, addAlias } from './entityResolver.js';
 import { recordTds } from './tdsLedger.js';
 
@@ -187,7 +188,9 @@ function importIstsRates(workbook, report) {
     const ists = Number(r[14]);
     const d = applicationDate(r[2], r[6]);
     if (!(mwh > 0) || !Number.isFinite(ists) || !(ists > 0) || !d) continue;
-    const region = (String(r[2]).match(/SJVN\d{6}([A-Z]{2})/) || [])[1] || 'WR';
+    // Stored as the grid code (an application numbered ...NE is the NER corridor),
+    // the form every rate lookup normalises to (services/gridRegions.js).
+    const region = normaliseRegion((String(r[2]).match(/SJVN\d{6}([A-Z]{2})/) || [])[1] || 'WR');
     const exact = ists / mwh;
     const key = Number(exact.toFixed(1));
     perRegion[region] = perRegion[region] || {};

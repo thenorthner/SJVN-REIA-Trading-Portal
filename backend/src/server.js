@@ -139,6 +139,7 @@ import circularsRoutes from './routes/circulars.js';
 import { projectScopeGuard, alertUncoveredProjects } from './services/projectScope.js';
 import { reiaBetaFilter } from './services/reiaBeta.js';
 import { counterpartyKycGuard } from './middleware/kycGate.js';
+import { uploadTooBigMessage } from './middleware/uploadLimit.js';
 
 // Read-level access to the trading desk screens. There is no TRADING_READ group
 // — TRADING_ALL is the read tier; TRADING_WRITE is the narrower acting tier.
@@ -447,7 +448,9 @@ app.use((err, req, res, next) => {
   if (err.name === 'MulterError') {
     const tooBig = err.code === 'LIMIT_FILE_SIZE';
     return res.status(tooBig ? 413 : 400).json({
-      error: tooBig ? 'The uploaded file is too large (exceeds the maximum allowed size of 10MB). Please compress the document and try again.' : `Upload rejected: ${err.message}`,
+      // The limit is the route's own (sizedUpload tags it); a route that does
+      // not say gets a message with no number rather than a wrong one.
+      error: tooBig ? uploadTooBigMessage(err) : `Upload rejected: ${err.message}`,
       trace_id: trace,
     });
   }

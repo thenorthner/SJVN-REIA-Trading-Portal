@@ -8,12 +8,13 @@ import { newId, logAudit } from '../util.js';
 import { BOS_UNIT_MWH } from '../services/billCharges.js';
 import { PENDING_REPORT_CATALOG, ALL_PENDING_KINDS, pendingReportRows } from '../data/pendingReportCatalog.js';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { processCapacityBuffer, processSupplyBuffer } from '../services/ceaScraper.js';
 import { parseSheetDate } from '../services/recObligationImport.js';
 
 // A CEA month is one sheet of a few dozen rows; cap the upload so a wrong file
 // cannot fill the heap.
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+const upload = sizedUpload({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 const router = Router();
 router.use(requireAuth);

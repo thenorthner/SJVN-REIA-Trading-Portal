@@ -13,7 +13,7 @@ const right = (v) => <div style={{ textAlign: 'right', fontVariantNumeric: 'tabu
 const rightHead = (t) => <span style={{ display: 'block', textAlign: 'right' }}>{t}</span>;
 const EMPTY_FORM = {
   name: '', client_type: 'GENERATOR', risk_rating: 'MEDIUM',
-  exposure_limit: '', credit_limit: '', virtual_account_no: '', noc_valid_till: '', ppa_ref: '',
+  exposure_limit: '', credit_limit: '', virtual_account_no: '', noc_valid_from: '', noc_valid_till: '', ppa_ref: '',
   contact_person: '', address: '', pin_code: '', mobile: '', email: '',
 };
 
@@ -25,6 +25,20 @@ function onboardProblems(form) {
   out.push(...contactProblems(form));
   if (Number(form.exposure_limit) < 0) out.push('Exposure Limit cannot be negative.');
   if (Number(form.credit_limit) < 0) out.push('Credit Limit cannot be negative.');
+  out.push(...nocDateProblems(form));
+  return out;
+}
+
+/**
+ * A standing clearance counts from its first day, so the master takes both of
+ * its dates or neither (the server refuses an expiry with no start).
+ */
+export function nocDateProblems({ noc_valid_from: from, noc_valid_till: till }) {
+  const out = [];
+  if (!from && !till) return out;
+  if (!from) out.push('Enter NOC Valid From: a clearance counts from its first day.');
+  if (!till) out.push('Enter NOC Valid Till with NOC Valid From.');
+  if (from && till && till < from) out.push('NOC Valid Till cannot be before NOC Valid From.');
   return out;
 }
 
@@ -56,6 +70,13 @@ export default function TradingClients() {
     setShowOnboard(true);
   }
 
+  // Checked when the user leaves either date, once both have been touched.
+  function checkNocDates() {
+    if (!form.noc_valid_from || !form.noc_valid_till) return;
+    const found = nocDateProblems(form);
+    if (found.length) setPopup({ title: 'Check the NOC dates', items: found });
+  }
+
   async function handleOnboard(e) {
     e.preventDefault();
     const problems = onboardProblems(form);
@@ -72,6 +93,7 @@ export default function TradingClients() {
         exposure_limit: Number(form.exposure_limit) || 0,
         credit_limit: Number(form.credit_limit) || 0,
         virtual_account_no: form.virtual_account_no.trim() || null,
+        noc_valid_from: form.noc_valid_from || null,
         noc_valid_till: form.noc_valid_till || null,
         ppa_ref: form.ppa_ref || null,
         contact_person: form.contact_person.trim() || null,
@@ -114,6 +136,11 @@ export default function TradingClients() {
       label: 'NOC Validity',
       render: r => {
         if (!r.noc_valid_till) return 'N/A';
+        // A clearance that starts later is not in force yet (services/standingClearance.js).
+        const todayIst = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+        if (r.noc_valid_from && r.noc_valid_from > todayIst) {
+          return <span style={{ color: 'var(--on-amber)' }}>{r.noc_valid_from} to {r.noc_valid_till} (Not yet in force)</span>;
+        }
         const isExpired = new Date(r.noc_valid_till) < new Date();
         const isExpiring = new Date(r.noc_valid_till) < new Date(Date.now() + 30*24*60*60*1000);
         // Expired needs action now (red); expiring within 30 days needs it soon (amber).
@@ -147,7 +174,7 @@ export default function TradingClients() {
 
       {showOnboard && (
         <Modal open={true} onClose={() => setShowOnboard(false)} title="Onboard Trading Client / Counterparty" width="form">
-          <form onSubmit={handleOnboard}>
+          <form onSubmit={handleOnboard} noValidate>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="Client / Counterparty Name" required>
@@ -187,10 +214,19 @@ export default function TradingClients() {
                   onChange={(e) => setForm({ ...form, virtual_account_no: e.target.value })}
                   placeholder="As the bank names it on a receipt…" />
               </Field>
-              <Field label="NOC Valid Till">
+              <Field label="NOC Valid From" required={!!form.noc_valid_till}>
+                <input type="date" className="input" name="noc_valid_from" autoComplete="off"
+                  max={form.noc_valid_till || undefined}
+                  value={form.noc_valid_from}
+                  onChange={(e) => setForm({ ...form, noc_valid_from: e.target.value })}
+                  onBlur={checkNocDates} />
+              </Field>
+              <Field label="NOC Valid Till" required={!!form.noc_valid_from}>
                 <input type="date" className="input" name="noc_valid_till" autoComplete="off"
+                  min={form.noc_valid_from || undefined}
                   value={form.noc_valid_till}
-                  onChange={(e) => setForm({ ...form, noc_valid_till: e.target.value })} />
+                  onChange={(e) => setForm({ ...form, noc_valid_till: e.target.value })}
+                  onBlur={checkNocDates} />
               </Field>
               <div style={{ gridColumn: '1 / -1' }}>
                 <Field label="PPA / Contract Reference">

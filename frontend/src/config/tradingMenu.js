@@ -126,6 +126,7 @@ export const TRADING_MENU = [
     group: 'CSV File Uploader',
     items: [
       { label: 'Charges Uploader', to: '/uploader/charges' },
+      { label: 'Exchange Charges Register', to: '/uploader/charges-register', ours: true },
       { label: 'RLDC Schedule Uploader', to: '/uploader/rldc-schedule' },
       { label: 'Refund Report Uploader', to: '/uploader/refund-report' },
       { label: 'Latest Refund Report Uploader', to: '/uploader/refund-report-latest' },

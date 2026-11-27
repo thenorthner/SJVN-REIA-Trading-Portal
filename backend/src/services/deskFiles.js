@@ -8,6 +8,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { unreadablePdf, UNREADABLE_PDF_MESSAGE } from './fileChecks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -25,7 +26,7 @@ export function deskUpload(kind) {
     destination: (_req, _file, cb) => cb(null, deskDir(kind)),
     filename: (_req, file, cb) => cb(null, `${Date.now()}-${file.originalname.replace(/[^a-zA-Z0-9._-]/g, '_')}`),
   });
-  return multer({ storage, limits: { fileSize: 8 * 1024 * 1024 } });
+  return sizedUpload({ storage, limits: { fileSize: 8 * 1024 * 1024 } });
 }
 
 /** Why an uploaded letter cannot be filed, or null; the file is removed when refused. */

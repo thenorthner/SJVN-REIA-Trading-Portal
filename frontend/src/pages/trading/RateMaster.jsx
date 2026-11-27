@@ -5,6 +5,7 @@ import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
 import { fmtDate } from '../../datetime.js';
 import { useUrlState } from '../../lib/useUrlState.js';
+import { regionLabel, RATE_REGION_GROUPS } from '../../lib/gridRegions.js';
 
 // The same lists the API accepts (GET /masters/rates/meta); these are the
 // fallback until it answers.
@@ -14,7 +15,6 @@ const UNITS = ['Rs/MWh', 'Rs/day', 'Rs/application', 'Rs/REC'];
 const EMPTY_NEW = { rate_category: 'STU', charge_name: '', region: '', rate_value: '', unit: 'Rs/MWh', effective_from: '', note: '' };
 const EMPTY_REVISION = { charge_name: '', region: '', rate_value: '', effective_from: '', note: '' };
 
-const CORRIDOR_LABEL = { NR: 'Northern', WR: 'Western', ER: 'Eastern', SR: 'Southern', NER: 'North-Eastern' };
 const today = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
 const isRate = (v) => /^\d+(\.\d{1,2})?$/.test(String(v).trim());
 
@@ -46,10 +46,21 @@ export default function RateMaster() {
   const [lookup, setLookup] = useState({ charge: '', date: '' });
   const [lookupResult, setLookupResult] = useState(null);
 
+  // Maker-checker: what is waiting on a second desk user.
+  const [proposals, setProposals] = useState([]);
+  const [rejecting, setRejecting] = useState(null);
+  const [rejectReason, setRejectReason] = useState('');
+
   async function load() {
     setLoading(true);
     try {
-      setRates(await api.rateMaster.list(category ? { category } : undefined));
+      const [rows, waiting] = await Promise.all([
+        api.rateMaster.list(category ? { category } : undefined),
+        // Every status, so a maker also reads why a rate was rejected.
+        api.rateMaster.proposals({ status: 'ALL' }).catch(() => []),
+      ]);
+      setRates(rows);
+      setProposals(Array.isArray(waiting) ? waiting : []);
       setError('');
     } catch (err) {
       setError(err.response?.data?.error || err.message || 'Failed to load rates');
@@ -76,7 +87,7 @@ export default function RateMaster() {
     try {
       await api.rateMaster.create({ ...newRate, rate_value: Number(newRate.rate_value) });
       setShowNew(false); setNewRate(EMPTY_NEW); load();
-      setPopup({ tone: 'success', title: `${newRate.charge_name.trim()} added`, message: `₹${newRate.rate_value} ${newRate.unit} from ${fmtDate(newRate.effective_from)}.` });
+      setPopup({ tone: 'success', title: `${newRate.charge_name.trim()} sent for approval`, message: `₹${newRate.rate_value} ${newRate.unit} from ${fmtDate(newRate.effective_from)}. It prices nothing until another desk user approves it.` });
     } catch (err) {
       refused('Not added', err);
     }
@@ -94,9 +105,41 @@ export default function RateMaster() {
     try {
       await api.rateMaster.revise({ ...revision, rate_value: Number(revision.rate_value) });
       setShowRevise(false); setRevision(EMPTY_REVISION); load();
-      setPopup({ tone: 'success', title: `${revision.charge_name} revised`, message: `₹${revision.rate_value} from ${fmtDate(revision.effective_from)}. The earlier rate runs to the day before.` });
+      setPopup({ tone: 'success', title: `${revision.charge_name} revision sent for approval`, message: `₹${revision.rate_value} from ${fmtDate(revision.effective_from)}. Once another desk user approves it, the earlier rate runs to the day before.` });
     } catch (err) {
       refused('Not revised', err);
+    }
+  }
+
+  async function approve(row) {
+    try {
+      await api.rateMaster.approve(row.id);
+      load();
+      setPopup({ tone: 'success', title: `${row.charge_name} approved`, message: `₹${fmtNumber(row.rate_value, 2)} from ${fmtDate(row.effective_from)} is now in the register.` });
+    } catch (err) {
+      refused('Not approved', err);
+    }
+  }
+
+  async function withdraw(row) {
+    try {
+      await api.rateMaster.withdraw(row.id);
+      load();
+      setPopup({ tone: 'success', title: 'Proposal withdrawn', message: `${row.charge_name} is left as it was.` });
+    } catch (err) {
+      refused('Not withdrawn', err);
+    }
+  }
+
+  async function submitReject(e) {
+    e.preventDefault();
+    if (rejectReason.trim().length < 3) return setPopup({ title: 'Say why the rate is rejected', message: 'The desk user who proposed it reads this reason.' });
+    try {
+      await api.rateMaster.reject(rejecting.id, rejectReason.trim());
+      setRejecting(null); setRejectReason(''); load();
+      setPopup({ tone: 'success', title: 'Proposal rejected', message: `${rejecting.charge_name} is left as it was.` });
+    } catch (err) {
+      refused('Not rejected', err);
     }
   }
 
@@ -118,7 +161,7 @@ export default function RateMaster() {
   const columns = [
     { key: 'rate_category', label: 'Category', render: r => <Badge type="primary">{r.rate_category}</Badge> },
     { key: 'charge_name', label: 'Charge' },
-    { key: 'region', label: 'Region', render: r => (r.region ? r.region.replace(/_/g, ' ') : '—') },
+    { key: 'region', label: 'Region', render: r => regionLabel(r.region) || '—' },
     { key: 'rate_value', label: 'Rate', render: r => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>₹{fmtNumber(r.rate_value, 2)}</span> },
     { key: 'unit', label: 'Basis' },
     { key: 'effective_from', label: 'Effective from', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effective_from)}</span> },
@@ -144,10 +187,35 @@ export default function RateMaster() {
       render: r => (
         <span style={{ fontSize: 15, color: 'var(--text-muted)' }}>
           {r.note || '—'}
-          {r.created_by && <div style={{ fontSize: 14 }}>{r.created_by === 'SYSTEM_SEED' ? 'Baseline seed' : r.created_by}</div>}
+          {r.created_by && <div style={{ fontSize: 15 }}>{r.created_by === 'SYSTEM_SEED' ? 'Baseline seed' : r.created_by}{r.approved_by ? ` · approved by ${r.approved_by}` : ''}</div>}
         </span>
       ),
     },
+  ];
+
+  const pending = proposals.filter(p => p.status === 'PENDING');
+  // The last few rejections, with the reason the maker is told to read.
+  const rejected = proposals.filter(p => p.status === 'REJECTED').slice(0, 5);
+
+  const proposalColumns = [
+    { key: 'kind', label: 'Change', render: r => <Badge type="warning">{r.kind === 'NEW' ? 'New charge' : 'Revision'}</Badge> },
+    { key: 'charge_name', label: 'Charge', render: r => <span>{r.charge_name}{r.region && r.region !== 'ALL' ? <div style={{ fontSize: 15, color: 'var(--text-muted)' }}>{regionLabel(r.region)}</div> : null}</span> },
+    { key: 'rate_value', label: 'Rate', render: r => <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>₹{fmtNumber(r.rate_value, 2)}</span> },
+    { key: 'effective_from', label: 'From', render: r => <span style={{ whiteSpace: 'nowrap' }}>{fmtDate(r.effective_from)}</span> },
+    { key: 'note', label: 'Order / circular', render: r => <span style={{ fontSize: 15 }}>{r.note || '—'}</span> },
+    { key: 'proposed_by', label: 'Proposed by', render: r => r.proposed_by || '—' },
+    ...(canEdit ? [{
+      key: 'decide',
+      label: '',
+      render: r => (r.proposed_by_id && r.proposed_by_id === user?.id
+        ? <button type="button" className="btn btn-ghost btn-sm" onClick={() => withdraw(r)} aria-label={`Withdraw the proposal for ${r.charge_name}`}>Withdraw</button>
+        : (
+          <span style={{ display: 'inline-flex', gap: 8 }}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => approve(r)} aria-label={`Approve ${r.charge_name}`}>Approve</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setRejecting(r); setRejectReason(''); }} aria-label={`Reject ${r.charge_name}`}>Reject</button>
+          </span>
+        )),
+    }] : []),
   ];
 
   return (
@@ -181,11 +249,33 @@ export default function RateMaster() {
             <div style={{ marginLeft: 8, fontSize: 15.5 }}>
               {lookupResult.error
                 ? <span style={{ color: 'var(--on-red)' }}>{lookupResult.error}</span>
-                : <span><strong>₹{fmtNumber(lookupResult.rate_value, 2)}</strong> {lookupResult.unit}{lookupResult.region && lookupResult.region !== 'ALL' ? ` (${lookupResult.region})` : ''} · in force {fmtDate(lookupResult.effective_from)} → {lookupResult.effective_to ? fmtDate(lookupResult.effective_to) : 'open'}</span>}
+                : <span><strong>₹{fmtNumber(lookupResult.rate_value, 2)}</strong> {lookupResult.unit}{lookupResult.region && lookupResult.region !== 'ALL' ? ` (${regionLabel(lookupResult.region)})` : ''} · in force {fmtDate(lookupResult.effective_from)} → {lookupResult.effective_to ? fmtDate(lookupResult.effective_to) : 'open'}</span>}
             </div>
           )}
         </form>
       </Card>
+
+      {rejected.length > 0 && (
+        <Card title="Rejected proposals">
+          <ul style={{ fontSize: 15, margin: 0, paddingLeft: 18 }}>
+            {rejected.map(r => (
+              <li key={r.id} style={{ marginBottom: 6 }}>
+                <strong>{r.charge_name}</strong>{r.region && r.region !== 'ALL' ? ` (${regionLabel(r.region)})` : ''}: ₹{fmtNumber(r.rate_value, 2)} from {fmtDate(r.effective_from)}, proposed by {r.proposed_by || '—'}.
+                {' '}Rejected by {r.decided_by || '—'}: <span style={{ color: 'var(--on-red)' }}>{r.decision_note}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {pending.length > 0 && (
+        <Card title={`Waiting for approval (${pending.length})`}>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 12 }}>
+            A new charge or a revision prices nothing until a desk user other than the one who proposed it approves it.
+          </p>
+          <Table columns={proposalColumns} rows={pending} />
+        </Card>
+      )}
 
       <Card
         title="Rate register"
@@ -203,7 +293,7 @@ export default function RateMaster() {
 
       <Modal open={showNew} onClose={() => setShowNew(false)} title="New charge" width="form">
         <form onSubmit={submitNew} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 14 }}>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
             For a charge not in the register yet. To change the rate of one that is, use Revise a rate.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15, marginBottom: 16 }}>
@@ -216,7 +306,14 @@ export default function RateMaster() {
               <input className="input" name="charge_name" autoComplete="off" maxLength={80} value={newRate.charge_name} onChange={e => setNewRate({ ...newRate, charge_name: e.target.value })} placeholder="e.g. Rajasthan STU…" />
             </Field>
             <Field label="Region / corridor">
-              <input className="input" name="region" autoComplete="off" spellCheck={false} maxLength={40} value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value.toUpperCase() })} placeholder="e.g. RAJASTHAN, or ER for an ISTS corridor…" />
+              <select className="input" name="region" value={newRate.region} onChange={e => setNewRate({ ...newRate, region: e.target.value })}>
+                <option value="">No region</option>
+                {RATE_REGION_GROUPS.map(g => (
+                  <optgroup key={g.label} label={g.label}>
+                    {g.options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
             </Field>
             <Field label="Basis" required>
               <select className="input" name="unit" value={newRate.unit} onChange={e => setNewRate({ ...newRate, unit: e.target.value })}>
@@ -235,15 +332,15 @@ export default function RateMaster() {
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowNew(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Add Charge</button>
+            <button type="submit" className="btn btn-primary">Send for approval</button>
           </div>
         </form>
       </Modal>
 
       <Modal open={showRevise} onClose={() => setShowRevise(false)} title="Revise a rate" width="form">
         <form onSubmit={submitRevision} noValidate>
-          <p style={{ fontSize: 14.5, color: 'var(--text-muted)', marginBottom: 14 }}>
-            The rate in force on that date is closed the day before, and the new one runs up to the next
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
+            Once another desk user approves it, the rate in force on that date is closed the day before, and the new one runs up to the next
             revision already on record, so the history stays one unbroken line. A revision dated the same
             day as an existing one corrects that rate; the old figure is kept in the audit trail.
           </p>
@@ -258,7 +355,7 @@ export default function RateMaster() {
               <Field label="Corridor" required>
                 <select className="input" name="region" value={revision.region} onChange={e => setRevision({ ...revision, region: e.target.value })}>
                   <option value="">Select corridor</option>
-                  {regionsOf(revision.charge_name).map(rg => <option key={rg} value={rg}>{rg === 'ALL' ? 'All-India rate' : CORRIDOR_LABEL[rg] ? `${rg} — ${CORRIDOR_LABEL[rg]}` : rg ? rg.replace(/_/g, ' ') : 'No region'}</option>)}
+                  {regionsOf(revision.charge_name).map(rg => <option key={rg} value={rg}>{rg === 'ALL' ? 'All-India rate' : regionLabel(rg) || 'No region'}</option>)}
                 </select>
               </Field>
             </div>
@@ -276,7 +373,24 @@ export default function RateMaster() {
           </Field>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
             <button type="button" className="btn btn-ghost" onClick={() => setShowRevise(false)}>Cancel</button>
-            <button type="submit" className="btn btn-primary">Save revision</button>
+            <button type="submit" className="btn btn-primary">Send for approval</button>
+          </div>
+        </form>
+      </Modal>
+      <Modal open={!!rejecting} onClose={() => setRejecting(null)} title={rejecting ? `Reject ${rejecting.charge_name}` : 'Reject'} width="form">
+        <form onSubmit={submitReject} noValidate>
+          <p style={{ fontSize: 15, color: 'var(--text-muted)', marginBottom: 14 }}>
+            The register stays as it is. The desk user who proposed the rate reads this reason.
+          </p>
+          <Field label="Reason" required>
+            <input className="input" name="reject_reason" autoComplete="off" maxLength={300} value={rejectReason}
+              onChange={e => setRejectReason(e.target.value)}
+              onBlur={() => { if (rejectReason && rejectReason.trim().length < 3) setPopup({ title: 'Say why the rate is rejected' }); }}
+              placeholder="e.g. The order is for 2025-26…" />
+          </Field>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+            <button type="button" className="btn btn-ghost" onClick={() => setRejecting(null)}>Cancel</button>
+            <button type="submit" className="btn btn-primary">Reject</button>
           </div>
         </form>
       </Modal>

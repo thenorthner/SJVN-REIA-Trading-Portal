@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { logAudit } from '../util.js';
 import { importTradingLedger } from '../services/ledgerImporter.js';
@@ -12,7 +13,7 @@ router.use(requireAuth);
 
 // The ledger workbook is read into memory whole; cap it so a mistaken upload
 // cannot exhaust the heap and take the process down.
-const upload = multer({ dest: 'uploads/', limits: { fileSize: 25 * 1024 * 1024 } });
+const upload = sizedUpload({ dest: 'uploads/', limits: { fileSize: 25 * 1024 * 1024 } });
 const IMPORT_WRITE = [...ROLE_GROUPS.TRADING_WRITE];
 
 // Default location of the ledger workbook shipped with the repo docs.

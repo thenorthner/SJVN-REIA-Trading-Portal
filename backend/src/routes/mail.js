@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
+import { sizedUpload } from '../middleware/uploadLimit.js';
 import { firstUnreadablePdf, UNREADABLE_PDF_MESSAGE } from '../services/fileChecks.js';
 import path from 'path';
 import fs from 'fs';
@@ -31,7 +32,7 @@ router.use((req, res, next) => {
   next();
 });
 
-const upload = multer({
+const upload = sizedUpload({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, attachmentDir()),
     filename: (_req, file, cb) => cb(null, `${newId('MAF')}${path.extname(file.originalname || '').slice(0, 12)}`),
