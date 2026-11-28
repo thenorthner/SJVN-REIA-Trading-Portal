@@ -19,7 +19,6 @@ const EMPTY = {
   contract_id: '',
   from: '',
   to: '',
-  lps: 'No',
   // GST on the margin and fee lines is the rule, not an option the desk ticks.
   gst_applicable: true,
   gst_exemption_ground: '',
@@ -109,14 +108,13 @@ export default function BillGenerationForm() {
     }));
     setError('');
     setRaised(null);
-    if (['from', 'to', 'lps', 'gst_applicable', 'gst_exemption_ground', 'gst_exemption_ref', 'contract_id'].includes(field)) setPreview(null);
+    if (['from', 'to', 'gst_applicable', 'gst_exemption_ground', 'gst_exemption_ref', 'contract_id'].includes(field)) setPreview(null);
   };
 
   function body() {
     const b = {
       bill_type: form.bill_type,
       contract_id: form.contract_id,
-      lps: form.lps,
       gst_applicable: form.bill_type === 'BILATERAL_ENERGY' ? false : form.gst_applicable,
     };
     if (b.gst_applicable === false && form.bill_type !== 'BILATERAL_ENERGY') {
@@ -226,16 +224,10 @@ export default function BillGenerationForm() {
               <input type="date" className="input" name="supply_to" value={form.to} onChange={(e) => set('to', e.target.value)} />
             </Field>
 
-            <Group label="Whether LPS" required>
-              <div style={{ display: 'flex', gap: 16, alignItems: 'center', minHeight: 36 }}>
-                {['Yes', 'No'].map((v) => (
-                  <label key={v} style={{ display: 'flex', gap: 5, alignItems: 'center', fontSize: 15 }}>
-                    <input type="radio" name="lps" checked={form.lps === v} onChange={() => set('lps', v)} /> {v}
-                  </label>
-                ))}
-              </div>
-            </Group>
-
+            {/* No "Whether LPS" (28-Nov-2026): surcharge is never on the bill
+                itself. Once a bill is overdue it earns LPS under the LPS Rules
+                2022, raised as its own bill from View Bills; a prompt-payment
+                rebate is credited by a note when the bill is paid in time. */}
             <Group label="GST">
               <label style={{ display: 'flex', gap: 6, alignItems: 'center', minHeight: 36, fontSize: 15 }}>
                 <input type="checkbox" name="gst_applicable" checked={form.bill_type !== 'BILATERAL_ENERGY' && form.gst_applicable}

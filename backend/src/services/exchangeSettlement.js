@@ -252,7 +252,7 @@ function line(description, basis, quantity, rate, amount) {
   return { description, basis, quantity, rate, amount: rupees(amount) };
 }
 
-function energyBillLines(contract, s, opts = {}) {
+function energyBillLines(contract, s) {
   const lines = [
     line(
       `Energy cleared on ${s.exchange} (${s.product})`,
@@ -278,13 +278,10 @@ function energyBillLines(contract, s, opts = {}) {
       gst_taxable: true,
     });
   }
-  // Opt-in, the same way the bill screen asks for it on the bilateral side.
-  if (opts.include_lps && num(contract.late_payment_surcharge)) {
-    lines.push(line('Late payment surcharge', 'lump sum', null, null, num(contract.late_payment_surcharge)));
-  }
-  if (num(contract.rebate)) {
-    lines.push(line('Rebate', 'lump sum', null, null, -num(contract.rebate)));
-  }
+  // No late payment surcharge and no rebate on the bill itself (28-Nov-2026):
+  // surcharge goes on its own LPS bill once the bill is overdue
+  // (services/tradingLps.js), the rebate on a credit note once it is paid in
+  // time (tradingRebate.js). Both used to be rupee lump sums here.
   return lines;
 }
 
@@ -362,7 +359,7 @@ export function buildExchangeInvoice({ contract_id, bill_type, from = null, to =
   let lines = [];
   let warnings = [...settlement.warnings];
   if (bill_type === 'EXCHANGE_ENERGY') {
-    lines = energyBillLines(contract, settlement, options);
+    lines = energyBillLines(contract, settlement);
   } else if (bill_type === 'TRADING_MARGIN') {
     lines = marginBillLines(contract, settlement);
   } else {

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
-import { PageHeader, Card, Field } from '../../components/ui.jsx';
+import { PageHeader, Card, Field, AlertPopup } from '../../components/ui.jsx';
+import { ContractTermFields, contractTermProblems } from '../../lib/tradingContractTerms.jsx';
 import { Plus, X } from 'lucide-react';
 
 /** 15-minute block labels matching ISET hour dropdowns (00:00 … 23:45). */
@@ -90,6 +91,7 @@ export default function CreateExchangeContract() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [popup, setPopup] = useState(null);
 
   useEffect(() => {
     api.tradingClients.list({ status: 'ACTIVE' }).then(setClients).catch(() => setClients([]));
@@ -138,6 +140,8 @@ export default function CreateExchangeContract() {
     e.preventDefault();
     setError('');
     setSuccess(null);
+    const terms = contractTermProblems(form);
+    if (terms.length) { setPopup(terms); return; }
     setBusy(true);
     try {
       const created = await api.exchangeContracts.create(form);
@@ -198,12 +202,7 @@ export default function CreateExchangeContract() {
               <Field label="Compensation(%)" required>
                 <input type="number" name="compensation" inputMode="decimal" autoComplete="off" step="any" className="input" value={form.compensation} onChange={(e) => set('compensation', e.target.value)} required />
               </Field>
-              <Field label="Late Payment Surcharge(LPS)(%)" required>
-                <input type="number" name="late_payment_surcharge" inputMode="decimal" autoComplete="off" step="any" className="input" value={form.late_payment_surcharge} onChange={(e) => set('late_payment_surcharge', e.target.value)} required />
-              </Field>
-              <Field label="Rebate(%)" required>
-                <input type="number" name="rebate" inputMode="decimal" autoComplete="off" step="any" className="input" value={form.rebate} onChange={(e) => set('rebate', e.target.value)} required />
-              </Field>
+              <ContractTermFields form={form} set={set} onProblem={(m) => setPopup([m])} />
             </div>
           </FormSection>
 
@@ -371,6 +370,12 @@ export default function CreateExchangeContract() {
             </button>
           </div>
         </form>
+        <AlertPopup
+          open={!!popup}
+          title="Check the contract's LPS and rebate"
+          items={popup || []}
+          onClose={() => setPopup(null)}
+        />
       </Card>
     </div>
   );

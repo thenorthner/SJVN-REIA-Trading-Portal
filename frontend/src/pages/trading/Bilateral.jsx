@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { ContractTermFields, contractTermProblems } from '../../lib/tradingContractTerms.jsx';
 import { REGIONS, SLDCS, extraRegion, extraSldc } from '../../lib/gridRegions.js';
 import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { ScheduleGridModal } from './ScheduleGridModal.jsx';
@@ -39,6 +40,8 @@ export function createFormProblems(form) {
   if (form.type_of_contract === 'Sell Side') {
     if (!String(form.procurer_name || '').trim()) out.push('Procurer Name');
   } else if (!String(form.supplier_name || '').trim()) out.push('Supplier Name');
+  // LPS is a yearly base rate, the rebate a share of the energy value.
+  out.push(...contractTermProblems(form));
   (form.order_details || []).forEach((row, i) => {
     const rate = Number(row.rate);
     const qty = Number(row.quantum);
@@ -738,8 +741,7 @@ export default function Bilateral() {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 15, marginBottom: 15 }}>
                 <Field label="Compensation(%)"><input type="number" step="any" inputMode="decimal" className="input" name="compensation" autoComplete="off" value={form.compensation} onChange={e => setForm({...form, compensation: e.target.value})} /></Field>
-                <Field label="Late Payment Surcharge(LPS)(%)"><input type="number" step="any" inputMode="decimal" className="input" name="late_payment_surcharge" autoComplete="off" value={form.late_payment_surcharge} onChange={e => setForm({...form, late_payment_surcharge: e.target.value})} /></Field>
-                <Field label="Rebate(%)"><input type="number" step="any" inputMode="decimal" className="input" name="rebate" autoComplete="off" value={form.rebate} onChange={e => setForm({...form, rebate: e.target.value})} /></Field>
+                <ContractTermFields form={form} set={(k, v) => setForm((f) => ({ ...f, [k]: v }))} onProblem={(m) => setCreateProblems([m])} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 15 }}>
                 <fieldset className="field" style={{ border: 'none', padding: 0, margin: 0, minWidth: 0 }}>

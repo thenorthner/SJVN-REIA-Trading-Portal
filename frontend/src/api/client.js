@@ -1269,6 +1269,10 @@ export const api = {
     reversePayment: (id, paymentId, body) => p(`/view-bill-invoices/${id}/payments/${paymentId}/reverse`, body),
     cancel: (id, body) => p(`/view-bill-invoices/${id}/cancel`, body),
     downloadPdf: (id) => client.get(`/view-bill-invoices/${id}/pdf`, { responseType: 'blob' }).then((r) => r.data),
+    // Late payment surcharge, a bill of its own on an overdue bill: what a month
+    // that is over earned and has not been billed, then raise the bills picked.
+    lpsPreview: (period) => g('/view-bill-invoices/lps/preview', { period }),
+    raiseLps: (body) => p('/view-bill-invoices/lps/raise', body),
   },
   csvUploads: {
     meta: () => g('/csv-uploads/meta'),

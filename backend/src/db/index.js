@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import { catalogForEntityType, summarizeApprovals } from '../regulatoryApprovals.js';
 import { migrateTradingDeskVerticals } from './migrations/tradingDeskVerticals.js';
 import { migrateOpenAccessControls } from './migrations/openAccessControls.js';
+import { migrateTradingLpsRebate } from './migrations/tradingLpsRebate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // SJVN_DB_PATH lets the test suite point at a throwaway database. Without it the
@@ -4714,6 +4715,14 @@ try {
   migrateOpenAccessControls(db);
 } catch (e) {
   console.error('Open Access controls migration failed:', e.message);
+}
+
+// Trading bills: LPS as its own bill (TRADING_LPS), prompt-payment rebate as a
+// REBATE credit note (28-Nov-2026). See migrations/tradingLpsRebate.js.
+try {
+  migrateTradingLpsRebate(db);
+} catch (e) {
+  console.error('Trading LPS / rebate migration failed:', e.message);
 }
 
 export default db;

@@ -112,7 +112,8 @@ describe('view bills ledger', () => {
     await act(() => root.unmount());
     root = createRoot(host);
     await render({ showPaymentColumns: true });
-    expect(host.querySelector('.empty-cell').getAttribute('colspan')).toBe('22');
-    expect(host.querySelectorAll('thead th')).toHaveLength(22);
+    // Two more since 28-Nov-2026: LPS accrued and LPS billed.
+    expect(host.querySelector('.empty-cell').getAttribute('colspan')).toBe('24');
+    expect(host.querySelectorAll('thead th')).toHaveLength(24);
   });
 });

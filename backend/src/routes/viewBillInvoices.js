@@ -1,12 +1,14 @@
 import { Router } from 'express';
 import db from '../db/index.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
-import { newId, isCalendarDate } from '../util.js';
+import { newId, isCalendarDate, pushNotification } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
 import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { generateTradingViewBillPdf } from '../scripts/tradingViewBillPdf.js';
+import { LPS_BILL_TYPE, lpsPosition, tradingLpsPreview, raiseTradingLpsBills } from '../services/tradingLps.js';
+import { syncRebateNote, rebateStatus } from '../services/tradingRebate.js';
 
 // The sample invoices were transcribed from the live ISET ledger — real client
 // names, invoice numbers and amounts — and this repo has a remote, so they live
@@ -28,6 +30,8 @@ router.use(requireAuth);
 const BILL_TYPES = [
   'TRADING_MARGIN', 'EXCHANGE_OA', 'EXCHANGE_ENERGY',
   'BILATERAL_ENERGY', 'BILATERAL_OA', 'BILATERAL_SLDC',
+  // Late payment surcharge, a bill of its own on an overdue bill (services/tradingLps.js).
+  LPS_BILL_TYPE,
 ];
 
 const CONTRACT_PRODUCTS = ['DAM', 'HPDAM', 'TAM', 'GDAM', 'RTM', 'GTAM', 'REC', 'ESCERT', 'RPO'];
@@ -134,13 +138,15 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     SELECT v.*,
       (SELECT COALESCE(SUM(p.amount + p.tds_deducted), 0) FROM view_bill_payments p WHERE p.view_bill_invoice_id = v.id) AS settled_amount,
       (SELECT COALESCE(SUM(CASE WHEN n.note_type = 'DEBIT' THEN n.amount ELSE -n.amount END), 0)
-         FROM trading_debit_credit_notes n WHERE n.view_bill_invoice_id = v.id AND n.status IN ${OWED_NOTE}) AS notes_net
-    FROM view_bill_invoices v WHERE 1=1`;
+         FROM trading_debit_credit_notes n WHERE n.view_bill_invoice_id = v.id AND n.status IN ${OWED_NOTE}) AS notes_net,
+      pv.bill_type AS parent_bill_type, pv.invoice_no AS parent_invoice_no
+    FROM view_bill_invoices v LEFT JOIN view_bill_invoices pv ON pv.id = v.parent_invoice_id WHERE 1=1`;
   const params = [];
   if (bill_type) {
     if (!BILL_TYPES.includes(bill_type)) return res.status(400).json({ error: 'Invalid bill_type' });
-    sql += ' AND v.bill_type = ?';
-    params.push(bill_type);
+    // A ledger shows the LPS bills raised on its own bills, beside them.
+    sql += ' AND (v.bill_type = ? OR (v.bill_type = ? AND pv.bill_type = ?))';
+    params.push(bill_type, LPS_BILL_TYPE, bill_type);
   }
   if (product) {
     const products = parseProducts(product);
@@ -158,10 +164,47 @@ router.get('/', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     params.push(like, like, like);
   }
   sql += ' ORDER BY v.invoice_date DESC, v.invoice_no DESC';
+  const today = istToday();
+  const lpsCache = new Map(); // each buyer's surcharge worked out once for the list
   res.json(db.prepare(sql).all(...params).map((r) => {
     const billed = r2(Number(r.invoice_amount) + r.notes_net);
-    return { ...r, billed_amount: billed, outstanding: r.status === 'CANCELLED' ? 0 : r2(billed - r.settled_amount) };
+    // LPS accrued to today under the LPS Rules, and what LPS bills have charged.
+    return { ...r, billed_amount: billed, outstanding: r.status === 'CANCELLED' ? 0 : r2(billed - r.settled_amount), ...lpsPosition(r, today, lpsCache) };
   }));
+});
+
+// ── Late payment surcharge bills ──────────────────────────────────────────
+// Per overdue bill, the surcharge earned to the end of a month that is over and
+// not yet billed; then the desk raises an LPS bill for each it picks.
+const periodOf = (req) => String(req.query.period || req.body?.period || '').trim();
+
+router.get('/lps/preview', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
+  try {
+    const { _priced, ...preview } = tradingLpsPreview(periodOf(req));
+    res.json(preview);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+router.post('/lps/raise', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
+  const ids = req.body?.invoice_ids;
+  if (ids != null && !(Array.isArray(ids) && ids.every((x) => typeof x === 'string'))) {
+    return res.status(400).json({ error: 'invoice_ids must be a list of bill ids' });
+  }
+  try {
+    const out = db.transaction(() => raiseTradingLpsBills({ period: periodOf(req), invoiceIds: ids, actorName: actorName(req) }))();
+    if (!out.raised.length) {
+      return res.status(409).json({ ...out, error: out.skipped.length ? 'Nothing raised: every bill picked is already charged for this month' : 'No surcharge left to bill for this month on the bills picked' });
+    }
+    secureLogAudit(req, {
+      action: 'RAISE_TRADING_LPS_BILLS', module: 'TRADING', entityType: 'view_bill_invoice', entityId: out.raised.map((r) => r.id).join(','),
+      details: { period: out.period, raised: out.raised, skipped: out.skipped, total: out.total },
+    });
+    res.status(201).json(out);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
 });
 
 router.get('/:id', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
@@ -173,7 +216,18 @@ router.get('/:id', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
     SELECT p.*, (SELECT r.id FROM view_bill_payments r WHERE r.reverses_payment_id = p.id) AS reversed_by_id
     FROM view_bill_payments p WHERE p.view_bill_invoice_id = ? ORDER BY p.payment_date, p.created_at
   `).all(row.id);
-  res.json({ ...row, payments, standing: standing(row), reversal_reasons: REVERSAL_REASONS });
+  const lpsBills = db.prepare(`
+    SELECT id, invoice_no, invoice_amount, gst_amount, invoice_date, invoice_due_date, lps_period, status
+    FROM view_bill_invoices WHERE parent_invoice_id = ? AND bill_type = ? ORDER BY lps_period, created_at
+  `).all(row.id, LPS_BILL_TYPE);
+  const rebate = rebateStatus(row);
+  const parent = row.parent_invoice_id ? db.prepare('SELECT bill_type, invoice_no FROM view_bill_invoices WHERE id = ?').get(row.parent_invoice_id) : null;
+  res.json({
+    ...row, payments, standing: standing(row), reversal_reasons: REVERSAL_REASONS,
+    parent_bill_type: parent?.bill_type || null, parent_invoice_no: parent?.invoice_no || null,
+    ...lpsPosition(row), lps_bills: lpsBills,
+    rebate: rebate.pct ? rebate : null,
+  });
 });
 
 router.get('/:id/pdf', requireRole(...ROLE_GROUPS.TRADING_ALL), (req, res) => {
@@ -308,9 +362,35 @@ router.post('/:id/payment', requireRole(...PAYMENT_ROLES), (req, res) => {
     rollUpReceipts(row.id);
   })();
   secureLogAudit(req, { action: 'RECORD_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, details: { payment_id: payId, amount, tds, payment_date: date } });
+  // A receipt that settles an energy bill by its due date earns the contract's
+  // prompt-payment rebate: a draft credit note for a second person to approve.
+  const rebate = safeSyncRebate(row);
+  if (rebate.action === 'DRAFTED') {
+    secureLogAudit(req, {
+      action: 'DRAFT_TRADING_REBATE_NOTE', module: 'TRADING', entityType: 'trading_debit_credit_note', entityId: rebate.note.id,
+      details: { invoice_no: row.invoice_no, amount: rebate.note.amount, payment_id: payId, pct: rebate.status.pct },
+    });
+  }
   const updated = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id);
-  res.json({ ...updated, standing: standing(updated) });
+  res.json({ ...updated, standing: standing(updated), rebate: { action: rebate.action, amount: rebate.status.amount ?? null, note_id: rebate.note?.id || null, reason: rebate.reason || null } });
 });
+
+/**
+ * Bring the rebate note in line after a receipt or a reversal, which is
+ * already recorded by then: a fault drafting the note must not report the
+ * receipt as failed. It is logged and the desk is told to raise it by hand.
+ */
+function safeSyncRebate(row) {
+  try {
+    return syncRebateNote(row.id);
+  } catch (e) {
+    console.error(`Rebate note for ${row.invoice_no} could not be synced:`, e.message);
+    try {
+      pushNotification({ role: 'TRADING_USER', type: 'TRADING_REBATE_NOT_DRAFTED', message: `The receipt on ${row.invoice_no} is recorded, but its rebate note could not be brought up to date (${e.message}). Check the rebate by hand.` });
+    } catch { /* the receipt stands either way */ }
+    return { action: 'ERROR', status: {}, reason: e.message };
+  }
+}
 
 /** Recompute the ledger's receipt columns from the receipts, reversals included. */
 function rollUpReceipts(invoiceId) {
@@ -391,8 +471,17 @@ router.post('/:id/payments/:paymentId/reverse', requireRole(...ROLE_GROUPS.FINAN
     action: 'REVERSE_VIEW_BILL_PAYMENT', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id, reason,
     details: { payment_id: pay.id, reversal_id: revId, reason_code: code, amount: pay.amount, tds_kept: keepTds },
   });
+  // A reversal can mean the bill was not paid in time after all: a draft rebate
+  // note goes, an approved one is flagged to Finance.
+  const rebate = safeSyncRebate(row);
+  if (rebate.action === 'CANCELLED' || rebate.action === 'FLAGGED') {
+    secureLogAudit(req, {
+      action: 'TRADING_REBATE_WITHDRAWN', module: 'TRADING', entityType: 'view_bill_invoice', entityId: row.id,
+      details: { cancelled: rebate.cancelled, flagged: rebate.flagged, reason: rebate.status.reason },
+    });
+  }
   const updated = db.prepare('SELECT * FROM view_bill_invoices WHERE id = ?').get(row.id);
-  res.status(201).json({ ...updated, reversal_id: revId, standing: standing(updated) });
+  res.status(201).json({ ...updated, reversal_id: revId, standing: standing(updated), rebate: { action: rebate.action, cancelled: rebate.cancelled || [], flagged: rebate.flagged || [] } });
 });
 
 router.post('/:id/cancel', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
@@ -410,6 +499,12 @@ router.post('/:id/cancel', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res)
   const notes = db.prepare(`SELECT note_no FROM trading_debit_credit_notes WHERE view_bill_invoice_id = ? AND status IN ${LIVE_NOTE}`).all(row.id);
   if (notes.length) {
     return res.status(409).json({ error: `${notes.map((n) => n.note_no).join(', ')} ${notes.length === 1 ? 'is' : 'are'} raised against ${row.invoice_no}; cancel ${notes.length === 1 ? 'it' : 'them'} first` });
+  }
+  // An LPS bill charges surcharge on this one; cancelling this under it would
+  // leave the surcharge standing on a bill that is gone.
+  const lpsBills = db.prepare(`SELECT invoice_no FROM view_bill_invoices WHERE parent_invoice_id = ? AND bill_type = ? AND status = 'ACTIVE'`).all(row.id, LPS_BILL_TYPE);
+  if (lpsBills.length) {
+    return res.status(409).json({ error: `${lpsBills.map((b) => b.invoice_no).join(', ')} charge${lpsBills.length === 1 ? 's' : ''} late payment surcharge on ${row.invoice_no}; cancel ${lpsBills.length === 1 ? 'it' : 'them'} first` });
   }
   db.prepare(`UPDATE view_bill_invoices SET status = 'CANCELLED', cancel_reason = ?, cancelled_by = ?, cancelled_at = datetime('now') WHERE id = ?`)
     .run(reason, actorName(req), row.id);

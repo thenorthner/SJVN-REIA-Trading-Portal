@@ -66,7 +66,7 @@ function billedOnce(spec, bill_type, contract_id, buyer, from, to) {
 const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /** The short code registered for the entity of this name, if it has one. */
-function addresseeCode(name) {
+export function addresseeCode(name) {
   const row = db.prepare(`
     SELECT short_code FROM entities
     WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) AND TRIM(IFNULL(short_code, '')) != ''

@@ -168,9 +168,9 @@ function billRequest(b) {
       ists_rate: b.ists_rate,
       // The buyer the bill is for, on a bilateral transaction split between buyers.
       buyer: b.buyer,
-      // The form's "Whether LPS" switch. Off means the contract's late payment
-      // surcharge is left off this bill rather than silently carried onto it.
-      include_lps: b.lps === 'Yes' || b.include_lps === true,
+      // No "Whether LPS" any more (28-Nov-2026): surcharge is never on the bill
+      // itself but on an LPS bill once it is overdue (services/tradingLps.js).
+      // An old caller's lps / include_lps is ignored, not refused.
     },
   };
 }

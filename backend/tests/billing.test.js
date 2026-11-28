@@ -230,17 +230,19 @@ describe('generating a bill', () => {
     expect(r.body.error).toMatch(/Open access is PENDING/);
   });
 
-  it('leaves LPS off unless the form asks for it', async () => {
-    const tx = await bilateralReady({ late_payment_surcharge: 5000 });
+  // 28-Nov-2026: LPS is never a line of the energy bill. It is earned once a
+  // bill is overdue and charged on its own LPS bill (tests/tradingLpsRebate).
+  it('never puts LPS on the bill, whatever an old caller sends', async () => {
+    const tx = await bilateralReady({ late_payment_surcharge: 12 });
     const plain = await request(app).post('/api/billing/preview').set(auth(trader))
       .send({ bill_type: 'BILATERAL_ENERGY', contract_id: tx.id });
     expect(plain.body.line_items.some((l) => /Late payment/.test(l.description))).toBe(false);
 
     const withLps = await request(app).post('/api/billing/preview').set(auth(trader))
       .send({ bill_type: 'BILATERAL_ENERGY', contract_id: tx.id, lps: 'Yes' });
-    const leg = withLps.body.line_items.find((l) => /Late payment/.test(l.description));
-    expect(leg.amount).toBe(5000);
-    expect(withLps.body.invoice_amount).toBe(plain.body.invoice_amount + 5000);
+    expect(withLps.status).toBe(200);
+    expect(withLps.body.line_items.some((l) => /Late payment/.test(l.description))).toBe(false);
+    expect(withLps.body.invoice_amount).toBe(plain.body.invoice_amount);
   });
 
   it('keeps a read-only role out of billing', async () => {

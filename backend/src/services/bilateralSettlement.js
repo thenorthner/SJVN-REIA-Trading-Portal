@@ -327,8 +327,8 @@ function line(description, basis, quantity, rate, amount) {
 }
 
 /**
- * A buyer's part of a lump sum agreed for the whole transaction — LPS, a rebate,
- * contracted wheeling — in proportion to the energy it took in the period.
+ * A buyer's part of a lump sum agreed for the whole transaction — contracted
+ * wheeling or transmission — in proportion to the energy it took in the period.
  */
 function lumpShare(settlement, amount) {
   if (!settlement.buyer) return { amount, note: '' };
@@ -338,7 +338,7 @@ function lumpShare(settlement, amount) {
   return { amount: amount * (pct / 100), note: ` (${settlement.buyer}'s ${Number(pct.toFixed(2))}% of the period's energy)` };
 }
 
-function energyBillLines(tx, settlement, opts = {}) {
+function energyBillLines(tx, settlement) {
   // One line per rate the energy was charged at: a bill spanning a revision
   // shows both rates, not a blended one.
   const lines = settlement.rate_segments.length > 1
@@ -359,16 +359,11 @@ function energyBillLines(tx, settlement, opts = {}) {
   if (settlement.money.dsm_penalty_amount) {
     lines.push(line('Deviation (DSM) charges', 'lump sum', null, null, settlement.money.dsm_penalty_amount));
   }
-  // The bill screen asks whether to charge LPS on this bill; a surcharge sitting
-  // on the contract is not automatically due on every bill raised under it.
-  if (opts.include_lps && num(tx.late_payment_surcharge)) {
-    const share = lumpShare(settlement, num(tx.late_payment_surcharge));
-    lines.push(line(`Late payment surcharge${share.note}`, 'lump sum', null, null, share.amount));
-  }
-  if (num(tx.rebate)) {
-    const share = lumpShare(settlement, num(tx.rebate));
-    lines.push(line(`Rebate${share.note}`, 'lump sum', null, null, -share.amount));
-  }
+  // No late payment surcharge and no rebate on the bill itself (28-Nov-2026).
+  // The contract's LPS is a yearly rate earned only once a bill is overdue, and
+  // is charged on its own LPS bill (services/tradingLps.js); its rebate is a
+  // percentage earned by paying in time, credited by a note (tradingRebate.js).
+  // Both used to land here as rupee lump sums equal to the number typed.
   return lines;
 }
 
@@ -451,7 +446,7 @@ export function buildBilateralInvoice({ transaction_id, bill_type, from = null, 
   let warnings = [];
   let extra = {};
   if (bill_type === 'BILATERAL_ENERGY') {
-    lines = energyBillLines(tx, settlement, options);
+    lines = energyBillLines(tx, settlement);
     if (settlement.energy.unpriced_deviation_blocks) {
       warnings = [`${settlement.energy.unpriced_deviation_blocks} block(s) deviated but carry no DSM slab price — the deviation charge on this bill excludes them`];
     }

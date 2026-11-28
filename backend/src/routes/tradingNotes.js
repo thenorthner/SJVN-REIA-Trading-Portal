@@ -46,6 +46,9 @@ const REASONS = [
   'RATE_REVISION',
   'EXCHANGE_FEE_ADJUSTMENT',
   'DSM_ADJUSTMENT',
+  // Prompt-payment rebate on an energy bill paid in full by its due date —
+  // drafted by the receipt that earns it (services/tradingRebate.js).
+  'REBATE',
   'OTHER',
 ];
 
@@ -284,6 +287,14 @@ router.post('/:id/approve', requireRole(...WRITE), (req, res) => {
     if (note.status !== 'DRAFT') throw httpError(400, `Only a draft can be approved; this one is ${note.status}`);
     if ((note.created_by_id && note.created_by_id === req.user.id) || (!note.created_by_id && note.created_by === req.user.name)) {
       throw httpError(403, 'The note must be approved by someone other than the person who raised it');
+    }
+    // A rebate the system drafted from a receipt: the person who recorded that
+    // receipt is its maker, and may not approve the credit it earned.
+    if (note.source_payment_id) {
+      const pay = db.prepare('SELECT created_by, created_by_id FROM view_bill_payments WHERE id = ?').get(note.source_payment_id);
+      if (pay && ((pay.created_by_id && pay.created_by_id === req.user.id) || (!pay.created_by_id && pay.created_by && pay.created_by === req.user.name))) {
+        throw httpError(403, 'You recorded the receipt that earned this rebate; someone else must approve it');
+      }
     }
     const issued = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body?.issued_date || '')) ? req.body.issued_date : new Date().toISOString().slice(0, 10);
     const prefix = note.note_type === 'DEBIT' ? 'TDN' : 'TCN';

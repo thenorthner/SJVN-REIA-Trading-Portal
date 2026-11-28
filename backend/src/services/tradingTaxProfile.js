@@ -79,6 +79,12 @@ export function resolveGst(options = {}, taxableBase = 0) {
 
 /** The HSN or SAC a bill line is printed with. */
 export function lineCode(billType, l) {
+  // An LPS bill's line takes the code of the supply it is surcharge on (CGST
+  // s.15(2)(d)): electricity's where the parent was energy, the service's where
+  // the parent's lines were taxable. The line says which (services/tradingLps.js).
+  if (billType === 'TRADING_LPS') {
+    return l?.gst_taxable ? { kind: 'SAC', code: SAC_TRADING_SERVICE } : { kind: 'HSN', code: HSN_ELECTRICITY };
+  }
   const energyBill = billType === 'BILATERAL_ENERGY' || billType === 'EXCHANGE_ENERGY';
   if (energyBill && !l?.gst_taxable) return { kind: 'HSN', code: HSN_ELECTRICITY };
   return { kind: 'SAC', code: SAC_TRADING_SERVICE };

@@ -2,7 +2,8 @@ import React, { useEffect, useState, useCallback } from 'react';
 import WriteOnly from '../../components/WriteOnly.jsx';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/client.js';
-import { Card, Field, Badge, Table, fmtNumber } from '../../components/ui.jsx';
+import { Card, Field, Badge, Table, AlertPopup, fmtNumber } from '../../components/ui.jsx';
+import { ContractTermFields, contractTermProblems, LPS_LABEL, REBATE_LABEL } from '../../lib/tradingContractTerms.jsx';
 
 const TIME_BLOCKS = Array.from({ length: 96 }, (_, i) => {
   const h = String(Math.floor(i / 4)).padStart(2, '0');
@@ -138,6 +139,7 @@ export default function ExchangeContractDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [termPopup, setTermPopup] = useState(null);
   const [settlement, setSettlement] = useState(null);
   const [settleBusy, setSettleBusy] = useState(false);
   const [contractInvoices, setContractInvoices] = useState([]);
@@ -261,6 +263,8 @@ export default function ExchangeContractDetail() {
 
   async function handleSave(e) {
     e.preventDefault();
+    const terms = contractTermProblems(form);
+    if (terms.length) { setTermPopup(terms); return; }
     setBusy(true);
     setError('');
     try {
@@ -324,12 +328,7 @@ export default function ExchangeContractDetail() {
                 <Field label="Compensation (%)" required>
                   <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="compensation" value={form.compensation} onChange={(e) => set('compensation', e.target.value)} required />
                 </Field>
-                <Field label="Late Payment Surcharge(LPS)(%)" required>
-                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="late_payment_surcharge" value={form.late_payment_surcharge} onChange={(e) => set('late_payment_surcharge', e.target.value)} required />
-                </Field>
-                <Field label="Rebate (%)" required>
-                  <input type="number" step="any" inputMode="decimal" autoComplete="off" className="input" name="rebate" value={form.rebate} onChange={(e) => set('rebate', e.target.value)} required />
-                </Field>
+                <ContractTermFields form={form} set={set} onProblem={(m) => setTermPopup([m])} />
               </div>
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0 32px' }}>
@@ -338,13 +337,13 @@ export default function ExchangeContractDetail() {
                   <DetailRow label="Portfolio ID" value={form.portfolio_id} />
                   <DetailRow label="PPA NO." value={form.ppa_no} />
                   <DetailRow label="End Date Of Contract" value={form.end_date} />
-                  <DetailRow label="Late Payment Surcharge(LPS)(%)" value={form.late_payment_surcharge} />
+                  <DetailRow label={LPS_LABEL} value={form.late_payment_surcharge === '' || form.late_payment_surcharge == null || Number(form.late_payment_surcharge) === 0 ? 'Masters\' rate' : form.late_payment_surcharge} />
                 </div>
                 <div>
                   <DetailRow label="LoA/Contract No" value={form.loa_no} />
                   <DetailRow label="Start Date Of Contract" value={form.start_date} />
                   <DetailRow label="Compensation (%)" value={form.compensation} />
-                  <DetailRow label="Rebate (%)" value={form.rebate} />
+                  <DetailRow label={REBATE_LABEL} value={form.rebate === '' || form.rebate == null || Number(form.rebate) === 0 ? 'None' : form.rebate} />
                 </div>
               </div>
             )}
@@ -560,6 +559,12 @@ export default function ExchangeContractDetail() {
             )}
           </div>
         </form>
+        <AlertPopup
+          open={!!termPopup}
+          title="Check the contract's LPS and rebate"
+          items={termPopup || []}
+          onClose={() => setTermPopup(null)}
+        />
       </Card>
 
       {!editing && (

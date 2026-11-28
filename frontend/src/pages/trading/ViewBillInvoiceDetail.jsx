@@ -127,7 +127,7 @@ export default function ViewBillInvoiceDetail() {
         subtitle="As the View Bills register holds it"
         actions={(
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Link className="btn btn-outline" to={LEDGER_PATH[invoice?.bill_type] || '/billing/view-bills'}>
+            <Link className="btn btn-outline" to={LEDGER_PATH[invoice?.bill_type] || LEDGER_PATH[invoice?.parent_bill_type] || '/billing/view-bills'}>
               Back to the ledger
             </Link>
             {invoice && (
@@ -170,6 +170,15 @@ export default function ViewBillInvoiceDetail() {
                 ? <Badge type={invoice.settlement_basis === 'FINAL' ? 'success' : 'warning'}>{invoice.settlement_basis}</Badge>
                 : null],
               ['Status', <Badge status={invoice.status}>{invoice.status}</Badge>],
+              // An LPS bill names the bill it charges surcharge on; any other
+              // bill says what it has earned and what LPS bills have charged.
+              ...(invoice.bill_type === 'TRADING_LPS'
+                ? [['Late Payment Surcharge On', invoice.parent_invoice_id
+                  ? <Link className="btn-link" to={`/invoices/view-bill/${invoice.parent_invoice_id}`}>{invoice.parent_invoice_no || invoice.parent_invoice_id}</Link>
+                  : null]]
+                : (invoice.lps_accrued > 0 || invoice.lps_billed > 0)
+                  ? [['LPS Accrued To Date', money(invoice.lps_accrued)], ['LPS Billed', money(invoice.lps_billed)]]
+                  : []),
               ['Remarks', invoice.remarks],
             ]} />
           </Card>

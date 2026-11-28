@@ -73,10 +73,40 @@ const PAYMENT_EXPORT_KEYS = [
   ['TDS Deducted (Rs)', 'tds_deducted'],
   ['Bank Name', 'bank_name'],
   ['Outstanding (Rs.)', 'outstanding'],
+  ['LPS Accrued (Rs.)', 'lps_accrued'],
+  ['LPS Billed (Rs.)', 'lps_billed'],
   ['Remarks', 'remarks'],
 ];
 
-const MONEY_KEYS = ['invoice_amount', 'received_amount', 'tds_deducted', 'outstanding'];
+const MONEY_KEYS = ['invoice_amount', 'received_amount', 'tds_deducted', 'outstanding', 'lps_accrued', 'lps_billed'];
+
+// A late payment surcharge bill, raised on an overdue bill of this ledger.
+const isLpsBill = (r) => r.bill_type === 'TRADING_LPS';
+// The ledgers whose bills earn surcharge: they record receipts. An exchange
+// bill is settled from the client's funds with the desk (backend
+// tradingLps.LPS_BEARING_TYPES).
+export const LPS_LEDGERS = ['BILATERAL_ENERGY', 'BILATERAL_OA', 'BILATERAL_SLDC'];
+/** "13.7 → 13.7–14.2": the base rate(s) of the FYs the days fell in, then the rates charged. */
+export function lpsRateText(r) {
+  const bases = (r.base_pcts && r.base_pcts.length ? r.base_pcts : [r.base_pct]).join(' / ');
+  const lo = r.rate_min_pct ?? r.rate_pct;
+  const hi = r.rate_max_pct ?? r.rate_pct;
+  return `${bases} → ${lo === hi ? lo : `${lo}–${hi}`}`;
+}
+
+/** The months that are over, newest first: surcharge is billed for a month once it ends. */
+export function endedMonths(count = 12, today = new Date()) {
+  const out = [];
+  for (let i = 1; i <= count; i += 1) {
+    const d = new Date(today.getFullYear(), today.getMonth() - i, 1);
+    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  }
+  return out;
+}
+const monthLabel = (p) => {
+  const [y, m] = String(p).split('-').map(Number);
+  return `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]} ${y}`;
+};
 // The highest TDS rate the Act sets (s.206AA) — the API refuses more.
 const MAX_TDS_RATE = 20;
 
@@ -125,8 +155,16 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
   const [reverseOf, setReverseOf] = useState(null);   // the receipt being reversed
   const [revForm, setRevForm] = useState({ reason_code: '', reason: '', reversal_date: '', keep_tds: false });
   const [popup, setPopup] = useState(null);
+  // "Raise LPS bills": the month, its preview and the bills picked from it.
+  const [lpsOpen, setLpsOpen] = useState(false);
+  const [lpsPeriod, setLpsPeriod] = useState('');
+  const [lpsPreview, setLpsPreview] = useState(null);
+  const [lpsPicked, setLpsPicked] = useState({});
+  const [lpsBusy, setLpsBusy] = useState(false);
 
   const say = (type, text) => setMessage(text ? { type, text } : null);
+  // Only a ledger that records receipts can know a bill is overdue.
+  const canRaiseLps = canEdit && showPaymentColumns && LPS_LEDGERS.includes(billType);
 
   function load() {
     setLoading(true);
@@ -169,9 +207,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     else { setSortKey(key); setSortDir('asc'); }
   }
 
-  // Counter + nine invoice columns + five actions, plus the seven payment columns
-  // and the payment action when this ledger shows them.
-  const colCount = showPaymentColumns ? 22 : 14;
+  // Counter + nine invoice columns + five actions, plus the nine payment columns
+  // (LPS accrued and billed among them) and the payment action when this ledger shows them.
+  const colCount = showPaymentColumns ? 24 : 14;
 
   function exportKeys() {
     return showPaymentColumns ? [...BASE_EXPORT_KEYS, ...PAYMENT_EXPORT_KEYS] : BASE_EXPORT_KEYS;
@@ -358,6 +396,54 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
     }
   }
 
+  // ── Raise LPS bills ────────────────────────────────────────────────────
+  // This ledger's own overdue bills only: the API previews every ledger's.
+  const lpsRows = (lpsPreview?.rows || []).filter((r) => !billType || r.bill_type === billType);
+
+  async function loadLpsPreview(period) {
+    setLpsPeriod(period);
+    setLpsPreview(null);
+    setLpsPicked({});
+    if (!period) return;
+    setLpsBusy(true);
+    try {
+      const pv = await api.viewBillInvoices.lpsPreview(period);
+      setLpsPreview(pv);
+      setLpsPicked(Object.fromEntries((pv.rows || []).map((r) => [r.invoice_id, true])));
+    } catch (err) {
+      setPopup({ title: 'The surcharge could not be worked out', message: err.response?.data?.error || 'Reload the ledger and try again.' });
+    } finally {
+      setLpsBusy(false);
+    }
+  }
+
+  function openLps() {
+    setLpsOpen(true);
+    setLpsPreview(null);
+    setLpsPicked({});
+    setLpsPeriod('');
+  }
+
+  async function raiseLps(e) {
+    e.preventDefault();
+    const ids = lpsRows.filter((r) => lpsPicked[r.invoice_id]).map((r) => r.invoice_id);
+    const problems = [];
+    if (!lpsPeriod) problems.push('Pick the month the surcharge is billed for.');
+    else if (!ids.length) problems.push('Tick at least one bill to raise an LPS bill on.');
+    if (problems.length) { setPopup({ title: 'Before LPS bills can be raised', items: problems }); return; }
+    setLpsBusy(true);
+    try {
+      const out = await api.viewBillInvoices.raiseLps({ period: lpsPeriod, invoice_ids: ids });
+      say('success', `${out.raised.length} LPS ${out.raised.length === 1 ? 'bill' : 'bills'} raised for ${monthLabel(lpsPeriod)} — ₹${fmtNumber(out.total, 2)} in all`);
+      setLpsOpen(false);
+      load();
+    } catch (err) {
+      setPopup({ title: 'No LPS bill was raised', message: err.response?.data?.error || 'Reload the ledger and try again.' });
+    } finally {
+      setLpsBusy(false);
+    }
+  }
+
   function openReverse(p) {
     setReverseOf(p);
     setRevForm({ reason_code: '', reason: '', reversal_date: todayIso(), keep_tds: false });
@@ -442,6 +528,9 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             <button type="button" className="btn btn-sm btn-navy" onClick={exportExcel}>Excel</button>
             <button type="button" className="btn btn-sm btn-navy" onClick={exportPdf}>PDF</button>
           </div>
+          {canRaiseLps && (
+            <button type="button" className="btn btn-sm btn-outline" onClick={openLps}>Raise LPS bills</button>
+          )}
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <input type="checkbox" name="show_cancelled" checked={showCancelled} onChange={(e) => setShowCancelled(e.target.checked)} />
             Show cancelled
@@ -489,6 +578,8 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                     <th scope="col" className="num">TDS Deducted (Rs)</th>
                     <th scope="col">Bank Name</th>
                     {sortTh('outstanding', 'Outstanding (Rs.)', 'num')}
+                    {sortTh('lps_accrued', 'LPS Accrued (Rs.)', 'num')}
+                    {sortTh('lps_billed', 'LPS Billed (Rs.)', 'num')}
                     <th scope="col">Remarks</th>
                   </>
                 )}
@@ -521,6 +612,11 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                     <Link className="btn-link" to={`/invoices/view-bill/${r.id}`}>{r.invoice_no}</Link>
                     {!live(r) && <> <Badge status="CANCELLED">Cancelled</Badge></>}
                     {live(r) && r.settlement_basis === 'PROVISIONAL' && <> <Badge type="warning">Provisional</Badge></>}
+                    {isLpsBill(r) && (
+                      <div style={{ fontSize: 15, color: 'var(--slate-500)' }}>
+                        <Badge type="primary">LPS bill</Badge> on {r.parent_invoice_no || 'an overdue bill'}{r.lps_period ? `, ${monthLabel(r.lps_period)}` : ''}
+                      </div>
+                    )}
                   </td>
                   <td className="num">{fmtNumber(r.invoice_amount, 2)}</td>
                   <td>{fmtDisplayDate(r.invoice_date)}</td>
@@ -536,6 +632,8 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
                       <td className="num">{r.received_amount != null && r.tds_deducted != null ? fmtNumber(r.tds_deducted, 1) : ''}</td>
                       <td>{r.bank_name || ''}</td>
                       <td className="num">{live(r) && r.outstanding != null ? fmtNumber(r.outstanding, 2) : ''}</td>
+                      <td className="num" title={r.lps_note || undefined}>{r.lps_note && live(r) ? 'Not computed' : r.lps_accrued != null && (r.lps_accrued || r.lps_billed) ? fmtNumber(r.lps_accrued, 2) : isLpsBill(r) ? '—' : ''}</td>
+                      <td className="num">{r.lps_billed ? fmtNumber(r.lps_billed, 2) : isLpsBill(r) ? '—' : ''}</td>
                       <td title={r.remarks || ''}>{r.remarks || ''}</td>
                     </>
                   )}
@@ -621,6 +719,35 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
             {viewRow.standing && viewRow.status !== 'CANCELLED' && (
               <div style={{ marginTop: 8 }}><strong>Outstanding:</strong> ₹{fmtNumber(viewRow.standing.outstanding, 2)}</div>
             )}
+            {isLpsBill(viewRow) && (
+              <div><strong>Surcharge on:</strong> {viewRow.parent_invoice_no || viewRow.parent_invoice_id}{viewRow.lps_period ? ` for ${monthLabel(viewRow.lps_period)}` : ''}</div>
+            )}
+            {!isLpsBill(viewRow) && viewRow.lps_note && (
+              <div style={{ marginTop: 8 }}><strong>Late payment surcharge:</strong> {viewRow.lps_note}</div>
+            )}
+            {!isLpsBill(viewRow) && (viewRow.lps_accrued > 0 || viewRow.lps_billed > 0) && (
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--slate-200)' }}>
+                <div><strong>Late payment surcharge</strong> (LPS Rules, 2022)</div>
+                <div>Accrued to today: ₹{fmtNumber(viewRow.lps_accrued, 2)}{viewRow.lps_days_overdue ? ` · ${viewRow.lps_days_overdue} days overdue` : ''}</div>
+                <div>Billed on LPS bills: ₹{fmtNumber(viewRow.lps_billed, 2)}</div>
+                {viewRow.lps_adjustment === 'LPS_RULES_R5' && viewRow.lps_principal_unpaid != null && (
+                  <div>
+                    Principal unpaid after the Rules' order of adjustment (surcharge first, oldest bill first): ₹{fmtNumber(viewRow.lps_principal_unpaid, 2)}
+                  </div>
+                )}
+                {(viewRow.lps_bills || []).map((b) => (
+                  <div key={b.id} style={b.status === 'CANCELLED' ? { color: 'var(--slate-500)' } : undefined}>
+                    <Link className="btn-link" to={`/invoices/view-bill/${b.id}`}>{b.invoice_no}</Link> · {monthLabel(b.lps_period)} · ₹{fmtNumber(b.invoice_amount, 2)}{b.status === 'CANCELLED' ? ' · cancelled' : ''}
+                  </div>
+                ))}
+              </div>
+            )}
+            {viewRow.rebate && (
+              <div style={{ marginTop: 8 }}>
+                <strong>Prompt-payment rebate:</strong> {viewRow.rebate.pct}% of energy ₹{fmtNumber(viewRow.rebate.energy_value, 2)} = ₹{fmtNumber(viewRow.rebate.amount, 2)}
+                {' — '}{viewRow.rebate.eligible ? `earned (paid in full on ${fmtDisplayDate(viewRow.rebate.settled_on)})` : viewRow.rebate.reason}
+              </div>
+            )}
             <div style={{ marginTop: 12, paddingTop: 8, borderTop: '1px solid var(--slate-200)' }}>
               <div><strong>Debit / Credit Notes</strong></div>
               {notes.length ? notes.map((n) => (
@@ -639,6 +766,82 @@ export default function ViewBillInvoiceLedger({ billType, title, showPaymentColu
       )}
 
       <AlertPopup open={!!popup} tone="error" title={popup?.title} message={popup?.message} items={popup?.items} onClose={() => setPopup(null)} />
+
+      {lpsOpen && (
+        <Modal open onClose={() => setLpsOpen(false)} title="Raise LPS bills" width={880}>
+          <form onSubmit={raiseLps} noValidate>
+            <p style={{ fontSize: 15, marginTop: 0 }}>
+              Surcharge runs on what is unpaid of a bill from the day after its due date, at the base rate a year
+              (the contract's, or the masters' SBI MCLR + 5%), rising 0.5% for each month of delay up to 3% above it.
+              Each bill picked gets its own LPS bill for what it earned to the month's end and was not billed before.
+            </p>
+            <Field label="Month" required>
+              <select className="input" name="lps_period" value={lpsPeriod}
+                onChange={(e) => loadLpsPreview(e.target.value)}
+                onBlur={() => { if (!lpsPeriod) setPopup({ title: 'Month needed', message: 'Pick the month the surcharge is billed for.' }); }}>
+                <option value="">— select a month that is over —</option>
+                {endedMonths().map((m) => <option key={m} value={m}>{monthLabel(m)}</option>)}
+              </select>
+            </Field>
+            {lpsBusy && !lpsPreview && <p style={{ fontSize: 15 }}>Working out the surcharge…</p>}
+            {lpsPreview && (
+              <div className="report-table-wrap" style={{ marginTop: 12 }}>
+                <table className="report-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Raise</th>
+                      <th scope="col">Bill</th>
+                      <th scope="col">Due</th>
+                      <th scope="col" className="num">Days late</th>
+                      <th scope="col" className="num">Rate (% a year)</th>
+                      <th scope="col" className="num">LPS (Rs.)</th>
+                      <th scope="col" className="num">GST (Rs.)</th>
+                      <th scope="col" className="num">LPS bill (Rs.)</th>
+                      <th scope="col">Tax</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lpsRows.length === 0 ? (
+                      <tr><td className="empty-cell" colSpan={9}>No bill in this ledger has surcharge left to bill for {monthLabel(lpsPeriod)}.</td></tr>
+                    ) : lpsRows.map((r) => (
+                      <tr key={r.invoice_id}>
+                        <td>
+                          <input type="checkbox" name={`lps_${r.invoice_id}`} aria-label={`Raise an LPS bill on ${r.invoice_no}`}
+                            checked={!!lpsPicked[r.invoice_id]} onChange={(e) => setLpsPicked({ ...lpsPicked, [r.invoice_id]: e.target.checked })} />
+                        </td>
+                        <td>{r.invoice_no}<div style={{ fontSize: 15, color: 'var(--slate-500)' }}>{r.client_name}</div></td>
+                        <td>{fmtDisplayDate(r.due_date)}</td>
+                        <td className="num">{r.days_overdue}</td>
+                        <td className="num" title={r.rate_source === 'CONTRACT' ? "The contract's base rate" : "The masters' base rate"}>
+                          {lpsRateText(r)}{r.rate_source === 'MASTERS' ? ' (masters)' : ''}
+                        </td>
+                        <td className="num">{fmtNumber(r.lps_amount, 2)}</td>
+                        <td className="num">{fmtNumber(r.gst_amount, 2)}</td>
+                        <td className="num">{fmtNumber(r.total, 2)}</td>
+                        <td>{r.gst_treatment}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {lpsPreview?.overstated?.length > 0 && (
+              <div className="alert alert-warning" role="status" style={{ marginTop: 12 }}>
+                LPS bills on {lpsPreview.overstated.map((o) => o.invoice_no).join(', ')} now demand more than {lpsPreview.overstated.length === 1 ? 'it has' : 'they have'} earned, after a credit counted back to the due date. Raise a credit note on the LPS bill for the excess.
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
+              <button type="button" className="btn btn-outline" onClick={() => setLpsOpen(false)}>Close</button>
+              <button type="submit" className="btn btn-primary" disabled={lpsBusy || !lpsPreview}>
+                {lpsBusy && lpsPreview ? 'Raising…' : (() => {
+                  const n = lpsRows.filter((r) => lpsPicked[r.invoice_id]).length;
+                  return n ? `Raise ${n} LPS ${n === 1 ? 'bill' : 'bills'}` : 'Raise LPS bills';
+                })()}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {reverseOf && viewRow && (
         <Modal open onClose={() => setReverseOf(null)} title={`Reverse receipt · ${viewRow.invoice_no}`} width="form">

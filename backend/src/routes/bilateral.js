@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import db from '../db/index.js';
+import { contractTermProblems } from '../services/tradingRebate.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId, pushNotification, genApplicationNo, seedApplicationCounters } from '../util.js';
 import { dispatch } from '../services/notificationService.js';
@@ -471,6 +472,8 @@ router.post('/', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
     const v = Number(b[leg] ?? 0);
     if (!Number.isFinite(v) || v < 0 || v > 100) errors.push(`${leg} must be a percentage between 0 and 100`);
   }
+  // LPS is a yearly base rate and the rebate a share of the energy value.
+  errors.push(...contractTermProblems(b));
   if (errors.length) return res.status(400).json({ error: errors[0], errors });
 
   // File under a NOAR application number derived from the start date, unless the

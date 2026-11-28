@@ -35,10 +35,12 @@ export default function ViewBills() {
   const byType = useMemo(() => {
     const out = {};
     for (const r of rows || []) {
-      const t = (out[r.bill_type] ||= { count: 0, amount: 0, outstanding: 0 });
+      // An LPS bill is counted in the ledger of the bill it charges surcharge on.
+      const type = r.bill_type === 'TRADING_LPS' ? (r.parent_bill_type || r.bill_type) : r.bill_type;
+      const t = (out[type] ||= { count: 0, amount: 0, outstanding: 0 });
       t.count += 1;
       t.amount += Number(r.invoice_amount) || 0;
-      if (RECEIPTS.has(r.bill_type)) t.outstanding += Math.max(0, Number(r.outstanding) || 0);
+      if (RECEIPTS.has(type)) t.outstanding += Math.max(0, Number(r.outstanding) || 0);
     }
     return out;
   }, [rows]);

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import db from '../db/index.js';
+import { contractTermProblems } from '../services/tradingRebate.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import { newId } from '../util.js';
 import { secureLogAudit } from '../auditEngine.js';
@@ -89,6 +90,8 @@ function validateBody(b, { partial = false } = {}) {
   if (b.client_id && !db.prepare('SELECT 1 FROM trading_clients WHERE id = ?').get(b.client_id)) {
     errors.push('client_id does not exist');
   }
+  // LPS is a yearly base rate and the rebate a share of the energy value.
+  errors.push(...contractTermProblems(b));
 
   return {
     errors,
