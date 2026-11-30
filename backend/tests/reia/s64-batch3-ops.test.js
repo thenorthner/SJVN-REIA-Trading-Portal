@@ -117,7 +117,7 @@ describe('Verification queue', () => {
 
 describe('DSM desk', () => {
   it('DSM1 + DSM4: syncs a statement to the register, raises it in one click, and tracks the pool payment', async () => {
-    const nj = makeContract({ project_type: 'Hydro', contract_no: `PPA/SJVN/NJHPS/T-${Math.random().toString(36).slice(2, 8)}` });
+    const nj = makeContract({ tenure_start: '2020-04-01', tenure_end: '2045-03-31', project_type: 'Hydro', contract_no: `PPA/SJVN/NJHPS/T-${Math.random().toString(36).slice(2, 8)}` });
     const figures = { schedule_lu: 511.07, actual_lu: 517.2, devi_amt_lakh: -8.37312, sus_devi: null, sus_amount_lakh: null, add_devi_lakh: null, adj_lakh: 0, net_devi_lakh: -8.37312 };
     const acct = storeParsedDsa({
       header: { week_no: 40, financial_year: '2025-26', week_start: '2025-12-29', week_end: '2026-01-04', issued_date: '2026-01-14', due_date: '2026-01-24' },

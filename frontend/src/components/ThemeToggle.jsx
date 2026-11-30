@@ -1,9 +1,12 @@
 import React from 'react';
 import { Sun, Moon } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext.jsx';
+import { useGigw } from '../gigw/GigwContext.jsx';
 
 export default function ThemeToggle({ variant = 'header', showLabel = false, className = '' }) {
   const { theme, toggleTheme, isDark } = useTheme();
+  const { t } = useGigw();
+  const themeLabel = t(isDark ? 'ui.theme.toLight' : 'ui.theme.toDark');
 
   if (variant === 'login') {
     return (
@@ -11,8 +14,8 @@ export default function ThemeToggle({ variant = 'header', showLabel = false, cla
         type="button"
         onClick={toggleTheme}
         className={`theme-toggle-btn login-theme-toggle ${className}`}
-        title={isDark ? 'Switch to Normal White Theme' : 'Switch to Pitch Black Dark Theme'}
-        aria-label={isDark ? 'Switch to Normal White Theme' : 'Switch to Pitch Black Dark Theme'}
+        title={themeLabel}
+        aria-label={themeLabel}
         style={{
           display: 'inline-flex',
           alignItems: 'center',
@@ -50,8 +53,8 @@ export default function ThemeToggle({ variant = 'header', showLabel = false, cla
       type="button"
       onClick={toggleTheme}
       className={`icon-btn theme-toggle-btn ${className}`}
-      title={isDark ? 'Switch to Normal White Theme' : 'Switch to Pitch Black Dark Theme'}
-      aria-label={isDark ? 'Switch to Normal White Theme' : 'Switch to Pitch Black Dark Theme'}
+      title={themeLabel}
+      aria-label={themeLabel}
       style={{
         position: 'relative',
         display: 'flex',

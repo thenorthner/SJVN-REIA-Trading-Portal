@@ -4106,6 +4106,83 @@ CREATE TABLE IF NOT EXISTS reia_sap_pushes (
 );
 CREATE INDEX IF NOT EXISTS idx_reia_sap_pushes_posting ON reia_sap_pushes (posting_id);
 
+-- The TMG: which SAP GL account each kind of REIA line goes to
+-- (services/reiaSapDocuments.js). Company code 1000, plant 1040, as the
+-- "Debit Note, Credit Note, Payment fields at Portal Level" note of
+-- 27-Nov-2026 gives them. The two RECON rows are the reconciliation accounts
+-- on SAP's vendor and customer masters: shown beside a party line, never
+-- posted to directly. Seeded by src/db/index.js; platform admins edit it.
+CREATE TABLE IF NOT EXISTS reia_sap_gl_map (
+  id TEXT PRIMARY KEY,
+  company_code TEXT NOT NULL DEFAULT '1000',
+  plant TEXT NOT NULL DEFAULT '1040',
+  gl_type TEXT NOT NULL UNIQUE,          -- PURCHASE, SALES, REBATE_VENDOR, ... RECON_VENDOR
+  gl_code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  side TEXT NOT NULL CHECK (side IN ('VENDOR','CUSTOMER','BANK')),
+  active INTEGER NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- One SAP document the portal asks for: a bill's billing document, a debit or
+-- credit note, an adjustment of a bill by a note, or a payment
+-- (services/reiaSapDocuments.js; design in docs/sap-fi-posting/
+-- REIA_SAP_Documents_Design.md). It is SAP's open-item mirror: `outstanding`
+-- is what is still open on this SAP document once it is POSTED. It never
+-- writes the portal's payments or notes, which move the portal's own figures.
+--
+-- A row going to SAP is marked UNKNOWN before the call and settled after it,
+-- so one SAP may hold is never sent twice. sap_doc_no is only ever SAP's.
+CREATE TABLE IF NOT EXISTS reia_sap_documents (
+  id TEXT PRIMARY KEY,
+  ref_no TEXT NOT NULL UNIQUE,           -- SDOC/2026-27/000001
+  doc_kind TEXT NOT NULL CHECK (doc_kind IN ('BILL','DEBIT_NOTE','CREDIT_NOTE','ADJUSTMENT','PAYMENT')),
+  side TEXT NOT NULL CHECK (side IN ('VENDOR','CUSTOMER')),
+  party_no TEXT NOT NULL,                -- SAP vendor (LIFNR) or customer (KUNNR) number
+  entity_id TEXT,
+  contract_id TEXT,
+  invoice_id TEXT,                       -- the portal bill this document is of, or goes back to
+  note_id TEXT,                          -- the portal debit/credit note, for DEBIT_NOTE / CREDIT_NOTE
+  amount REAL NOT NULL,                  -- BILL/DN/CN: REIA Purchase/Sales; ADJUSTMENT: revised outstanding; PAYMENT: outstanding cleared
+  rebate REAL NOT NULL DEFAULT 0,
+  lps REAL NOT NULL DEFAULT 0,
+  bank_amount REAL,
+  billing_doc_no TEXT,                   -- ADJUSTMENT: the SAP billing document adjusted
+  note_doc_no TEXT,                      -- ADJUSTMENT: the SAP debit/credit note document
+  against_doc_no TEXT,                   -- PAYMENT: the SAP document paid
+  source_doc_ids TEXT,                   -- JSON list of the register rows this one consumes
+  outstanding REAL NOT NULL DEFAULT 0,
+  gl_lines_json TEXT NOT NULL,
+  company_code TEXT NOT NULL DEFAULT '1000',
+  document_date TEXT NOT NULL,
+  posting_date TEXT NOT NULL,
+  fiscal_year TEXT NOT NULL,
+  sap_doc_no TEXT,
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','APPROVED','UNKNOWN','POSTED','FAILED','CANCELLED')),
+  sap_message TEXT,
+  sap_request_json TEXT,                 -- exactly what was sent
+  sap_response_json TEXT,                -- exactly what came back
+  posted_via TEXT CHECK (posted_via IN ('BAPI','MANUAL')),
+  remarks TEXT,
+  created_by TEXT,
+  created_by_id TEXT,
+  approved_by TEXT,
+  approved_by_id TEXT,
+  approved_at TEXT,
+  posted_at TEXT,
+  cancel_reason TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_sap_no
+  ON reia_sap_documents (company_code, fiscal_year, sap_doc_no) WHERE sap_doc_no IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_bill
+  ON reia_sap_documents (invoice_id) WHERE doc_kind = 'BILL' AND invoice_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
+CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_note
+  ON reia_sap_documents (note_id) WHERE doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND note_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
+CREATE INDEX IF NOT EXISTS idx_reia_sap_docs_kind ON reia_sap_documents (doc_kind, side, status);
+
 -- Power trading (PTC) bills raised off a hydro station.
 --
 -- A trading bill is not a tariff bill: there is no availability, no design

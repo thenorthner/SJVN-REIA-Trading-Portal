@@ -57,6 +57,7 @@ const HydroLedger = lazy(() => import('./pages/hydro-thermal/HydroLedger.jsx'));
 const HydroClaims = lazy(() => import('./pages/hydro-thermal/HydroClaims.jsx'));
 const HydroFinance = lazy(() => import('./pages/hydro-thermal/HydroFinance.jsx'));
 const ReiaFinance = lazy(() => import('./pages/reia/ReiaFinance.jsx'));
+const SapDocuments = lazy(() => import('./pages/reia/SapDocuments.jsx'));
 const Mail = lazy(() => import('./pages/Mail.jsx'));
 const HydroPtc = lazy(() => import('./pages/hydro-thermal/HydroPtc.jsx'));
 const HydroThermalDashboard = lazy(() => import('./pages/hydro-thermal/HydroThermalDashboard.jsx'));
@@ -411,6 +412,8 @@ export default function App() {
         <Route path="reia/payment-security" element={<ProtectedRoute roles={REIA_ROLES}><PaymentSecurity /></ProtectedRoute>} />
         <Route path="reia/reconciliation" element={<ProtectedRoute roles={REIA_ROLES}><Reconciliation /></ProtectedRoute>} />
         <Route path="reia/finance-posting" element={<ProtectedRoute roles={REIA_ROLES}><ReiaFinance /></ProtectedRoute>} />
+        {/* The compliance auditor reads the SAP register too (design §7: READ). */}
+        <Route path="reia/sap-documents" element={<ProtectedRoute roles={[...REIA_ROLES, 'COMPLIANCE_AUDITOR']}><SapDocuments /></ProtectedRoute>} />
         <Route path="reia/deviation" element={<ProtectedRoute roles={REIA_ROLES}><DeviationSettlements /></ProtectedRoute>} />
         <Route path="reia/power-diversion" element={<ProtectedRoute roles={REIA_ROLES}><PowerDiversion /></ProtectedRoute>} />
         <Route path="reia/advances" element={<ProtectedRoute roles={REIA_ROLES}><Advances /></ProtectedRoute>} />

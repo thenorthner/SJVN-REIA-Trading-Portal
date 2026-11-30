@@ -3,6 +3,7 @@ import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtCurrency, fmtNumber } from '../../components/ui.jsx';
+import { fmtDate } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
 
 // Energy banking under a PPA: energy the buyer could not take is credited to the
@@ -35,11 +36,11 @@ function CycleWindow({ endsOn, entriesClose, available }) {
   const tone = lapsed ? 'var(--text-light)' : urgent ? 'var(--amber, #b7791f)' : 'var(--text)';
   const ended = endsOn && endsOn < todayIso();
   const note = lapsed ? 'closed'
-    : ended ? `ended; entries until ${entriesClose}${left === 0 ? ' (today)' : ''}`
+    : ended ? `ended; entries until ${fmtDate(entriesClose)}${left === 0 ? ' (today)' : ''}`
       : daysUntil(endsOn) === 0 ? 'ends today' : `${daysUntil(endsOn)}d left`;
   return (
     <span style={{ color: tone, fontWeight: urgent ? 600 : 400 }}>
-      {endsOn}
+      {fmtDate(endsOn)}
       <span style={{ fontSize: 14.5, marginLeft: 6, color: 'var(--text-light)' }}>{note}</span>
     </span>
   );

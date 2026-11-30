@@ -189,10 +189,24 @@ function PeriodTable({ title, rows, emptyText, formPath }) {
                 </td>
                 <td>
                   {r.submission_date ? fmtDate(r.submission_date) : '—'}
+                  {/* A return filed after its due date was shown as plain "Filed" (QA run 28-Nov). */}
+                  {r.submission_date && r.due_date && String(r.submission_date).slice(0, 10) > String(r.due_date).slice(0, 10) && (
+                    <div><Badge type="warning">Filed {Math.round((Date.parse(String(r.submission_date).slice(0, 10)) - Date.parse(String(r.due_date).slice(0, 10))) / 86400000)} days late</Badge></div>
+                  )}
                   {r.reference_no && <div className="audit-muted">{r.reference_no}</div>}
                 </td>
-                <td className="num">{r.total_volume_mu != null ? fmtNumber(r.total_volume_mu, 3) : '—'}</td>
-                <td className="num">{r.trading_margin != null ? fmtNumber(r.trading_margin, 0) : '—'}</td>
+                {/* A draft nobody has filled carries zeros, not figures: show it as empty. */}
+                {r.status === 'DRAFT' && !Number(r.total_volume_mu) && !Number(r.trading_margin) ? (
+                  <>
+                    <td className="num">—<div className="audit-muted">draft has no lines yet</div></td>
+                    <td className="num">—</td>
+                  </>
+                ) : (
+                  <>
+                    <td className="num">{r.total_volume_mu != null ? fmtNumber(r.total_volume_mu, 3) : '—'}</td>
+                    <td className="num">{r.trading_margin != null ? fmtNumber(r.trading_margin, 0) : '—'}</td>
+                  </>
+                )}
                 <td className="num">
                   {r.breach_count ? <Badge type="danger">{r.breach_count}</Badge> : '—'}
                   {r.breaches_from === 'TRADE_BOOK' && (

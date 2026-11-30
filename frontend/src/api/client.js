@@ -1525,6 +1525,24 @@ export const api = {
     sapPush: (id) => p(`/reia-fi/${id}/sap-push`),
     sapCheck: (id) => p(`/reia-fi/${id}/sap-check`),
   },
+  // REIA documents booked in SAP one at a time through the BAPI: a bill, a
+  // debit or credit note, the adjustment of a note against its bill, and the
+  // payment that clears what is left (docs/sap-fi-posting/REIA_SAP_Documents_Design.md).
+  reiaSapDocs: {
+    list: (params) => g('/reia-sap-docs', params),
+    config: () => g('/reia-sap-docs/config'),
+    candidates: (kind, side) => g('/reia-sap-docs/candidates', { kind, side }),
+    // SAP restarts its numbers each fiscal year: give the year when a number is in two.
+    lookup: (docNo, side, fiscalYear) => g('/reia-sap-docs/lookup', { doc_no: docNo, side, fiscal_year: fiscalYear || undefined }),
+    get: (id) => g(`/reia-sap-docs/${id}`),
+    create: (body) => p('/reia-sap-docs', body),
+    approve: (id) => p(`/reia-sap-docs/${id}/approve`, {}),
+    send: (id) => p(`/reia-sap-docs/${id}/send`, {}),
+    record: (id, body) => p(`/reia-sap-docs/${id}/record`, body),
+    notInSap: (id) => p(`/reia-sap-docs/${id}/not-in-sap`, {}),
+    cancel: (id, reason) => p(`/reia-sap-docs/${id}/cancel`, { reason }),
+    updateGl: (id, body) => put(`/reia-sap-docs/gl-map/${id}`, body),
+  },
   marketAnalytics: {
     getRates: (params) => g('/market-analytics/rates', params),
     getSummary: (params) => g('/market-analytics/summary', params),

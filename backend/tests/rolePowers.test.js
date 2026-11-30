@@ -160,6 +160,9 @@ describe('giving a power', () => {
     // Maker, checker and approver stay apart.
     await refused(admin, { power: 'reia.invoice.check', role: 'REIA_MAKER', give: true }, /apart/);
     await refused(admin, { power: 'reia.disputes.decide', role: 'REIA_CHECKER', give: true }, /apart/);
+    // SAP documents: the checker who sends them to SAP does not prepare them, nor Finance approve them.
+    await refused(admin, { power: 'fin.sapdocs.prepare', role: 'REIA_CHECKER', give: true }, /prepare an SAP document and approve it/);
+    await refused(admin, { power: 'fin.sapdocs.decide', role: 'FINANCE_USER', give: true }, /apart/);
     // The administrators govern and do not transact.
     await refused(it1, { power: 'reia.invoice.prepare', role: 'SJVN_ADMIN', give: true }, /no part in transactions/);
     // The auditor reads and changes nothing; management does not enter data.

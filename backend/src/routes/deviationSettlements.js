@@ -157,6 +157,22 @@ function weeklyCeilingMwh(contract) {
   return mw > 0 ? Math.round(mw * 168 * overload * 1000) / 1000 : null;
 }
 
+/**
+ * A week the contract did not cover. The station's deviation before the PPA
+ * started (or after it ended) is not SJVN's to settle under it: QA found
+ * Dec-2025 weeks raised and billed on a PPA that starts 1-Sep-2026. A week that
+ * straddles the first or last day still counts, since part of it is in tenure.
+ */
+function outsideTenure(contract, weekStart) {
+  if (!contract || !weekStart) return null;
+  const weekEnd = new Date(Date.parse(`${weekStart}T00:00:00Z`) + 6 * 86400000).toISOString().slice(0, 10);
+  const start = contract.tenure_start ? String(contract.tenure_start).slice(0, 10) : null;
+  const ends = [contract.tenure_end, contract.termination_date].filter(Boolean).map((d) => String(d).slice(0, 10)).sort()[0] || null;
+  if (start && weekEnd < start) return `The week of ${weekStart} to ${weekEnd} is before ${contract.contract_no} starts (${start}). Its deviation is not settled under this contract.`;
+  if (ends && weekStart > ends) return `The week of ${weekStart} to ${weekEnd} is after ${contract.contract_no} ends (${ends}). Its deviation is not settled under this contract.`;
+  return null;
+}
+
 function implausibleRate(rate) {
   const r = Number(rate);
   if (!Number.isFinite(r) || r === 0) return null;
@@ -423,6 +439,9 @@ router.get('/statement-sync', requireRole(...READ), (req, res) => {
     for (const { c, st } of contracts) {
       const total = db.prepare('SELECT * FROM nrpc_dsa_entity_totals WHERE account_id = ? AND entity_name = ?').get(a.id, st.entity);
       if (!total) continue;
+      // A week outside the contract is not one to raise on it.
+      const earlierRow = db.prepare(`SELECT 1 FROM deviation_settlements WHERE contract_id = ? AND dsa_account_id = ? AND status <> 'CANCELLED'`).get(c.id, a.id);
+      if (!earlierRow && outsideTenure(c, a.week_start)) continue;
       const figure = settlementRupees(total);
       const row = db.prepare(`SELECT id, dsm_no, status, invoice_no FROM deviation_settlements WHERE contract_id = ? AND dsa_account_id = ? AND status <> 'CANCELLED'`).get(c.id, a.id);
       const bills = db.prepare(`
@@ -574,6 +593,7 @@ const fromDsaHandler = (req, res) => {
   // lands in exactly one period.
   const period_month = account.week_start.slice(0, 7);
   const entry_type = account.revision ? 'REVISED' : 'PRIMARY';
+  { const off = outsideTenure(contract, account.week_start); if (off) return res.status(400).json({ error: off }); }
 
   // One row per statement. Raised once, it is not raised again; a later
   // revision of the same week is a row of its own (it used to have nowhere to go
@@ -684,6 +704,7 @@ router.post('/', requireRole(...MAKE), (req, res) => {
   if (!weekStart) {
     return res.status(400).json({ error: `Week ${weekNo} of the financial year does not fall in ${b.period_month}. NRPC files a week under the month it starts in.` });
   }
+  { const off = outsideTenure(contract, weekStart); if (off) return res.status(400).json({ error: off }); }
   const ceiling = weeklyCeilingMwh(contract);
   for (const k of ['scheduled_mwh', 'actual_mwh']) {
     if (ceiling && Number(b[k]) > ceiling) {
@@ -830,6 +851,11 @@ const dispatchHandler = (req, res) => {
   }
   if (!['CALCULATED', 'SUBMITTED'].includes(row.status) && !(row.status === 'DISPATCHED' && !row.invoice_id)) {
     return res.status(400).json({ error: `A week that is ${String(row.status).toLowerCase()} cannot be billed` });
+  }
+  {
+    // A week raised before the tenure check existed must not become a bill either.
+    const off = outsideTenure(db.prepare('SELECT * FROM contracts WHERE id = ?').get(row.contract_id), row.week_date);
+    if (off) return res.status(400).json({ error: off });
   }
   if (row.dsa_account_id) {
     const acct = db.prepare('SELECT status FROM nrpc_dsa_accounts WHERE id = ?').get(row.dsa_account_id);

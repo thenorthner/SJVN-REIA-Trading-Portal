@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { PageHeader, Card, Table, Badge, Modal, Field, StatCard, AlertPopup, fmtCurrency } from '../../components/ui.jsx';
+import { fmtDate, fmtDateTime } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
 
 // Advances / unapplied receipts (decided 17-Oct-2026): money a buyer paid that
@@ -75,7 +76,7 @@ export default function Advances() {
     { key: 'counterparty', header: 'Counterparty' },
     { key: 'contract_no', header: 'Contract', render: (r) => r.contract_no || '—' },
     { key: 'source', header: 'From', render: (r) => `${SOURCE[r.source] || r.source}${r.source_ref ? ` · ${r.source_ref}` : ''}` },
-    { key: 'received_on', header: 'Received' },
+    { key: 'received_on', header: 'Received', render: (r) => fmtDate(r.received_on) },
     { key: 'amount', header: 'Amount', render: (r) => fmtCurrency(r.amount) },
     { key: 'balance', header: 'Left', render: (r) => fmtCurrency(r.balance) },
     { key: 'status', header: 'Status', render: (r) => <Badge status={r.status} /> },
@@ -96,7 +97,7 @@ export default function Advances() {
         {open && (
           <div>
             <div className="detail-grid">
-              <div className="detail-item"><span className="detail-label">Received</span><span className="detail-value">{fmtCurrency(open.amount)} on {open.received_on}{open.reference ? ` · ${open.reference}` : ''}</span></div>
+              <div className="detail-item"><span className="detail-label">Received</span><span className="detail-value">{fmtCurrency(open.amount)} on {fmtDate(open.received_on)}{open.reference ? ` · ${open.reference}` : ''}</span></div>
               <div className="detail-item"><span className="detail-label">Left</span><span className="detail-value">{fmtCurrency(open.balance)}</span></div>
               <div className="detail-item"><span className="detail-label">From</span><span className="detail-value">{SOURCE[open.source] || open.source}{open.source_ref ? ` · ${open.source_ref}` : ''}</span></div>
               <div className="detail-item"><span className="detail-label">Status</span><span className="detail-value"><Badge status={open.status} /></span></div>
@@ -139,7 +140,7 @@ export default function Advances() {
                     <div className="timeline-item" key={ev.id}>
                       <strong>{ev.event_type.charAt(0) + ev.event_type.slice(1).toLowerCase()}</strong> {fmtCurrency(ev.amount)}
                       {ev.invoice_no ? ` to ${ev.invoice_no}` : ''}{ev.reference ? ` · ${ev.reference}` : ''}{ev.note ? ` · ${ev.note}` : ''}
-                      <div className="t-meta">{ev.actor_name || '—'} · {ev.created_at}</div>
+                      <div className="t-meta">{ev.actor_name || '—'} · {fmtDateTime(ev.created_at)}</div>
                     </div>
                   ))}
                 </div>

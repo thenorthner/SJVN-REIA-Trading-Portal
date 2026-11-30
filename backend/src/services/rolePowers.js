@@ -63,7 +63,7 @@ const TRADING_PREFIXES = [
 const REIA_VIEW_PREFIXES = [
   '/api/invoices', '/api/contracts', '/api/energy-data', '/api/disputes', '/api/payment-security', '/api/reconciliation',
   '/api/energy-banking', '/api/power-diversion', '/api/station-beta', '/api/sjvn-desk', '/api/desk-tasks',
-  '/api/balance-confirmations', '/api/notes', '/api/advances', '/api/tds-recon', '/api/reia-fi',
+  '/api/balance-confirmations', '/api/notes', '/api/advances', '/api/tds-recon', '/api/reia-fi', '/api/reia-sap-docs',
 ];
 const under = (method, prefixes) => prefixes.map((p) => `${method} ${p}/**`);
 
@@ -190,6 +190,19 @@ export const POWERS = [
     does: 'Post the prepared FI document to SAP, or reverse a posting.',
     routes: ['POST /api/reia-fi/:postingId/post', 'POST /api/reia-fi/:postingId/reverse', 'POST /api/reia-fi/:postingId/sap-push'],
     pages: ['/reia/finance-posting'] },
+  // No `sod` group: Finance holds this too (payments), and a REIA-desk group
+  // would count Finance as the desk's maker. Maker and checker still stay
+  // apart: a role that approves SAP documents is not given this, nor the other
+  // way round. The handler also refuses a row to its own preparer.
+  { key: 'fin.sapdocs.prepare', area: 'Finance & SAP', kind: 'prepare', label: 'Prepare SAP bill, note, adjustment and payment documents',
+    does: 'Fill in a bill booking, debit or credit note, adjustment or payment for SAP. Finance prepares payments only.',
+    conflicts: ['fin.sapdocs.decide'],
+    conflictWhy: 'one role does not both prepare an SAP document and approve it for SAP (maker and checker stay apart)',
+    routes: ['POST /api/reia-sap-docs/'], pages: ['/reia/sap-documents'] },
+  { key: 'fin.sapdocs.decide', area: 'Finance & SAP', kind: 'check', sod: 'REIA', label: 'Approve SAP documents and record SAP\'s number',
+    does: 'Approve a prepared SAP document (it goes to SAP through the BAPI), send it again, record the SAP document number, or mark it not in SAP.',
+    routes: ['POST /api/reia-sap-docs/:id/approve', 'POST /api/reia-sap-docs/:id/send', 'POST /api/reia-sap-docs/:id/record', 'POST /api/reia-sap-docs/:id/not-in-sap'],
+    pages: ['/reia/sap-documents'] },
 
   // ── Counterparties ────────────────────────────────────────────────────────
   { key: 'kyc.register', area: 'Counterparties & KYC', kind: 'governance', label: 'Register and edit counterparties',
@@ -547,7 +560,11 @@ function giveBlock(p, role, has, roleLabels) {
     }
   }
   const conflict = POWERS.find((q) => (p.conflicts?.includes(q.key) || q.conflicts?.includes(p.key)) && has(q.key));
-  if (conflict) return `${who} holds "${conflict.label}" — the desk that raises a bill does not confirm it was paid`;
+  if (conflict) {
+    // The power that names the clash says why; the first one written is about bills and payments.
+    const why = (p.conflicts?.includes(conflict.key) ? p : conflict).conflictWhy || 'the desk that raises a bill does not confirm it was paid';
+    return `${who} holds "${conflict.label}" — ${why}`;
+  }
   const missing = needsOf(p).find((k) => !has(k));
   if (missing) return `It needs "${powerOf(missing).label}" too — without it the role cannot open the screens this power works from`;
   return null;

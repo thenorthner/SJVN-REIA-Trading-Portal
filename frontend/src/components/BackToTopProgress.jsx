@@ -3,7 +3,7 @@ import { ArrowUp } from 'lucide-react';
 import { useGigw } from '../gigw/GigwContext.jsx';
 
 export default function BackToTopProgress() {
-  const { lang } = useGigw();
+  const { t } = useGigw();
   const [progress, setProgress] = useState(0);
   const [isVisible, setIsVisible] = useState(false);
 
@@ -93,9 +93,7 @@ export default function BackToTopProgress() {
   const circumference = 2 * Math.PI * radius; // ~113.097
   const strokeDashoffset = circumference - (circumference * progress) / 100;
 
-  const labelText = lang === 'hi' 
-    ? `शीर्ष पर जाएं (${progress}% पढ़ा गया)` 
-    : `Back to top (${progress}% read)`;
+  const labelText = t('ui.backToTop', { progress });
 
   return (
     <div className={`gigw-back-to-top-wrap ${isVisible ? 'is-visible' : ''}`}>

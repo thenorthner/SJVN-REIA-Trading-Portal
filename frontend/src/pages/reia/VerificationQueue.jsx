@@ -84,9 +84,20 @@ export default function VerificationQueue() {
       .finally(() => setLoading(false));
   }, [reload]);
 
+  // A verified bill goes on to be approved and leaves the open queue, so the
+  // "Verified" filter over the open queue was always empty (QA run 28-Nov). It
+  // reads the decided bills too, leaving out the cancelled and rejected ones.
+  const [verified, setVerified] = useState(null);
+  useEffect(() => {
+    if (status !== 'VERIFIED') return;
+    api.reports.verificationQueue({ status: 'VERIFIED', include_closed: 'true' })
+      .then((d) => setVerified((d?.invoices || []).filter((i) => i.verification_status === 'VERIFIED' && !['CANCELLED', 'REJECTED'].includes(i.status))))
+      .catch(() => setVerified([]));
+  }, [status, reload]);
+
   const rows = useMemo(
-    () => (data?.invoices || []).filter((i) => !status || i.verification_status === status),
-    [data, status],
+    () => (status === 'VERIFIED' ? (verified || []) : (data?.invoices || []).filter((i) => !status || i.verification_status === status)),
+    [data, status, verified],
   );
   const totals = data?.totals;
 
@@ -320,7 +331,9 @@ export default function VerificationQueue() {
               </table>
             </div>
             <p className="report-count">
-              Showing {rows.length} of {data.invoices.length} developer {data.invoices.length === 1 ? 'bill' : 'bills'}.
+              {status === 'VERIFIED'
+                ? <>Showing {rows.length} verified developer {rows.length === 1 ? 'bill' : 'bills'}, including those since approved or paid.</>
+                : <>Showing {rows.length} of {data.invoices.length} developer {data.invoices.length === 1 ? 'bill' : 'bills'}.</>}{' '}
               Click one to see its checks. The checklist is the same one the invoice screen draws, so they cannot disagree.
             </p>
           </Card>

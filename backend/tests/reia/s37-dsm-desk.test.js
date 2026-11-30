@@ -43,7 +43,7 @@ beforeEach(() => {
   db.prepare('DELETE FROM deviation_settlements').run();
   db.prepare('DELETE FROM nrpc_dsa_accounts').run();
   reia = tokenFor('REIA_USER');
-  contract = makeContract({ project_type: 'Hydro', contract_no: 'PPA/SJVN/NJHPS/T1' });
+  contract = makeContract({ tenure_start: '2020-04-01', tenure_end: '2045-03-31', project_type: 'Hydro', contract_no: 'PPA/SJVN/NJHPS/T1' });
 });
 
 describe('A week that was deleted', () => {
@@ -147,7 +147,7 @@ describe('What the first end-to-end run found', () => {
     const wrong = await post('/api/deviation/from-dsa', { contract_id: contract.id, dsa_account_id: account_id, entity_name: 'SOME OTHER GENCO' });
     expect(wrong.status, "another company's week was raised on Nathpa Jhakri's contract").toBe(400);
     expect(wrong.body.error).toMatch(/NATHPA JHAKRI HEP on the statement/);
-    const plain = makeContract({ contract_no: 'PPA/SJVN/SUNRISE/T9' });
+    const plain = makeContract({ tenure_start: '2020-04-01', tenure_end: '2045-03-31', contract_no: 'PPA/SJVN/SUNRISE/T9' });
     expect((await post('/api/deviation/from-dsa', { contract_id: plain.id, dsa_account_id: account_id, entity_name: 'NATHPA JHAKRI HEP' })).status).toBe(400);
     const ok = await post('/api/deviation/from-dsa', { contract_id: contract.id, dsa_account_id: account_id, entity_name: 'NATHPA JHAKRI HEP' });
     expect(ok.status).toBe(201);

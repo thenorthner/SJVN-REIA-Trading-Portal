@@ -1,0 +1,203 @@
+/**
+ * SAP BAPI client for REIA's own documents: bill booking, debit and credit
+ * notes, adjustments and payments (services/reiaSapDocuments.js).
+ *
+ * The SAP team puts a REST wrapper in front of the function modules; this
+ * module posts JSON to it and reads the BAPI's own answer back:
+ *
+ *   POST <SAP_BAPI_URL>/AccDocumentPost   BAPI_ACC_DOCUMENT_POST
+ *   POST <SAP_BAPI_URL>/Clearing          POSTING_INTERFACE_CLEARING
+ *
+ * The answer is { RETURN: [{ TYPE, MESSAGE }], OBJ_KEY }. OBJ_KEY is SAP's
+ * document key: BELNR (10) + BUKRS (4) + GJAHR (4). Any RETURN line of type
+ * E or A means SAP refused the document, and nothing was posted.
+ *
+ * Configured from the environment only (backend/.env):
+ *   SAP_BAPI_ENABLED   true to call SAP at all
+ *   SAP_BAPI_URL       the wrapper's root
+ *   SAP_USER / SAP_PASSWORD / SAP_CLIENT, shared with services/sapOdata.js
+ *   SAP_BAPI_DOC_TYPES optional JSON overriding the SAP document types
+ *
+ * There is no stub mode: without configuration every call fails with
+ * `notConfigured`, so a screen never shows a document number SAP did not give.
+ * A call that got no answer fails with `noAnswer`: SAP may hold the document.
+ */
+
+export const TIMEOUT_MS = 30000;
+
+// SAP's standard document types, until the SAP team names REIA's own
+// (decided 27-Nov-2026, see the design note). Vendor first, then customer.
+const DEFAULT_DOC_TYPES = {
+  BILL: { VENDOR: 'KR', CUSTOMER: 'DR' },
+  DEBIT_NOTE: { VENDOR: 'KR', CUSTOMER: 'DR' },
+  CREDIT_NOTE: { VENDOR: 'KG', CUSTOMER: 'DG' },
+  ADJUSTMENT: { VENDOR: 'AB', CUSTOMER: 'AB' },
+  PAYMENT: { VENDOR: 'KZ', CUSTOMER: 'DZ' },
+};
+
+export function bapiConfig() {
+  const url = String(process.env.SAP_BAPI_URL || '').trim().replace(/\/+$/, '');
+  const user = String(process.env.SAP_USER || '').trim();
+  const password = String(process.env.SAP_PASSWORD || '');
+  const client = String(process.env.SAP_CLIENT || '').trim();
+  const enabled = String(process.env.SAP_BAPI_ENABLED || '').toLowerCase() === 'true';
+  const missing = [];
+  if (!enabled) missing.push('SAP_BAPI_ENABLED=true');
+  if (!url) missing.push('SAP_BAPI_URL');
+  if (!user) missing.push('SAP_USER');
+  if (!password) missing.push('SAP_PASSWORD');
+  return { url, user, password, client, ready: missing.length === 0, missing };
+}
+
+/**
+ * The SAP document type for a kind and side. SAP_BAPI_DOC_TYPES may give a
+ * kind as one type for both sides ("AB") or per side ({ VENDOR, CUSTOMER }).
+ * A value that does not parse is ignored rather than sent.
+ */
+export function docTypes() {
+  const out = JSON.parse(JSON.stringify(DEFAULT_DOC_TYPES));
+  let extra = null;
+  try { extra = JSON.parse(process.env.SAP_BAPI_DOC_TYPES || 'null'); } catch { extra = null; }
+  if (extra && typeof extra === 'object') {
+    for (const [kind, v] of Object.entries(extra)) {
+      if (!out[kind]) continue;
+      if (typeof v === 'string') out[kind] = { VENDOR: v, CUSTOMER: v };
+      else if (v && typeof v === 'object') out[kind] = { ...out[kind], ...v };
+    }
+  }
+  return out;
+}
+
+export function docTypeFor(kind, side) {
+  return docTypes()[kind]?.[side] || null;
+}
+
+// What a network error code means, for the person reading the message.
+const NET_ERRORS = {
+  ECONNREFUSED: 'nothing answers on that port',
+  ENOTFOUND: 'host name not found',
+  EAI_AGAIN: 'host name not found (DNS)',
+  ETIMEDOUT: 'the connection timed out',
+  UND_ERR_CONNECT_TIMEOUT: 'the connection timed out',
+  ECONNRESET: 'the connection was cut',
+  UND_ERR_SOCKET: 'the connection was cut',
+  EHOSTUNREACH: 'no network route to the host',
+};
+
+function fail(message, status = 502, extra = {}) {
+  return Object.assign(new Error(message), { status, ...extra });
+}
+
+function requireConfig() {
+  const cfg = bapiConfig();
+  if (!cfg.ready) {
+    throw fail(`SAP BAPI is not configured on this server: set ${cfg.missing.join(', ')} in backend/.env`, 400, { notConfigured: true });
+  }
+  return cfg;
+}
+
+function urlFor(cfg, path) {
+  const u = new URL(`${cfg.url}/${path}`);
+  if (cfg.client) u.searchParams.set('sap-client', cfg.client);
+  return u.toString();
+}
+
+/** The messages of a BAPI RETURN table, joined for a person to read. */
+export function returnText(ret = []) {
+  return (Array.isArray(ret) ? ret : [ret])
+    .filter(Boolean)
+    .map((r) => String(r.MESSAGE || '').trim())
+    .filter(Boolean)
+    .join('; ');
+}
+
+/** OBJ_KEY split into SAP's document number, company code and year. */
+export function splitObjKey(objKey) {
+  const k = String(objKey || '').trim();
+  if (k.length < 18) return null;
+  const belnr = k.slice(0, 10).trim();
+  const bukrs = k.slice(10, 14).trim();
+  const gjahr = k.slice(14, 18).trim();
+  if (!belnr || !/^\d{4}$/.test(gjahr)) return null;
+  return { belnr, bukrs, gjahr };
+}
+
+/**
+ * One call to the wrapper. Resolves { ok, docNo, companyCode, fiscalYear,
+ * messages, response } once SAP has answered, whether it posted or refused.
+ * Rejects with `noAnswer` when the request went out and nothing usable came
+ * back: SAP may have posted it, so the caller must not send it again blind.
+ */
+async function call(path, payload) {
+  const cfg = requireConfig();
+  const host = new URL(cfg.url).host;
+  let res;
+  try {
+    res = await fetch(urlFor(cfg, path), {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${cfg.user}:${cfg.password}`).toString('base64')}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+  } catch (err) {
+    const code = err.cause?.code;
+    const why = err.name === 'TimeoutError' ? `no answer in ${TIMEOUT_MS / 1000}s` : (NET_ERRORS[code] || code || err.message);
+    // No answer is not a refusal: the document may have reached SAP all the same.
+    throw fail(`Could not reach SAP at ${host}: ${why}`, 502, { noAnswer: true });
+  }
+  // A refused login or authorisation is refused before anything is posted.
+  if (res.status === 401) throw fail('SAP refused the user or password (HTTP 401)');
+  if (res.status === 403) throw fail('SAP user is not authorised for this BAPI (HTTP 403)');
+
+  let text;
+  try {
+    text = await res.text();
+  } catch (err) {
+    throw fail(`SAP at ${host} cut the answer short: ${err.message}`, 502, { noAnswer: true });
+  }
+  let body = null;
+  try { body = JSON.parse(text); } catch { body = null; }
+  // The wrapper may put the BAPI's export under a `d` envelope (OData style).
+  if (body && body.d && typeof body.d === 'object') body = body.d;
+
+  if (!body || (!('RETURN' in body) && !('OBJ_KEY' in body))) {
+    if (res.status >= 500 || !res.ok) {
+      // A gateway error page: whether the BAPI ran behind it is not known.
+      throw fail(`SAP answered HTTP ${res.status} without a BAPI result: ${String(text).slice(0, 200)}`, 502, { noAnswer: true });
+    }
+    throw fail(`SAP answered without a BAPI result: ${String(text).slice(0, 200)}`, 502, { noAnswer: true });
+  }
+
+  const ret = Array.isArray(body.RETURN) ? body.RETURN : (body.RETURN ? [body.RETURN] : []);
+  const errors = ret.filter((r) => ['E', 'A'].includes(String(r?.TYPE || '').toUpperCase()));
+  if (errors.length) {
+    return { ok: false, messages: returnText(errors), response: body };
+  }
+  const key = splitObjKey(body.OBJ_KEY);
+  if (!key) {
+    // Neither refused nor numbered: the posting cannot be told from the answer.
+    throw Object.assign(fail(`SAP answered without a document number (OBJ_KEY "${body.OBJ_KEY ?? ''}")`, 502, { noAnswer: true }), { response: body });
+  }
+  return {
+    ok: true,
+    docNo: key.belnr,
+    companyCode: key.bukrs,
+    fiscalYear: key.gjahr,
+    messages: returnText(ret),
+    response: body,
+  };
+}
+
+/** Post one accounting document (BAPI_ACC_DOCUMENT_POST). */
+export function postDocument(payload) {
+  return call('AccDocumentPost', payload);
+}
+
+/** Clear open items and post the new one in their place (POSTING_INTERFACE_CLEARING). */
+export function clearDocuments(payload) {
+  return call('Clearing', payload);
+}

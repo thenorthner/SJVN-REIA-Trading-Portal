@@ -495,6 +495,7 @@ function getPageContext(pathname, branded, entity, portalKind) {
     '/reia/deviation': { desk: 'REIA Grid Desk', page: 'Deviation Settlement (DSM)' },
     '/reia/seller-ledgers': { desk: 'REIA Finance Desk', page: 'Ledgers & Form 16A TDS' },
     '/reia/advances': { desk: 'REIA Finance Desk', page: 'Advances & Unapplied Receipts' },
+    '/reia/sap-documents': { desk: 'REIA Finance Desk', page: 'SAP Documents' },
     '/reia/generation-performance': { desk: 'REIA Technical', page: 'Generation Performance (CUF)' },
     '/mail': { desk: 'Operational Desk', page: 'Quick Connect' },
     '/notification-board': { desk: 'Alerts Desk', page: 'System Notifications' },

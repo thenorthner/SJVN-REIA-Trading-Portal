@@ -33,7 +33,7 @@ beforeEach(() => {
   // Phase B.2: checking is the checker's.
   checker = tokenFor('REIA_CHECKER');
   admin = tokenFor('SJVN_ADMIN');
-  rampur = makeContract({ contract_no: 'PPA/SJVN/RHPS/T1', project_type: 'Hydro', capacity_mw: 412 });
+  rampur = makeContract({ contract_no: 'PPA/SJVN/RHPS/T1', project_type: 'Hydro', capacity_mw: 412, tenure_start: '2025-04-01' });
 });
 
 describe('S46 A revised statement for a billed week', () => {
@@ -108,5 +108,36 @@ describe('S46 Estimates', () => {
   it('is for a station\'s PPA, not a buyer\'s PSA', async () => {
     const psa = makeContract({ contract_type: 'PSA', capacity_mw: 50 });
     expect((await estimate({ contract_id: psa.id })).body.error).toMatch(/is a PSA/);
+  });
+});
+
+// Found by the Others-menu run (28-Nov-2026): Dec-2025 weeks were raised and
+// billed on PPA/QA-E2E/1216/001, which starts 1-Sep-2026.
+describe('S46 A week outside the contract', () => {
+  it('is refused as an estimate, from a statement, and when billed', async () => {
+    const late = makeContract({ contract_no: 'PPA/LATE/1', project_type: 'Hydro', capacity_mw: 412, tenure_start: '2026-09-01', tenure_end: '2051-08-31' });
+    const est = await post('/api/deviation', { contract_id: late.id, period_month: '2025-12', week_no: 37, scheduled_mwh: 900, actual_mwh: 950, deviation_rate: 3800 });
+    expect(est.status).toBe(400);
+    expect(est.body.error).toMatch(/before PPA\/LATE\/1 starts \(2026-09-01\)/);
+
+    // A statement-backed week from before the tenure: not raised…
+    statement('B0', null, -10.41467);
+    db.prepare(`UPDATE contracts SET tenure_start = '2026-09-01' WHERE id = ?`).run(rampur.id);
+    const r = await raise('B0');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/before PPA\/SJVN\/RHPS\/T1 starts/);
+    // …and one raised before the check existed is not billed.
+    db.prepare(`UPDATE contracts SET tenure_start = '2025-04-01' WHERE id = ?`).run(rampur.id);
+    const row = (await raise('B0')).body;
+    db.prepare(`UPDATE contracts SET tenure_start = '2026-09-01' WHERE id = ?`).run(rampur.id);
+    const d = await dispatch(row.id);
+    expect(d.status).toBe(400);
+    expect(d.body.error).toMatch(/is before/);
+  });
+
+  it('takes a week that straddles the first day', async () => {
+    const c = makeContract({ contract_no: 'PPA/EDGE/1', project_type: 'Hydro', capacity_mw: 412, tenure_start: '2026-05-06', tenure_end: '2051-05-05' });
+    const ok = await post('/api/deviation', { contract_id: c.id, period_month: '2026-05', week_no: 6, scheduled_mwh: 1000, actual_mwh: 1100, deviation_rate: 2880 });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
   });
 });

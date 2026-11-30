@@ -1,0 +1,491 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import request from 'supertest';
+import { app } from '../../src/server.js';
+import db from '../../src/db/index.js';
+import { tokenFor, auth, makeContract, makeInvoice, resetReia } from '../helpers/reia.js';
+import { approveDocument, markNotInSap } from '../../src/services/reiaSapDocuments.js';
+import { scrub } from '../../src/services/reiaBeta.js';
+
+// REIA's own SAP documents ("Debit Note, Credit Note, Payment fields at Portal
+// Level", 27-Nov-2026; docs/sap-fi-posting/REIA_SAP_Documents_Design.md):
+// the maker fills in a bill booking, a note, an adjustment or a payment; the
+// checker approves it and the BAPI gives SAP's number. Without the BAPI the row
+// waits APPROVED and the checker records the number SAP gave by hand. The
+// register keeps what is open on each SAP document.
+
+const API = '/api/reia-sap-docs';
+const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT'];
+const PAST = '2026-06-10';
+
+let maker; let checker; let contract;
+const post = (body, token = maker) => request(app).post(API).set(auth(token)).send(body);
+const act = (id, verb, body = {}, token = checker) => request(app).post(`${API}/${id}/${verb}`).set(auth(token)).send(body);
+const row = (id) => db.prepare('SELECT * FROM reia_sap_documents WHERE id = ?').get(id);
+const lines = (doc) => doc.gl_lines.map((l) => [l.dr_cr, l.account_type === 'GL' ? l.gl_code : `${l.account_type}:${l.party_no}`, l.amount]);
+
+function vendorBill(over = {}) {
+  return makeInvoice({ contract_id: contract.id, direction: 'SELLER_TO_SJVN', status: 'APPROVED', total_amount: 100000, issued_at: '2026-05-04 10:00:00', ...over });
+}
+function buyerBill(over = {}) {
+  return makeInvoice({ contract_id: contract.id, direction: 'SJVN_TO_BUYER', status: 'SENT', total_amount: 120000, issued_at: '2026-05-05 10:00:00', ...over });
+}
+function makeNote(invoiceId, type, amount, over = {}) {
+  const id = `NOTE-${Math.random().toString(16).slice(2, 10)}`;
+  db.prepare(`
+    INSERT INTO debit_credit_notes (id, note_no, note_type, invoice_id, contract_id, amount, status, issued_date)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, `${type[0]}N-${id}`, type, invoiceId, contract.id, amount, over.status || 'ISSUED', over.issued_date || '2026-05-20');
+  return db.prepare('SELECT * FROM debit_credit_notes WHERE id = ?').get(id);
+}
+
+/** Draft, approve (no BAPI) and record by hand: a posted register row. */
+async function posted(body, sapDocNo) {
+  const d = await post({ posting_date: PAST, ...body });
+  expect(d.status, JSON.stringify(d.body)).toBe(201);
+  const a = await act(d.body.id, 'approve');
+  expect(a.status, JSON.stringify(a.body)).toBe(200);
+  const r = await act(d.body.id, 'record', { sap_doc_no: sapDocNo, posting_date: PAST, document_date: d.body.document_date });
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return r.body;
+}
+
+function bapiOn() {
+  Object.assign(process.env, { SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://sap.test/bapi', SAP_USER: 'RFCUSER', SAP_PASSWORD: 'secret', SAP_CLIENT: '200' });
+}
+const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+beforeEach(() => {
+  resetReia();
+  db.prepare('DELETE FROM debit_credit_notes').run();
+  for (const k of BAPI_ENV) delete process.env[k];
+  maker = tokenFor('REIA_MAKER');
+  checker = tokenFor('REIA_CHECKER');
+  contract = makeContract({ status: 'ACTIVE' });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const k of BAPI_ENV) delete process.env[k];
+});
+
+describe('the TMG', () => {
+  it('is seeded with the ten GLs of the note, company code 1000 and plant 1040', async () => {
+    const r = await request(app).get(`${API}/config`).set(auth(checker));
+    expect(r.status).toBe(200);
+    const map = Object.fromEntries(r.body.gl_map.map((g) => [g.gl_type, g.gl_code]));
+    expect(map).toEqual({
+      PURCHASE: '562401', REBATE_VENDOR: '562403', LPS_VENDOR: '765814', SALES: '562402', REBATE_CUSTOMER: '765813',
+      LPS_CUSTOMER: '620101', BANK_IN: '240311', BANK_OUT: '240312', RECON_CUSTOMER: '320415', RECON_VENDOR: '410005',
+    });
+    expect(r.body.gl_map.every((g) => g.company_code === '1000' && g.plant === '1040')).toBe(true);
+    expect(r.body.recon).toEqual({ CUSTOMER: '320415', VENDOR: '410005' });
+    expect(r.body.bapi.ready).toBe(false);
+    expect(r.body.doc_types.CREDIT_NOTE).toEqual({ VENDOR: 'KG', CUSTOMER: 'DG' });
+  });
+
+  it('is edited by a platform admin, audited, and not by the desk', async () => {
+    const admin = tokenFor('SJVN_ADMIN');
+    const ok = await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '240399' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.gl_code).toBe('240399');
+    expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_GL_MAP_UPDATED'").get()).toBeTruthy();
+    expect((await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(checker)).send({ gl_code: '240311' })).status).toBe(403);
+    expect((await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '24x' })).status).toBe(400);
+    await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '240311' });
+  });
+});
+
+describe('drafts and their GL lines', () => {
+  it('books a vendor bill: Dr REIA Purchase, Cr the vendor', async () => {
+    const inv = vendorBill();
+    const r = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id, posting_date: PAST });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ status: 'DRAFT', amount: 100000, party_no: '100234', document_date: '2026-05-04', posting_date: PAST, fiscal_year: '2026', invoice_no: inv.invoice_no });
+    expect(r.body.ref_no).toMatch(/^SDOC\/2026-27\/\d{6}$/);
+    expect(lines(r.body)).toEqual([['DR', '562401', 100000], ['CR', 'VENDOR:100234', 100000]]);
+    expect(r.body.gl_lines[1].recon_gl).toBe('410005');
+  });
+
+  it('books a customer bill: Dr the customer, Cr REIA Sales', async () => {
+    const inv = buyerBill();
+    const r = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: inv.id, posting_date: PAST });
+    expect(r.status).toBe(201);
+    expect(lines(r.body)).toEqual([['DR', 'CUSTOMER:200111', 120000], ['CR', '562402', 120000]]);
+    expect(r.body.gl_lines[0].recon_gl).toBe('320415');
+  });
+
+  it('books debit and credit notes on each side', async () => {
+    const vb = vendorBill();
+    const cb = buyerBill();
+    const vdn = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(vb.id, 'DEBIT', 5000).id, posting_date: PAST });
+    expect(lines(vdn.body)).toEqual([['DR', '562401', 5000], ['CR', 'VENDOR:100234', 5000]]);
+    const vcn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(vb.id, 'CREDIT', 4000).id, posting_date: PAST });
+    expect(lines(vcn.body)).toEqual([['DR', 'VENDOR:100234', 4000], ['CR', '562401', 4000]]);
+    const cdn = await post({ doc_kind: 'DEBIT_NOTE', side: 'CUSTOMER', party_no: '200111', note_id: makeNote(cb.id, 'DEBIT', 3000).id, posting_date: PAST });
+    expect(lines(cdn.body)).toEqual([['DR', 'CUSTOMER:200111', 3000], ['CR', '562402', 3000]]);
+    const ccn = await post({ doc_kind: 'CREDIT_NOTE', side: 'CUSTOMER', party_no: '200111', note_id: makeNote(cb.id, 'CREDIT', 2000).id, posting_date: PAST });
+    expect(lines(ccn.body)).toEqual([['DR', '562402', 2000], ['CR', 'CUSTOMER:200111', 2000]]);
+    // A note typed by hand, with no portal note, takes the amount given.
+    const free = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 1234.567, posting_date: PAST });
+    expect(free.status).toBe(201);
+    expect(free.body.amount).toBe(1234.57);
+  });
+
+  it('refuses what does not fit', async () => {
+    const vb = vendorBill();
+    expect((await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '1', invoice_id: vb.id })).body.error).toMatch(/vendor bill/);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: 'AB12', invoice_id: vb.id })).body.error).toMatch(/digits only/);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '12345678901', invoice_id: vb.id })).status).toBe(400);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vendorBill({ status: 'DRAFT' }).id })).body.error).toMatch(/only an issued bill/);
+    expect((await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '1', note_id: makeNote(vb.id, 'DEBIT', 10).id })).body.error).toMatch(/not a credit note/);
+    expect((await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '1', amount: 0 })).body.error).toMatch(/more than zero/);
+    // One live booking per portal bill.
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vb.id })).status).toBe(201);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vb.id })).status).toBe(409);
+  });
+
+  it('refuses a date in the future, and a document date after the posting date', async () => {
+    const vb = vendorBill();
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vb.id, posting_date: '2099-01-01' })).body.error).toMatch(/future/);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vb.id, posting_date: '2026-02-30' })).body.error).toMatch(/real date/);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vb.id, document_date: '2026-06-11', posting_date: PAST })).body.error).toMatch(/after the posting date/);
+  });
+});
+
+describe('approval without the BAPI, and SAP\'s number recorded by hand', () => {
+  it('is not the preparer\'s', async () => {
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vendorBill().id, posting_date: PAST });
+    // The maker has no approve button at all...
+    expect((await act(d.body.id, 'approve', {}, maker)).status).toBe(403);
+    // ...and whoever prepared a row cannot approve it under any role.
+    const preparer = db.prepare('SELECT created_by_id FROM reia_sap_documents WHERE id = ?').get(d.body.id).created_by_id;
+    await expect(approveDocument(d.body.id, { id: preparer, name: 'same person', role: 'REIA_CHECKER' })).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('leaves the row APPROVED with no number, and says so', async () => {
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vendorBill().id, posting_date: PAST });
+    const a = await act(d.body.id, 'approve');
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ status: 'APPROVED', sap_doc_no: null, sap_message: 'SAP BAPI not connected — no document number yet' });
+    expect(a.body.approved_by).toBeTruthy();
+    // Sending needs the BAPI.
+    expect((await act(d.body.id, 'send')).body.error).toMatch(/not connected/);
+  });
+
+  it('records SAP\'s number: POSTED, outstanding open, the party number remembered', async () => {
+    const inv = vendorBill();
+    const doc = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000001');
+    expect(doc).toMatchObject({ status: 'POSTED', sap_doc_no: '5100000001', posted_via: 'MANUAL', outstanding: 100000, fiscal_year: '2026' });
+    expect(db.prepare('SELECT sap_vendor_no FROM entities WHERE id = ?').get(contract.seller_id).sap_vendor_no).toBe('100234');
+    // The next booking for that seller takes the number when it is left blank.
+    const next = await post({ doc_kind: 'BILL', side: 'VENDOR', invoice_id: vendorBill().id, posting_date: PAST });
+    expect(next.body.party_no).toBe('100234');
+    // The candidates list shows it booked and the number remembered.
+    const c = await request(app).get(`${API}/candidates?kind=BILL&side=VENDOR`).set(auth(maker));
+    const item = c.body.items.find((i) => i.invoice_id === inv.id);
+    expect(item).toMatchObject({ booked_ref: doc.ref_no, party_no: '100234', amount: 100000, entity_id: contract.seller_id });
+    // The same SAP number cannot be recorded twice in a year.
+    const other = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 10, posting_date: PAST });
+    await act(other.body.id, 'approve');
+    expect((await act(other.body.id, 'record', { sap_doc_no: '5100000001' })).status).toBe(409);
+  });
+});
+
+describe('adjustment', () => {
+  it('a credit note brings the bill\'s outstanding down; the bill and note close', async () => {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000010');
+    const cn = await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(inv.id, 'CREDIT', 15000).id }, '5100000011');
+    const d = await post({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: '5100000010', note_doc_no: '5100000011', posting_date: PAST });
+    expect(d.status, JSON.stringify(d.body)).toBe(201);
+    expect(d.body).toMatchObject({ amount: 85000, party_no: '100234', invoice_id: inv.id });
+    expect(lines(d.body)).toEqual([['DR', 'VENDOR:100234', 100000], ['CR', 'VENDOR:100234', 15000], ['CR', 'VENDOR:100234', 85000]]);
+    // The lookup shows both papers and the note still waiting.
+    const look = await request(app).get(`${API}/lookup?doc_no=5100000010&side=VENDOR`).set(auth(maker));
+    expect(look.body).toMatchObject({ outstanding: 100000, invoice_pdf: `/api/invoices/${inv.id}/pdf` });
+    expect(look.body.blockers.map((b) => b.sap_doc_no)).toEqual(['5100000011']);
+    await act(d.body.id, 'approve');
+    const r = await act(d.body.id, 'record', { sap_doc_no: '5100000012' });
+    expect(r.body).toMatchObject({ status: 'POSTED', outstanding: 85000 });
+    expect(row(cn.id).outstanding).toBe(0);
+    expect(db.prepare("SELECT outstanding FROM reia_sap_documents WHERE sap_doc_no = '5100000010'").get().outstanding).toBe(0);
+  });
+
+  it('a debit note puts it up, on the customer side', async () => {
+    const inv = buyerBill();
+    await posted({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: inv.id }, '9000000001');
+    await posted({ doc_kind: 'DEBIT_NOTE', side: 'CUSTOMER', party_no: '200111', note_id: makeNote(inv.id, 'DEBIT', 6000).id }, '9000000002');
+    const d = await post({ doc_kind: 'ADJUSTMENT', side: 'CUSTOMER', billing_doc_no: '9000000001', note_doc_no: '9000000002', posting_date: PAST });
+    expect(d.body.amount).toBe(126000);
+    expect(lines(d.body)).toEqual([['CR', 'CUSTOMER:200111', 120000], ['CR', 'CUSTOMER:200111', 6000], ['DR', 'CUSTOMER:200111', 126000]]);
+  });
+
+  it('refuses a credit note larger than the bill, another party, a note of another bill, and a document already in use', async () => {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000020');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 150000 }, '5100000021');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '777777', amount: 100 }, '5100000022');
+    const otherBill = vendorBill();
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(otherBill.id, 'CREDIT', 100).id }, '5100000023');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 500 }, '5100000024');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 600 }, '5100000025');
+    const adj = (note, extra = {}) => post({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: '5100000020', note_doc_no: note, posting_date: PAST, ...extra });
+    expect((await adj('5100000021')).body.error).toMatch(/more than what billing doc/);
+    expect((await adj('5100000022')).body.error).toMatch(/vendor 100234 and the note for 777777/);
+    expect((await adj('5100000023')).body.error).toMatch(/is on bill .* not on/);
+    expect((await adj('5100000024', { party_no: '999' })).body.error).toMatch(/not the party/);
+    expect((await adj('5100000099')).body.error).toMatch(/No posted debit\/credit note/);
+    const first = await adj('5100000024');
+    expect(first.status).toBe(201);
+    const again = await adj('5100000025');
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/already used by SDOC/);
+    // Cancelled, the bill is free again.
+    expect((await act(first.body.id, 'cancel', { reason: 'Wrong note picked' }, maker)).body.status).toBe('CANCELLED');
+    expect((await adj('5100000025')).status).toBe(201);
+  });
+});
+
+describe('payment', () => {
+  it('waits for the bill\'s credit note to be adjusted, then clears the revised outstanding (vendor)', async () => {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000030');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(inv.id, 'CREDIT', 10000).id }, '5100000031');
+    const finance = tokenFor('FINANCE_USER');
+    const early = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000030', posting_date: PAST }, finance);
+    expect(early.status).toBe(409);
+    expect(early.body.error).toMatch(/Adjust CN 5100000031/);
+    await posted({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: '5100000030', note_doc_no: '5100000031' }, '5100000032');
+
+    expect((await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000032', rebate: 90001, posting_date: PAST }, finance)).body.error).toMatch(/more than the outstanding/);
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000032', rebate: 900, lps: 250, posting_date: PAST }, finance);
+    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+    expect(pay.body).toMatchObject({ amount: 90000, rebate: 900, lps: 250, bank_amount: 89350 });
+    expect(lines(pay.body)).toEqual([['DR', 'VENDOR:100234', 90000], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240312', 89350]]);
+    await act(pay.body.id, 'approve');
+    const done = await act(pay.body.id, 'record', { sap_doc_no: '1500000001' });
+    expect(done.body.status).toBe('POSTED');
+    expect(db.prepare("SELECT outstanding FROM reia_sap_documents WHERE sap_doc_no = '5100000032'").get().outstanding).toBe(0);
+    // Nothing left to pay.
+    expect((await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000032', posting_date: PAST }, finance)).body.error).toMatch(/nothing outstanding/);
+  });
+
+  it('customer: Dr bank and rebate, Cr the customer and LPS', async () => {
+    const inv = buyerBill();
+    await posted({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: inv.id }, '9000000010');
+    expect((await post({ doc_kind: 'PAYMENT', side: 'CUSTOMER', against_doc_no: '9000000010', lps: -1, posting_date: PAST })).body.error).toMatch(/cannot be negative/);
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'CUSTOMER', against_doc_no: '9000000010', rebate: 1800, lps: 0, posting_date: PAST });
+    expect(pay.status).toBe(201);
+    expect(pay.body.bank_amount).toBe(118200);
+    expect(lines(pay.body)).toEqual([['DR', '240311', 118200], ['DR', '765813', 1800], ['CR', 'CUSTOMER:200111', 120000]]);
+    // The bill is held by that draft until it is posted or cancelled.
+    expect((await post({ doc_kind: 'PAYMENT', side: 'CUSTOMER', against_doc_no: '9000000010', posting_date: PAST })).body.error).toMatch(/already used by SDOC/);
+  });
+});
+
+describe('through the BAPI', () => {
+  async function draftBill() {
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id, posting_date: PAST });
+    expect(d.status).toBe(201);
+    return d.body;
+  }
+
+  it('posts on approval with SAP\'s BELNR from OBJ_KEY, and sends the BAPI\'s shape', async () => {
+    bapiOn();
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'Document posted successfully: BKPFF 5100000777' }], OBJ_KEY: '510000077710002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    const a = await act(d.id, 'approve');
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ status: 'POSTED', sap_doc_no: '5100000777', fiscal_year: '2026', posted_via: 'BAPI', outstanding: 100000 });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://sap.test/bapi/AccDocumentPost?sap-client=200');
+    const sent = JSON.parse(init.body);
+    expect(sent.DOCUMENTHEADER).toMatchObject({ COMP_CODE: '1000', DOC_TYPE: 'KR', PSTNG_DATE: '20260610', DOC_DATE: '20260504', FISC_YEAR: '2026' });
+    expect(sent.DOCUMENTHEADER.REF_DOC_NO.length).toBeLessThanOrEqual(16);
+    expect(sent.ACCOUNTGL).toEqual([expect.objectContaining({ GL_ACCOUNT: '0000562401', PLANT: '1040' })]);
+    expect(sent.ACCOUNTPAYABLE).toEqual([expect.objectContaining({ VENDOR_NO: '0000100234' })]);
+    expect(sent.CURRENCYAMOUNT.map((c) => c.AMT_DOCCUR)).toEqual([100000, -100000]);
+    const detail = await request(app).get(`${API}/${d.id}`).set(auth(maker));
+    expect(detail.body.sap_request.DOCUMENTHEADER.DOC_TYPE).toBe('KR');
+    expect(detail.body.sap_response.OBJ_KEY).toBe('510000077710002026');
+  });
+
+  it('a RETURN of type E fails the row with SAP\'s message, and it may be sent again', async () => {
+    bapiOn();
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ RETURN: [{ TYPE: 'E', MESSAGE: 'Vendor 100234 is not defined in company code 1000' }], OBJ_KEY: '$' })));
+    const d = await draftBill();
+    const a = await act(d.id, 'approve');
+    expect(a.body.status).toBe('FAILED');
+    expect(a.body.sap_message).toMatch(/Vendor 100234 is not defined/);
+    expect(a.body.sap_doc_no).toBeNull();
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ RETURN: [], OBJ_KEY: '510000088810002026' })));
+    expect((await act(d.id, 'send')).body).toMatchObject({ status: 'POSTED', sap_doc_no: '5100000888' });
+  });
+
+  it('no answer leaves it UNKNOWN and blocked; marked not in SAP it fails, and sends again', async () => {
+    bapiOn();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); }));
+    const d = await draftBill();
+    const a = await act(d.id, 'approve');
+    expect(a.body.status).toBe('UNKNOWN');
+    expect(a.body.sap_message).toMatch(/connection was cut.*SAP may hold it/);
+    expect((await act(d.id, 'send')).status).toBe(409);
+    expect((await act(d.id, 'cancel', { reason: 'try to cancel it' })).status).toBe(409);
+    const nis = await act(d.id, 'not-in-sap');
+    expect(nis.body.status).toBe('FAILED');
+    vi.stubGlobal('fetch', vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'ok' }], OBJ_KEY: '510000099910002026' })));
+    expect((await act(d.id, 'send')).body).toMatchObject({ status: 'POSTED', sap_doc_no: '5100000999' });
+  });
+
+  it('a row SAP did post without answering can be recorded from UNKNOWN', async () => {
+    bapiOn();
+    vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); }));
+    const d = await draftBill();
+    expect((await act(d.id, 'approve')).body.status).toBe('UNKNOWN');
+    const r = await act(d.id, 'record', { sap_doc_no: '5100001000', fiscal_year: '2026' });
+    expect(r.body).toMatchObject({ status: 'POSTED', posted_via: 'MANUAL', outstanding: 100000 });
+  });
+
+  // A BAPI call held open until the test lets SAP answer.
+  function heldSap(body) {
+    let release;
+    const gate = new Promise((r) => { release = r; });
+    const fetchMock = vi.fn(async () => { await gate; return answer(body); });
+    vi.stubGlobal('fetch', fetchMock);
+    const calledYet = async () => { for (let i = 0; i < 200 && !fetchMock.mock.calls.length; i += 1) await new Promise((r) => setTimeout(r, 5)); };
+    return { release, calledYet };
+  }
+
+  it('while SAP has not answered, nobody marks the row not in SAP or records a number over it', async () => {
+    bapiOn();
+    const sap = heldSap({ RETURN: [], OBJ_KEY: '510000000110002026' });
+    const d = await draftBill();
+    const approving = act(d.id, 'approve').then((r) => r);
+    await sap.calledYet();
+    expect(row(d.id).status).toBe('UNKNOWN');
+    const nis = await act(d.id, 'not-in-sap', {}, tokenFor('REIA_CHECKER'));
+    expect(nis.status).toBe(409);
+    expect(nis.body.error).toMatch(/with SAP now/);
+    const rec = await act(d.id, 'record', { sap_doc_no: '5100000002' }, tokenFor('REIA_CHECKER'));
+    expect(rec.status).toBe(409);
+    sap.release();
+    const a = await approving;
+    expect(a.body).toMatchObject({ status: 'POSTED', sap_doc_no: '5100000001', posted_via: 'BAPI' });
+    expect(row(d.id).cancel_reason).toBeNull();
+  });
+
+  it('a late answer does not post a row that has moved on; SAP\'s number is kept on it and it is held', async () => {
+    bapiOn();
+    const sap = heldSap({ RETURN: [], OBJ_KEY: '510000000310002026' });
+    const d = await draftBill();
+    const approving = act(d.id, 'approve').then((r) => r);
+    await sap.calledYet();
+    // As if the row had been cleared meanwhile.
+    db.prepare("UPDATE reia_sap_documents SET status = 'FAILED', sap_message = 'cleared by hand' WHERE id = ?").run(d.id);
+    sap.release();
+    await approving;
+    const r = row(d.id);
+    expect(r.status).toBe('UNKNOWN');
+    expect(r.sap_doc_no).toBeNull();
+    expect(r.sap_message).toMatch(/answered late: it posted this as 5100000003\/2026/);
+    expect(r.outstanding).toBe(0);
+  });
+
+  it('a call cut off long ago no longer blocks; the preparer does not clear it', async () => {
+    const d = await draftBill();
+    db.prepare(`
+      UPDATE reia_sap_documents SET status = 'UNKNOWN', sap_message = 'Sending to SAP; no answer recorded yet',
+             updated_at = datetime('now', '-10 minutes') WHERE id = ?
+    `).run(d.id);
+    expect(() => markNotInSap(d.id, { id: d.created_by_id, name: 'maker' })).toThrow(/You prepared/);
+    expect((await act(d.id, 'not-in-sap')).body.status).toBe('FAILED');
+  });
+
+  it('an adjustment goes to the clearing BAPI with the two documents to clear', async () => {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000040');
+    await posted({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', note_id: makeNote(inv.id, 'CREDIT', 30000).id }, '5100000041');
+    bapiOn();
+    const fetchMock = vi.fn(async () => answer({ RETURN: [], OBJ_KEY: '170000000110002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await post({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: '5100000040', note_doc_no: '5100000041', posting_date: PAST });
+    const a = await act(d.body.id, 'approve');
+    expect(a.body).toMatchObject({ status: 'POSTED', sap_doc_no: '1700000001', outstanding: 70000 });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/Clearing\?sap-client=200$/);
+    const sent = JSON.parse(init.body);
+    expect(sent.CLEARING.map((c) => c.DOC_NO)).toEqual(['5100000040', '5100000041']);
+    expect(sent.NEW_ITEM.AMT_DOCCUR).toBe(-70000);
+    expect(sent.DOCUMENTHEADER.DOC_TYPE).toBe('AB');
+  });
+});
+
+describe('SAP numbers', () => {
+  it('are one number with or without SAP\'s leading zeros, and the fiscal year is the posting date\'s', async () => {
+    const first = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '0000100234', invoice_id: vendorBill().id }, '0100000001');
+    expect(first).toMatchObject({ sap_doc_no: '100000001', party_no: '100234' });
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id, posting_date: PAST });
+    await act(d.body.id, 'approve');
+    const twice = await act(d.body.id, 'record', { sap_doc_no: '100000001', posting_date: PAST });
+    expect(twice.status).toBe(409);
+    expect(twice.body.error).toMatch(/already recorded/);
+    const otherYear = await act(d.body.id, 'record', { sap_doc_no: '0100000001', posting_date: PAST, fiscal_year: '2019' });
+    expect(otherYear.status).toBe(400);
+    expect(otherYear.body.error).toMatch(/posting date's year/);
+    // Looked up and paid by either form; the party typed with zeros is the same party.
+    expect((await request(app).get(`${API}/lookup?doc_no=0100000001&side=VENDOR`).set(auth(checker))).body.document.id).toBe(first.id);
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '0100000001', party_no: '0000100234', posting_date: PAST });
+    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+    expect(pay.body.against_doc_no).toBe('100000001');
+  });
+});
+
+describe('who may do what', () => {
+  it('keeps sellers and buyers out, and Finance to payments', async () => {
+    const seller = tokenFor('SELLER', { linked_entity_id: contract.seller_id });
+    const buyer = tokenFor('BUYER', { linked_entity_id: contract.buyer_id });
+    for (const t of [seller, buyer]) {
+      expect((await request(app).get(API).set(auth(t))).status).toBe(403);
+      expect((await post({ doc_kind: 'PAYMENT', side: 'VENDOR' }, t)).status).toBe(403);
+    }
+    const finance = tokenFor('FINANCE_USER');
+    const bill = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1', invoice_id: vendorBill().id, posting_date: PAST }, finance);
+    expect(bill.status).toBe(403);
+    expect(bill.body.error).toMatch(/Finance prepares payments/);
+    // Finance's payment reaches the checks (nothing posted to pay against yet).
+    expect((await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '1', posting_date: PAST }, finance)).status).toBe(400);
+    // Finance reads the register; the checker does not prepare.
+    expect((await request(app).get(API).set(auth(finance))).status).toBe(200);
+    expect((await post({ doc_kind: 'BILL', side: 'VENDOR' }, checker)).status).toBe(403);
+    expect((await request(app).get(API).set(auth(tokenFor('COMPLIANCE_AUDITOR')))).status).toBe(200);
+  });
+
+  it('lets a draft be cancelled by its preparer, not by another maker', async () => {
+    const d = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '1', amount: 10, posting_date: PAST });
+    const other = tokenFor('REIA_MAKER');
+    expect((await act(d.body.id, 'cancel', { reason: 'not mine to cancel' }, other)).status).toBe(403);
+    expect((await act(d.body.id, 'cancel', { reason: 'x' }, maker)).body.error).toMatch(/reason/);
+    expect((await act(d.body.id, 'cancel', { reason: 'typed twice' }, maker)).body.status).toBe('CANCELLED');
+    expect(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action LIKE 'REIA_SAP_DOC_%'").get().n).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('the register', () => {
+  it('lists with entity, bill and note numbers and a count by status, and survives the beta scrubber', async () => {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id }, '5100000050');
+    await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '100234', amount: 10, posting_date: PAST });
+    const r = await request(app).get(`${API}?side=VENDOR`).set(auth(checker));
+    expect(r.status).toBe(200);
+    expect(r.body.summary.by_status).toMatchObject({ POSTED: 1, DRAFT: 1 });
+    const bill = r.body.documents.find((d) => d.doc_kind === 'BILL');
+    expect(bill).toMatchObject({ invoice_no: inv.invoice_no, sap_doc_no: '5100000050' });
+    expect(bill.entity_name).toBeTruthy();
+    expect((await request(app).get(`${API}?q=5100000050`).set(auth(checker))).body.documents).toHaveLength(1);
+    const kept = scrub(r.body, { ids: new Set(), words: [] });
+    expect(kept.documents).toHaveLength(2);
+    expect(kept.documents[0].gl_lines.length).toBeGreaterThan(0);
+    expect(kept.summary.by_status).toEqual(r.body.summary.by_status);
+  });
+});

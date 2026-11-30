@@ -275,6 +275,8 @@ export const FINANCE_SAP_MENU = (roles) => [
     group: 'REIA',
     items: [
       { label: 'Finance Posting (FI)', to: '/reia/finance-posting', roles: roles.REIA_ALL },
+      // One SAP document per bill, note, adjustment and payment, through the BAPI.
+      { label: 'SAP Documents', to: '/reia/sap-documents', roles: roles.REIA_ALL },
     ],
   },
   {

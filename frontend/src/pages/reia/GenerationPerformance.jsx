@@ -181,7 +181,7 @@ export default function GenerationPerformance() {
                       <td>{p.project_type}</td>
                       <td className="num">{fmtNumber(p.capacity_mw)}</td>
                       <td className="num">{p.months}</td>
-                      <td className="num">{fmtNumber(p.energy_mwh)}</td>
+                      <td className="num">{fmtNumber(p.energy_mwh)}{p.deemed_mwh > 0 && <div className="text-muted" style={{ fontSize: 13 }}>incl. {fmtNumber(p.deemed_mwh)} deemed</div>}</td>
                       <td className="num">{pct(p.period_cuf_percent)}</td>
                       <td className="num">{pct(p.min_cuf_percent)}</td>
                       <td className="num">

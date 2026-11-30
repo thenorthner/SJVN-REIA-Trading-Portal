@@ -59,27 +59,15 @@ const HERO_STATS = [
 // The REIA beta shows the REIA desk alone: no hydro station, exchange or other
 // desk is named, so these replace the portal-wide figures.
 const BETA_HERO_STATS = [
-  { value: 'PPA ⇄ PSA', label: 'Back-to-back contracts, billed both ways', icon: Sun, colorClass: 'metric-icon-blue' },
-  { value: 'Locked REA', label: 'Bills worked out from the locked energy account', icon: FileCheck, colorClass: 'metric-icon-green' },
-  { value: '3-Level', label: 'Maker · Checker · Approver Sign-off', icon: ShieldCheck, colorClass: 'metric-icon-purple' },
-  { value: 'Beta', label: 'Pre-launch Testing by Invitation', icon: Sparkles, colorClass: 'metric-icon-orange' },
+  { vKey: 'pub.beta.stat1.v', lKey: 'pub.beta.stat1.l', icon: Sun, colorClass: 'metric-icon-blue' },
+  { vKey: 'pub.beta.stat2.v', lKey: 'pub.beta.stat2.l', icon: FileCheck, colorClass: 'metric-icon-green' },
+  { vKey: 'pub.beta.stat3.v', lKey: 'pub.beta.stat3.l', icon: ShieldCheck, colorClass: 'metric-icon-purple' },
+  { vKey: 'pub.beta.stat4.v', lKey: 'pub.beta.stat4.l', icon: Sparkles, colorClass: 'metric-icon-orange' },
 ];
 
-const BETA_NOTES = [
-  'Sign in with the login shared with you by SJVN',
-  'Work through your usual monthly cycle end to end',
-  'Data on the beta is for testing only',
-  'Note anything wrong, unclear or slow',
-  'Send it through the Feedback page',
-];
+const BETA_NOTES = [1, 2, 3, 4, 5].map((n) => `pub.beta.n${n}`);
 
-const PLAYBOOK_POINTS = [
-  'Ten missions, from onboarding a company to the month’s reconciliation',
-  'Who signs in for each step, and who it goes to next',
-  'What each role can and cannot do',
-  'How contracts, bills and disputes move from status to status',
-  'How one month’s bill, rebate and TDS add up',
-];
+const PLAYBOOK_POINTS = [1, 2, 3, 4, 5].map((n) => `pub.beta.p${n}`);
 
 const NATIONAL_INITIATIVES = [
   {
@@ -88,6 +76,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Administrative ministry governing power generation & transmission',
     descHi: 'विद्युत उत्पादन एवं पारेषण का प्रशासनिक मंत्रालय',
     url: 'https://powermin.gov.in',
+    nameGu: "ઊર્જા મંત્રાલય", descGu: "વીજ ઉત્પાદન અને પ્રસારણનું વહીવટી મંત્રાલય", nameMr: "ऊर्जा मंत्रालय", descMr: "वीज निर्मिती व पारेषणाचे प्रशासकीय मंत्रालय",
     domain: 'powermin.gov.in'
   },
   {
@@ -96,6 +85,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'National nodal agency designating SJVN as REIA',
     descHi: 'राष्ट्रीय नोडल मंत्रालय जिसने एसजेवीएन को REIA नामित किया',
     url: 'https://mnre.gov.in',
+    nameGu: "નવી અને નવીનીકરણીય ઊર્જા મંત્રાલય (MNRE)", descGu: "રાષ્ટ્રીય નોડલ મંત્રાલય જેણે SJVN ને REIA તરીકે નિયુક્ત કર્યું", nameMr: "नवीन व नवीकरणीय ऊर्जा मंत्रालय (MNRE)", descMr: "राष्ट्रीय नोडल मंत्रालय ज्याने SJVN ला REIA म्हणून नेमले",
     domain: 'mnre.gov.in'
   },
   {
@@ -104,6 +94,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Statutory electricity market regulation & tariff orders',
     descHi: 'वैधानिक विद्युत बाज़ार नियमन एवं टैरिफ आदेश',
     url: 'https://cercind.gov.in',
+    nameGu: "કેન્દ્રીય વિદ્યુત નિયમન આયોગ (CERC)", descGu: "વૈધાનિક વીજ બજાર નિયમન અને ટેરિફ આદેશો", nameMr: "केंद्रीय विद्युत नियामक आयोग (CERC)", descMr: "वैधानिक वीज बाजार नियमन व दर आदेश",
     domain: 'cercind.gov.in'
   },
   {
@@ -112,6 +103,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Technical standards and national power grid planning',
     descHi: 'तकनीकी मानक एवं राष्ट्रीय विद्युत ग्रिड नियोजन',
     url: 'https://cea.nic.in',
+    nameGu: "કેન્દ્રીય વિદ્યુત પ્રાધિકરણ (CEA)", descGu: "ટેકનિકલ ધોરણો અને રાષ્ટ્રીય પાવર ગ્રિડ આયોજન", nameMr: "केंद्रीय विद्युत प्राधिकरण (CEA)", descMr: "तांत्रिक मानके व राष्ट्रीय वीज ग्रिड नियोजन",
     domain: 'cea.nic.in'
   },
   {
@@ -120,6 +112,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Single window access to GoI public services & information',
     descHi: 'भारत सरकार की सभी सार्वजनिक सेवाओं का एकल प्रवेश द्वार',
     url: 'https://www.india.gov.in',
+    nameGu: "ભારતનું રાષ્ટ્રીય પોર્ટલ", descGu: "ભારત સરકારની જાહેર સેવાઓ અને માહિતી માટે એક જ બારી", nameMr: "भारताचे राष्ट्रीय पोर्टल", descMr: "भारत सरकारच्या सार्वजनिक सेवा व माहितीसाठी एकल खिडकी",
     domain: 'india.gov.in'
   },
   {
@@ -128,6 +121,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Flagship programme transforming India into a digitally empowered society',
     descHi: 'भारत को डिजिटल रूप से सशक्त समाज में बदलने का प्रमुख कार्यक्रम',
     url: 'https://www.digitalindia.gov.in',
+    nameGu: "ડિજિટલ ઇન્ડિયા", descGu: "ભારતને ડિજિટલ રીતે સશક્ત સમાજમાં ફેરવવાનો મુખ્ય કાર્યક્રમ", nameMr: "डिजिटल इंडिया", descMr: "भारताला डिजिटल सक्षम समाजात रूपांतरित करणारा प्रमुख कार्यक्रम",
     domain: 'digitalindia.gov.in'
   },
   {
@@ -136,6 +130,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Citizen engagement platform for participatory governance',
     descHi: 'सहभागी शासन हेतु नागरिक संवाद एवं विचार मंच',
     url: 'https://www.mygov.in',
+    nameGu: "માયગવ: મારી સરકાર", descGu: "સહભાગી શાસન માટે નાગરિક સંવાદ મંચ", nameMr: "माय-जीओव्ही: माझे सरकार", descMr: "सहभागी प्रशासनासाठी नागरिक संवाद मंच",
     domain: 'mygov.in'
   },
   {
@@ -144,6 +139,7 @@ const NATIONAL_INITIATIVES = [
     descEn: 'Global initiative for mass action to protect the environment',
     descHi: 'पर्यावरण संरक्षण हेतु जनभागीदारी की वैश्विक पहल',
     url: 'https://missionlife-moefcc.nic.in',
+    nameGu: "મિશન લાઇફ (પર્યાવરણ અનુકૂળ જીવનશૈલી)", descGu: "પર્યાવરણ સુરક્ષા માટે લોકભાગીદારીની વૈશ્વિક પહેલ", nameMr: "मिशन लाइफ (पर्यावरणपूरक जीवनशैली)", descMr: "पर्यावरण संरक्षणासाठी लोकसहभागाचा जागतिक उपक्रम",
     domain: 'missionlife-moefcc.nic.in'
   }
 ];
@@ -224,6 +220,8 @@ const FLAGSHIP_ASSETS = [
 
 export default function PublicHome({ beta = false }) {
   const { t, lang } = useGigw();
+  // A national-initiative card in the visitor's language, English when none is written.
+  const pick = (item, f) => item[f + { hi: 'Hi', gu: 'Gu', mr: 'Mr' }[lang]] || item[f + 'En'];
   const { user } = useAuth() || {};
   const [assetViewMode, setAssetViewMode] = useState('MAP'); // 'MAP' | 'CARDS'
   const [bannerCircular, setBannerCircular] = useState(null);
@@ -384,7 +382,7 @@ export default function PublicHome({ beta = false }) {
                 <a href={PLAYBOOK_URL} target="_blank" rel="noopener" className="btn-our-vision">
                   <BookOpen size={16} />
                   <span>{lang === 'hi' ? 'REIA प्लेबुक' : lang === 'gu' ? 'REIA પ્લેબુક' : lang === 'mr' ? 'REIA प्लेबुक' : 'REIA Playbook'}</span>
-                  <span className="sr-only"> (opens in a new tab)</span>
+                  <span className="sr-only"> {t('ext.newTab')}</span>
                 </a>
               )}
               {beta ? (
@@ -419,8 +417,8 @@ export default function PublicHome({ beta = false }) {
                     <Icon size={20} />
                   </div>
                   <div className="metric-text-box">
-                    <span className="metric-value">{s.value}</span>
-                    <span className="metric-label">{s.label}</span>
+                    <span className="metric-value">{s.vKey ? t(s.vKey) : s.value}</span>
+                    <span className="metric-label">{s.lKey ? t(s.lKey) : s.label}</span>
                   </div>
                 </div>
               );
@@ -436,28 +434,29 @@ export default function PublicHome({ beta = false }) {
       <section id="gateways-section" className="gigw-section gigw-gateways-container" aria-labelledby="gateways-heading">
         <div className="gigw-section-header">
           <span className="gigw-section-eyebrow">
-            {beta ? 'BETA ACCESS GATEWAY' : t('pub.gateways.eyebrow')}
+            {beta ? t('pub.beta.gw.eyebrow') : t('pub.gateways.eyebrow')}
           </span>
           <h2 id="gateways-heading" className="gigw-section-title">
-            {beta ? 'Sign In to the REIA Beta' : t('pub.gateways.title')}
+            {beta ? t('pub.beta.gw.title') : t('pub.gateways.title')}
           </h2>
           <p className="gigw-section-sub">
-            {beta ? 'Your login carries your role: generator, discom or SJVN desk. Every approval follows maker, checker and approver separation.' : t('pub.gateways.sub')}
+            {beta ? t('pub.beta.gw.sub') : t('pub.gateways.sub')}
           </p>
         </div>
 
         <div className={`gigw-desks-grid${beta ? ' gigw-desks-grid-beta' : ''}`}>
           {desks.map((d, i) => {
             const Icon = d.icon;
+            const accent = d.color;
             return (
               <div 
                 key={d.key} 
                 className={`gigw-desk-card reveal-fade-up reveal-stagger-${i + 1}`} 
-                style={{ '--card-accent': d.color }}
+                style={{ '--card-accent': accent }}
               >
                 <div className="gigw-desk-header">
                   <div className="gigw-desk-icon-wrap">
-                    <Icon size={26} color={d.color} />
+                    <Icon size={26} color={accent} />
                   </div>
                   <div>
                     <span className="gigw-desk-badge">{t(`pub.desk.${d.key}.badge`)}</span>
@@ -471,7 +470,7 @@ export default function PublicHome({ beta = false }) {
                 <div className="gigw-desk-features">
                   <div className="gigw-desk-features-header">
                     <div className="gigw-features-title-wrap">
-                      <span className="gigw-features-status-dot" style={{ backgroundColor: d.color }} aria-hidden="true" />
+                      <span className="gigw-features-status-dot" style={{ backgroundColor: accent }} aria-hidden="true" />
                       <strong className="gigw-features-title">{t('pub.caps')}</strong>
                     </div>
                     <span className="gigw-features-count-badge" aria-label="5 Core Capabilities">5</span>
@@ -509,17 +508,17 @@ export default function PublicHome({ beta = false }) {
                   <Sparkles size={26} color="currentColor" />
                 </div>
                 <div>
-                  <span className="gigw-desk-badge">Pre-launch · By Invitation</span>
-                  <h3 className="gigw-desk-title">Beta Testing</h3>
-                  <p className="gigw-desk-sub">Help us get it right before launch</p>
+                  <span className="gigw-desk-badge">{t('pub.beta.bt.badge')}</span>
+                  <h3 className="gigw-desk-title">{t('pub.beta.bt.title')}</h3>
+                  <p className="gigw-desk-sub">{t('pub.beta.bt.sub')}</p>
                 </div>
               </div>
-              <p className="gigw-desk-desc">You are among the first to use the REIA portal. Use it as you would at work, and tell us what does not work, is unclear, or takes too long.</p>
+              <p className="gigw-desk-desc">{t('pub.beta.bt.desc')}</p>
               <div className="gigw-desk-features">
                 <div className="gigw-desk-features-header">
                   <div className="gigw-features-title-wrap">
                     <span className="gigw-features-status-dot" style={{ backgroundColor: 'var(--beta-accent)' }} aria-hidden="true" />
-                    <strong className="gigw-features-title">How to take part:</strong>
+                    <strong className="gigw-features-title">{t('pub.beta.bt.take')}</strong>
                   </div>
                   <span className="gigw-features-count-badge" aria-label={`${BETA_NOTES.length} steps`}>{BETA_NOTES.length}</span>
                 </div>
@@ -529,14 +528,14 @@ export default function PublicHome({ beta = false }) {
                       <span className="feature-check-badge" aria-hidden="true">
                         <Check size={11} strokeWidth={2.8} />
                       </span>
-                      <span className="feature-text">{n}</span>
+                      <span className="feature-text">{t(n)}</span>
                     </li>
                   ))}
                 </ul>
               </div>
               <div className="gigw-desk-actions">
                 <Link to="/feedback" className="btn btn-primary gigw-desk-primary-btn">
-                  <span>Share Beta Feedback</span>
+                  <span>{t('pub.beta.bt.btn')}</span>
                   <ArrowRight size={16} />
                 </Link>
               </div>
@@ -546,21 +545,21 @@ export default function PublicHome({ beta = false }) {
           {beta && (
             <div className="gigw-desk-card gigw-playbook-card reveal-fade-up reveal-stagger-3" style={{ '--card-accent': 'var(--primary)' }}>
               <div className="gigw-desk-header">
-                <div className="gigw-desk-icon-wrap" style={{ color: 'var(--primary)' }}>
+                <div className="gigw-desk-icon-wrap" style={{ color: 'var(--beta-accent)' }}>
                   <BookOpen size={26} color="currentColor" />
                 </div>
                 <div>
-                  <span className="gigw-desk-badge">User Manual · Learn</span>
-                  <h3 className="gigw-desk-title">REIA Playbook</h3>
-                  <p className="gigw-desk-sub">Learn the portal, step by step</p>
+                  <span className="gigw-desk-badge">{t('pub.beta.pb.badge')}</span>
+                  <h3 className="gigw-desk-title">{t('pub.beta.pb.title')}</h3>
+                  <p className="gigw-desk-sub">{t('pub.beta.pb.sub')}</p>
                 </div>
               </div>
-              <p className="gigw-desk-desc">The beta’s manual: every REIA step — who signs in, which button to press, what comes next. Stuck? Look here first.</p>
+              <p className="gigw-desk-desc">{t('pub.beta.pb.desc')}</p>
               <div className="gigw-desk-features">
                 <div className="gigw-desk-features-header">
                   <div className="gigw-features-title-wrap">
-                    <span className="gigw-features-status-dot" style={{ backgroundColor: 'var(--primary)' }} aria-hidden="true" />
-                    <strong className="gigw-features-title">What it covers:</strong>
+                    <span className="gigw-features-status-dot" style={{ backgroundColor: 'var(--beta-accent)' }} aria-hidden="true" />
+                    <strong className="gigw-features-title">{t('pub.beta.pb.covers')}</strong>
                   </div>
                   <span className="gigw-features-count-badge" aria-label={`${PLAYBOOK_POINTS.length} topics`}>{PLAYBOOK_POINTS.length}</span>
                 </div>
@@ -570,16 +569,16 @@ export default function PublicHome({ beta = false }) {
                       <span className="feature-check-badge" aria-hidden="true">
                         <Check size={11} strokeWidth={2.8} />
                       </span>
-                      <span className="feature-text">{n}</span>
+                      <span className="feature-text">{t(n)}</span>
                     </li>
                   ))}
                 </ul>
               </div>
               <div className="gigw-desk-actions">
                 <a href={PLAYBOOK_URL} target="_blank" rel="noopener" className="btn btn-primary gigw-desk-primary-btn">
-                  <span>Open the Playbook</span>
+                  <span>{t('pub.beta.pb.btn')}</span>
                   <ExternalLink size={16} aria-hidden="true" />
-                  <span className="sr-only"> (opens in a new tab)</span>
+                  <span className="sr-only"> {t('ext.newTab')}</span>
                 </a>
               </div>
             </div>
@@ -684,12 +683,12 @@ export default function PublicHome({ beta = false }) {
                   ? 'તાજી સૂચના'
                   : lang === 'mr'
                   ? 'ताजी सूचना'
-                  : beta ? 'BETA NOTICE' : 'LATEST DISCLOSURE'}
+                  : beta ? t('pub.beta.nt.label') : 'LATEST DISCLOSURE'}
               </span>
             </span>
             <span className="bulletin-text">
               {beta
-                ? 'This is a pre-launch beta of the REIA Commercial Portal. Found something wrong or unclear? Tell us on the Feedback page.'
+                ? t('pub.beta.nt.text')
                 : bannerCircular
                 ? (lang === 'hi' && bannerCircular.title_hi
                     ? bannerCircular.title_hi
@@ -701,7 +700,7 @@ export default function PublicHome({ beta = false }) {
           </div>
           <Link to={beta ? '/feedback' : '/circulars'} className="bulletin-link">
             <span>
-              {beta ? 'Share Beta Feedback →' : lang === 'hi' 
+              {beta ? t('pub.beta.nt.link') : lang === 'hi' 
                 ? 'सभी सार्वजनिक सूचनाएँ देखें →' 
                 : lang === 'gu'
                 ? 'બધી જાહેર સૂચનાઓ જુઓ →'
@@ -754,11 +753,11 @@ export default function PublicHome({ beta = false }) {
                 target="_blank" 
                 rel="noopener noreferrer" 
                 className="gigw-pm-quote-source-tag"
-                aria-label="Source: the full statement on pmindia.gov.in (opens in a new tab)"
+                aria-label={`pmindia.gov.in ${t('ext.newTab')}`}
               >
                 <span>pmindia.gov.in</span>
                 <ExternalLink size={12} aria-hidden="true" />
-                <span className="sr-only"> (opens in a new tab)</span>
+                <span className="sr-only"> {t('ext.newTab')}</span>
               </a>
             </div>
           </div>
@@ -769,29 +768,29 @@ export default function PublicHome({ beta = false }) {
           <div className="pillar-item">
             <ShieldCheck size={22} color="#10b981" />
             <div>
-              <strong>GIGW 3.0 &amp; UX4G aligned</strong>
-              <span>Built to GoI web-guideline and accessibility norms</span>
+              <strong>{t('pub.trust.pil1.t')}</strong>
+              <span>{t('pub.trust.pil1.s')}</span>
             </div>
           </div>
           <div className="pillar-item">
             <Lock size={22} color="#3b82f6" />
             <div>
-              <strong>DPDP Act 2023</strong>
-              <span>Statutory digital personal data protection</span>
+              <strong>{t('pub.trust.pil2.t')}</strong>
+              <span>{t('pub.trust.pil2.s')}</span>
             </div>
           </div>
           <div className="pillar-item">
             <Scale size={22} color="#8b5cf6" />
             <div>
-              <strong>CERC &amp; CVC Norms</strong>
-              <span>Four-eyes validation &amp; tamper-evident audit trail</span>
+              <strong>{t('pub.trust.pil3.t')}</strong>
+              <span>{t('pub.trust.pil3.s')}</span>
             </div>
           </div>
           <div className="pillar-item">
             <Globe size={22} color="#f59e0b" />
             <div>
-              <strong>WCAG 2.1 AA (target)</strong>
-              <span>Screen-reader support, high contrast, multilingual</span>
+              <strong>{t('pub.trust.pil4.t')}</strong>
+              <span>{t('pub.trust.pil4.s')}</span>
             </div>
           </div>
         </div>
@@ -819,20 +818,20 @@ export default function PublicHome({ beta = false }) {
                 target="_blank"
                 rel="noopener noreferrer"
                 className="gigw-initiative-card"
-                aria-label={`${lang === 'hi' ? item.nameHi : item.nameEn} - ${item.domain} (opens in a new tab)`}
+                aria-label={`${pick(item, 'name')} - ${item.domain} (opens in a new tab)`}
               >
                 <div>
                   <div className="gigw-initiative-title">
-                    {lang === 'hi' ? item.nameHi : item.nameEn}
+                    {pick(item, 'name')}
                   </div>
                   <div style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.4 }}>
-                    {lang === 'hi' ? item.descHi : item.descEn}
+                    {pick(item, 'desc')}
                   </div>
                 </div>
                 <div className="gigw-initiative-domain">
                   <span>{item.domain}</span>
                   <ExternalLink size={12} aria-hidden="true" />
-                  <span className="sr-only"> (opens in a new tab)</span>
+                  <span className="sr-only"> {t('ext.newTab')}</span>
                 </div>
               </a>
             ))}

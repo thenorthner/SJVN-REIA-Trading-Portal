@@ -51,7 +51,14 @@ function energyRows({ from, to, upTo }) {
   return db.prepare(`
     SELECT * FROM (
       SELECT
-        e.contract_id, e.period_month, e.energy_mwh, e.cuf_percent, e.availability_percent,
+        -- Deemed generation counts toward CUF the way the contract-year engine
+        -- (cufPenalty.pickMonthEnergy) counts it — unless the month's curtailed
+        -- hours already came off the possible energy. This table said 44,470.5
+        -- MWh where the CUF tracker above it said 44,582.9 (QA run 28-Nov).
+        e.contract_id, e.period_month,
+        e.energy_mwh + CASE WHEN COALESCE(e.curtailment_hours, 0) > 0 THEN 0 ELSE COALESCE(e.deemed_generation_mwh, 0) END AS energy_mwh,
+        e.energy_mwh AS metered_mwh,
+        e.cuf_percent, e.availability_percent,
         e.data_type, e.status, e.source,
         c.contract_no, c.contract_type, c.project_type, c.capacity_mw, c.commissioned_capacity_mw,
         c.min_cuf_percent, c.tariff_per_unit, c.tariff_type, c.tariff_structure_json, c.tenure_start,
@@ -102,6 +109,7 @@ export function generationPerformance({ from = null, to = null, contractId = nul
         capacity_mw: capacity,
         contracted_capacity_mw: Number(r.capacity_mw) || 0,
         energy_mwh: Number(r.energy_mwh) || 0,
+        deemed_mwh: Math.round(((Number(r.energy_mwh) || 0) - (Number(r.metered_mwh) || 0)) * 1000) / 1000,
         possible_mwh: Math.round(possibleMwh * 100) / 100,
         actual_cuf_percent: actualCuf == null ? null : Math.round(actualCuf * 100) / 100,
         min_cuf_percent: minCuf,
@@ -125,6 +133,7 @@ export function generationPerformance({ from = null, to = null, contractId = nul
         capacity_mw: row.capacity_mw,
         months: 0,
         energy_mwh: 0,
+        deemed_mwh: 0,
         possible_mwh: 0,
         months_below_cuf: 0,
         shortfall_mwh: 0,
@@ -136,6 +145,7 @@ export function generationPerformance({ from = null, to = null, contractId = nul
     const p = byContract.get(row.contract_id);
     p.months += 1;
     p.energy_mwh += row.energy_mwh;
+    p.deemed_mwh += row.deemed_mwh;
     p.possible_mwh += row.possible_mwh;
     p.shortfall_mwh += row.shortfall_mwh;
     if (row.meets_cuf === false) p.months_below_cuf += 1;
@@ -148,6 +158,7 @@ export function generationPerformance({ from = null, to = null, contractId = nul
   const projects = [...byContract.values()].map((p) => ({
     ...p,
     energy_mwh: Math.round(p.energy_mwh * 100) / 100,
+    deemed_mwh: Math.round(p.deemed_mwh * 100) / 100,
     possible_mwh: Math.round(p.possible_mwh * 100) / 100,
     shortfall_mwh: Math.round(p.shortfall_mwh * 100) / 100,
     // The CUF over the whole period, not the average of the monthly CUFs: a

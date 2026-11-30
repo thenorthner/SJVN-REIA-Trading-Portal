@@ -20,6 +20,7 @@ const PLATFORM_ADMINS = new Set(['SJVN_ADMIN', 'IT_SUPER_ADMIN']);
 const ADMIN_GOVERNANCE = {
   'PATCH /api/privacy/admin/requests/:id': 'Data Protection Officer queue (DPDP Act) — governance, not a transaction',
   'POST /api/entities/:id/own-station': 'Marks an entity as an SJVN-owned station — master data',
+  'PUT /api/reia-sap-docs/gl-map/:id': 'The REIA SAP TMG (which GL each line goes to) — master data',
 };
 // Whole areas that are governance (Target #2 Phase B): masters are the
 // administrators' alone.
@@ -48,6 +49,7 @@ const ADMIN_MAY_WRITE = [
   [/^\/api\/cerc-market\/(trigger|scan)$/, 'fetching CERC\'s published reports — a data feed, not a transaction'],
   [/\/(preview|estimate|ecr-preview|arrears\/preview|tcs\/preview|consolidate)$/, 'computes and returns figures; saves nothing'],
   [/^\/api\/reports\/reia\/templates/, 'the user\'s own saved report layouts'],
+  [/^\/api\/reia-sap-docs\/gl-map\//, 'the REIA SAP TMG (GL codes) — master data, as the masters are'],
 ];
 
 // Target #2 Phase B.2 (22-Oct-2026): on the REIA desk the maker prepares and
@@ -77,6 +79,7 @@ const MAKER_CHECKER_SHARED = {
   'POST /api/reia-fi/:postingId/sap-check': 'reads back what SAP did with a push and records its answer; it decides nothing',
   'POST /api/reports/reia/templates': 'the user\'s own saved report layout',
   'DELETE /api/reports/reia/templates/:id': 'the user\'s own saved report layout',
+  'POST /api/reia-sap-docs/:id/cancel': 'split inside: the preparer withdraws their own draft, the checker cancels an approved or failed document; nothing in SAP is touched',
 };
 
 const inventory = routeInventory();

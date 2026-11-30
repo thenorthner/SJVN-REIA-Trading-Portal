@@ -60,7 +60,12 @@ export default function ReleasePlanner() {
             { key: 'open', header: 'Open', render: (r) => fmtCurrency(r.open) },
             { key: 'realized', header: 'Realised from buyers', render: (r) => <>{fmtCurrency(r.realized)}<div style={{ fontSize: 14, color: 'var(--text-light)' }}>{r.linked_psa_bills} PSA bill{r.linked_psa_bills === 1 ? '' : 's'} · {fmtCurrency(r.released)} released</div></> },
             { key: 'now', header: 'Releasable now', render: (r) => (r.blocked ? <span style={{ color: 'var(--red-deep)', fontSize: 14.5 }}>{r.blocked}</span> : <strong>{fmtCurrency(r.releasable_now)}</strong>) },
-            { key: 'act', header: '', render: (r) => (canRelease && r.releasable_now > 0 ? <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm({ row: r, amount: r.releasable_now, date: new Date().toISOString().slice(0, 10), reference: '' })}>Release</button> : null) },
+            { key: 'act', header: '', render: (r) => (r.releasable_now > 0
+              ? (canRelease
+                ? <button type="button" className="btn btn-primary btn-sm" onClick={() => setForm({ row: r, amount: r.releasable_now, date: new Date().toISOString().slice(0, 10), reference: '' })}>Release</button>
+                // The maker saw an empty column with no word of who acts (QA run 28-Nov).
+                : <span style={{ fontSize: 14, color: 'var(--text-light)' }}>Released by the REIA Checker or Finance</span>)
+              : null) },
           ]}
           rows={p?.rows || []}
           emptyMessage={p ? 'No developer bill is open.' : 'Loading…'}

@@ -819,7 +819,7 @@ function RoutingTreeCanvas({
 function TableMatrixView({ isPpa, allocations, canMap, onRemoveAllocation }) {
   if (!allocations.length) {
     return (
-      <div style={{ padding: 20, textAlign: 'center', color: 'var(--viz3d-text-dim)', background: 'var(--surface)', borderRadius: '0 0 12px 12px', border: '1px solid var(--slate-200)' }}>
+      <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', background: 'var(--surface)', borderRadius: '0 0 12px 12px', border: '1px solid var(--slate-200)' }}>
         {isPpa ? 'No PSAs mapped to this PPA yet.' : 'No source PPA is linked to this PSA yet.'}
       </div>
     );

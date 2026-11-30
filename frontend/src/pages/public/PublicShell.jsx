@@ -116,7 +116,7 @@ export default function PublicShell({ title, children, beta = REIA_BETA }) {
           <Link to="/" className="gigw-masthead-brand" aria-label={`${t('org.name')} — ${t('page.home')}`}>
             <img src="/sjvn-logo.png" alt="SJVN Limited logo" width="56" height="56" />
             <span className="gigw-masthead-text">
-              <strong>{t('org.name')}{beta && <span className="gigw-beta-tag gigw-beta-tag-sm">REIA Beta</span>}</strong>
+              <strong>{t('org.name')}{beta && <span className="gigw-beta-tag gigw-beta-tag-sm">{t('pub.beta.chip')}</span>}</strong>
               <span>{t('org.tagline1')}</span>
               <span>{t('org.tagline2')}</span>
             </span>
@@ -155,7 +155,7 @@ export default function PublicShell({ title, children, beta = REIA_BETA }) {
               <a href={REIA_PLAYBOOK_URL} target="_blank" rel="noopener" className="btn btn-primary gigw-header-signin-btn">
                 <BookOpen size={16} aria-hidden="true" />
                 <span>{t('pub.shell.playbook')}</span>
-                <span className="sr-only"> (opens in a new tab)</span>
+                <span className="sr-only"> {t('ext.newTab')}</span>
               </a>
             ) : (
               <Link to={getDashboardPath()} className="btn btn-primary gigw-header-signin-btn">

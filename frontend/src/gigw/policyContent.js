@@ -42,17 +42,17 @@ export const NAV_LINKS = [
 
 // DBIM v3 s.5.6 "Related Links". Only official sites; each was checked by hand.
 export const RELATED_LINKS = [
-  { href: 'https://www.india.gov.in', en: 'National Portal of India', hi: 'भारत का राष्ट्रीय पोर्टल' },
-  { href: 'https://powermin.gov.in', en: 'Ministry of Power', hi: 'विद्युत मंत्रालय' },
-  { href: 'https://sjvn.nic.in', en: 'SJVN Limited — corporate website', hi: 'एसजेवीएन लिमिटेड — कॉर्पोरेट वेबसाइट' },
-  { href: 'https://cercind.gov.in', en: 'Central Electricity Regulatory Commission (CERC)', hi: 'केंद्रीय विद्युत विनियामक आयोग (सीईआरसी)' },
-  { href: 'https://cea.nic.in', en: 'Central Electricity Authority (CEA)', hi: 'केंद्रीय विद्युत प्राधिकरण (सीईए)' },
-  { href: 'https://mnre.gov.in', en: 'Ministry of New and Renewable Energy (MNRE)', hi: 'नवीन एवं नवीकरणीय ऊर्जा मंत्रालय (एमएनआरई)' },
-  { href: 'https://grid-india.in', en: 'Grid Controller of India (Grid-India)', hi: 'ग्रिड कंट्रोलर ऑफ इंडिया (ग्रिड-इंडिया)' },
-  { href: 'https://www.mygov.in', en: 'MyGov', hi: 'माईगॉव' },
-  { href: 'https://pgportal.gov.in', en: 'CPGRAMS — public grievances', hi: 'सीपीग्राम्स — लोक शिकायत' },
-  { href: 'https://rtionline.gov.in', en: 'RTI Online', hi: 'आरटीआई ऑनलाइन' },
-  { href: 'https://www.cert-in.org.in', en: 'CERT-In — report a cyber incident', hi: 'सीईआरटी-इन — साइबर घटना की सूचना' },
+  { href: 'https://www.india.gov.in', en: 'National Portal of India', hi: 'भारत का राष्ट्रीय पोर्टल', gu: "ભારતનું રાષ્ટ્રીય પોર્ટલ", mr: "भारताचे राष्ट्रीय पोर्टल" },
+  { href: 'https://powermin.gov.in', en: 'Ministry of Power', hi: 'विद्युत मंत्रालय', gu: "ઊર્જા મંત્રાલય", mr: "ऊर्जा मंत्रालय" },
+  { href: 'https://sjvn.nic.in', en: 'SJVN Limited — corporate website', hi: 'एसजेवीएन लिमिटेड — कॉर्पोरेट वेबसाइट', gu: "એસજેવીએન લિમિટેડ — કોર્પોરેટ વેબસાઇટ", mr: "एसजेव्हीएन लिमिटेड — कॉर्पोरेट वेबसाइट" },
+  { href: 'https://cercind.gov.in', en: 'Central Electricity Regulatory Commission (CERC)', hi: 'केंद्रीय विद्युत विनियामक आयोग (सीईआरसी)', gu: "કેન્દ્રીય વિદ્યુત નિયમન આયોગ (CERC)", mr: "केंद्रीय विद्युत नियामक आयोग (CERC)" },
+  { href: 'https://cea.nic.in', en: 'Central Electricity Authority (CEA)', hi: 'केंद्रीय विद्युत प्राधिकरण (सीईए)', gu: "કેન્દ્રીય વિદ્યુત પ્રાધિકરણ (CEA)", mr: "केंद्रीय विद्युत प्राधिकरण (CEA)" },
+  { href: 'https://mnre.gov.in', en: 'Ministry of New and Renewable Energy (MNRE)', hi: 'नवीन एवं नवीकरणीय ऊर्जा मंत्रालय (एमएनआरई)', gu: "નવી અને નવીનીકરણીય ઊર્જા મંત્રાલય (MNRE)", mr: "नवीन व नवीकरणीय ऊर्जा मंत्रालय (MNRE)" },
+  { href: 'https://grid-india.in', en: 'Grid Controller of India (Grid-India)', hi: 'ग्रिड कंट्रोलर ऑफ इंडिया (ग्रिड-इंडिया)', gu: "ગ્રિડ કંટ્રોલર ઑફ ઇન્ડિયા (Grid-India)", mr: "ग्रिड कंट्रोलर ऑफ इंडिया (Grid-India)" },
+  { href: 'https://www.mygov.in', en: 'MyGov', hi: 'माईगॉव', gu: "માયગવ", mr: "माय-जीओव्ही" },
+  { href: 'https://pgportal.gov.in', en: 'CPGRAMS — public grievances', hi: 'सीपीग्राम्स — लोक शिकायत', gu: "CPGRAMS — જાહેર ફરિયાદો", mr: "CPGRAMS — जनतेच्या तक्रारी" },
+  { href: 'https://rtionline.gov.in', en: 'RTI Online', hi: 'आरटीआई ऑनलाइन', gu: "RTI ઑનલાઇન", mr: "RTI ऑनलाइन" },
+  { href: 'https://www.cert-in.org.in', en: 'CERT-In — report a cyber incident', hi: 'सीईआरटी-इन — साइबर घटना की सूचना', gu: "CERT-In — સાયબર ઘટનાની જાણ કરો", mr: "CERT-In — सायबर घटनेची माहिती द्या" },
 ];
 
 // SJVN's official handles, as linked from sjvn.nic.in (checked 22-Oct-2026).

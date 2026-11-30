@@ -1,0 +1,1159 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import api from '../../api/client.js';
+import { useAuth } from '../../context/AuthContext.jsx';
+import { ROLE_GROUPS } from '../../roles.js';
+import { actsAs } from '../../lib/rolePages.js';
+import {
+  PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, StatCard, Tabs, Tab, fmtCurrency,
+} from '../../components/ui.jsx';
+
+// SAP Documents: each REIA bill, debit note, credit note, adjustment and
+// payment booked in SAP as its own document through the BAPI
+// (docs/sap-fi-posting/REIA_SAP_Documents_Design.md is the contract).
+//
+// The maker fills the fields and submits; the checker approves, which is what
+// calls SAP. Until the BAPI is configured an approval is recorded without a
+// document number, and the screen says so: a number is only ever SAP's own,
+// sent back by the BAPI or typed from SAP by the checker.
+
+const TABS = [
+  { key: 'BILL', label: 'Bill booking' },
+  { key: 'DEBIT_NOTE', label: 'Debit Note' },
+  { key: 'CREDIT_NOTE', label: 'Credit Note' },
+  { key: 'ADJUSTMENT', label: 'Adjustment' },
+  { key: 'PAYMENT', label: 'Payment' },
+  { key: 'REGISTER', label: 'Register' },
+  { key: 'GL', label: 'GL map (TMG)' },
+];
+const KIND_LABEL = {
+  BILL: 'Bill', DEBIT_NOTE: 'Debit Note', CREDIT_NOTE: 'Credit Note', ADJUSTMENT: 'Adjustment', PAYMENT: 'Payment',
+};
+const STATUSES = ['DRAFT', 'APPROVED', 'UNKNOWN', 'POSTED', 'FAILED', 'CANCELLED'];
+// Badge tones by what the status means to the reader, not by its name.
+const STATUS_TONE = {
+  DRAFT: 'DRAFT', APPROVED: 'PENDING', UNKNOWN: 'ESCALATED', POSTED: 'APPROVED', FAILED: 'REJECTED', CANCELLED: 'CANCELLED',
+};
+const STATUS_LABEL = { APPROVED: 'APPROVED — NOT IN SAP YET', UNKNOWN: 'NO ANSWER FROM SAP' };
+// Statuses that still need a person's step.
+const PENDING = ['DRAFT', 'APPROVED', 'UNKNOWN', 'FAILED'];
+
+// The words the PDF uses, by side: a vendor is the developer whose PPA bill SJVN
+// pays; a customer is the buyer whose PSA bill SJVN raises.
+export const sideWords = (side) => (side === 'CUSTOMER'
+  ? { party: 'Customer No.', amount: 'REIA Sales', who: 'Customer', portal: 'buyer PSA bills' }
+  : { party: 'Vendor No.', amount: 'REIA Purchase', who: 'Vendor', portal: 'developer PPA bills' });
+
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+// Indian financial year by its start year: Apr-2026 to Mar-2027 is 2026.
+const fiscalYearOf = (date) => {
+  const m = /^(\d{4})-(\d{2})-\d{2}$/.exec(date || '');
+  if (!m) return '';
+  return String(Number(m[2]) >= 4 ? Number(m[1]) : Number(m[1]) - 1);
+};
+// The fiscal years a number may be looked up in: this one and the four before.
+// SAP restarts its document numbers each year, so one number can be in two.
+const recentFys = () => {
+  const now = Number(fiscalYearOf(today()));
+  return [0, 1, 2, 3, 4].map((k) => String(now - k));
+};
+const fyText = (fy) => `${fy}-${String((Number(fy) + 1) % 100).padStart(2, '0')}`;
+
+/** The optional fiscal year beside an SAP number. */
+function FyPick({ id, value, onChange }) {
+  return (
+    <Field label="Fiscal year" htmlFor={id}>
+      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Any year</option>
+        {recentFys().map((fy) => <option key={fy} value={fy}>{fyText(fy)}</option>)}
+      </select>
+    </Field>
+  );
+}
+const round2 = (v) => Math.round(Number(v || 0) * 100) / 100;
+const mono = { fontFamily: 'ui-monospace, monospace', fontSize: 15 };
+const muted = { color: 'var(--text-muted)', fontSize: 15 };
+
+function isRealDate(s) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s || '')) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+// Each check on its own, so a field can be checked when it is left and the
+// whole form again when it is submitted.
+const CHECKS = {
+  party_no: (v, words) => (/^\d{1,10}$/.test(String(v || '').trim()) ? null : `${words.party} is SAP's number for the party: digits only, 1 to 10 of them.`),
+  amount: (v, words) => (Number(v) > 0 ? null : `${words.amount} must be more than zero.`),
+  document_date: (v) => {
+    if (!isRealDate(v)) return 'Document date is not a real date.';
+    if (v > today()) return 'Document date cannot be in the future.';
+    return null;
+  },
+  posting_date: (v, _w, f) => {
+    if (!isRealDate(v)) return 'Posting date is not a real date.';
+    if (v > today()) return 'Posting date cannot be in the future.';
+    if (isRealDate(f.document_date) && f.document_date > v) return 'Document date cannot be after the posting date.';
+    return null;
+  },
+  rebate: (v, _w, f) => {
+    if (v === '' || v == null) return null;
+    if (!(Number(v) >= 0)) return 'Rebate cannot be negative.';
+    if (f.outstanding != null && Number(v) > Number(f.outstanding) + 0.005) return `Rebate cannot be more than the outstanding (${fmtCurrency(f.outstanding)}).`;
+    return null;
+  },
+  lps: (v) => (v === '' || v == null || Number(v) >= 0 ? null : 'Late Payment Surcharge cannot be negative.'),
+};
+const FIELD_LABEL = {
+  party_no: (w) => w.party, amount: (w) => w.amount, document_date: () => 'Document date', posting_date: () => 'Posting date',
+  rebate: () => 'Rebate', lps: () => 'Late Payment Surcharge',
+};
+
+export function problemsOf(form, fields, words) {
+  return fields
+    .map((k) => ({ k, message: CHECKS[k](form[k], words, form) }))
+    .filter((x) => x.message)
+    .map((x) => ({ label: FIELD_LABEL[x.k](words), message: x.message }));
+}
+
+const errText = (e) => e?.response?.data?.error || e?.message || 'The request failed.';
+
+/** Vendor / Customer, the first choice on every entry tab. */
+function SideButtons({ side, onChange }) {
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div role="group" aria-label="Vendor or customer" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {['VENDOR', 'CUSTOMER'].map((s) => (
+          <button
+            key={s}
+            type="button"
+            aria-pressed={side === s}
+            className={side === s ? 'btn btn-primary' : 'btn'}
+            onClick={() => onChange(s)}
+          >
+            {s === 'VENDOR' ? 'Vendor' : 'Customer'}
+          </button>
+        ))}
+      </div>
+      <p style={{ ...muted, margin: '6px 0 0' }}>
+        Vendor = developer PPA bills (SJVN pays) · Customer = buyer PSA bills (SJVN is paid).
+      </p>
+    </div>
+  );
+}
+
+/** A portal PDF, fetched with the signed-in session and shown in the page. */
+function PdfFrame({ load, title }) {
+  const [url, setUrl] = useState(null);
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    let gone = false;
+    let made = null;
+    setUrl(null); setFailed('');
+    if (!load) return undefined;
+    load()
+      .then((blob) => {
+        if (gone) return;
+        made = URL.createObjectURL(blob);
+        setUrl(made);
+      })
+      .catch((e) => { if (!gone) setFailed(errText(e)); });
+    return () => { gone = true; if (made) URL.revokeObjectURL(made); };
+  }, [load]);
+  if (!load) return <p style={muted}>No portal document is linked to this SAP document.</p>;
+  if (failed) return <p style={muted}>The portal PDF could not be opened: {failed}</p>;
+  if (!url) return <p style={muted}>Opening the PDF…</p>;
+  return (
+    <iframe
+      title={title}
+      src={url}
+      style={{ width: '100%', height: '70vh', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}
+    />
+  );
+}
+
+/** The SAP document number, large, once SAP has given one. */
+function SapNo({ row }) {
+  if (row.status === 'POSTED' && row.sap_doc_no) {
+    return (
+      <span>
+        <strong style={{ ...mono, fontSize: 17, color: 'var(--green)' }}>{row.sap_doc_no}</strong>
+        {row.fiscal_year && <span style={{ ...muted, display: 'block' }}>FY {row.fiscal_year}{row.posted_via === 'MANUAL' ? ' · recorded by hand' : ''}</span>}
+      </span>
+    );
+  }
+  return <span style={muted}>—</span>;
+}
+
+// One journal line as the server sends it, whatever it calls its fields.
+function glLine(l) {
+  const dc = l.dc || l.drcr || l.dr_cr || (Number(l.debit) > 0 ? 'Dr' : (Number(l.credit) > 0 ? 'Cr' : ''));
+  const amount = l.amount ?? (Number(l.debit) > 0 ? l.debit : l.credit);
+  return {
+    dc: /^d/i.test(dc) ? 'Dr' : 'Cr',
+    account: l.gl_code || l.gl_account || l.recon_gl || '',
+    what: l.label || l.gl_type || l.account_type || '',
+    party: l.party_no || l.vendor_no || l.customer_no || '',
+    amount,
+  };
+}
+
+function GlLinesTable({ lines }) {
+  const rows = (lines || []).map((l, i) => ({ id: i, ...glLine(l) }));
+  const dr = rows.filter((r) => r.dc === 'Dr').reduce((s, r) => s + Number(r.amount || 0), 0);
+  const cr = rows.filter((r) => r.dc === 'Cr').reduce((s, r) => s + Number(r.amount || 0), 0);
+  return (
+    <>
+      <Table
+        caption="GL lines"
+        columns={[
+          { key: 'dc', header: 'Dr / Cr', render: (r) => <strong>{r.dc}</strong> },
+          { key: 'account', header: 'GL', render: (r) => <span style={mono}>{r.account}</span> },
+          { key: 'what', header: 'Account' },
+          { key: 'party', header: 'Party no.', render: (r) => (r.party ? <span style={mono}>{r.party}</span> : '') },
+          { key: 'amount', header: 'Amount', render: (r) => fmtCurrency(r.amount) },
+        ]}
+        rows={rows}
+        emptyMessage="No GL lines."
+      />
+      {rows.length > 0 && (
+        <p style={muted}>Dr {fmtCurrency(dr)} · Cr {fmtCurrency(cr)}{Math.abs(dr - cr) > 0.005 ? ' — does not balance' : ''}</p>
+      )}
+    </>
+  );
+}
+
+// The rows of one kind and side, with what the reader's role may do on each.
+function DocRows({ rows, user, can, onAct, onOpen, emptyMessage }) {
+  const columns = [
+    {
+      key: 'ref_no',
+      header: 'Ref · doc / posting date',
+      // The dates ride under the ref so the table fits a 1024px screen.
+      render: (r) => (
+        <span>
+          <button type="button" className="btn-link" onClick={() => onOpen(r)}><span style={mono}>{r.ref_no}</span></button>
+          <span style={{ ...muted, display: 'block' }}>{r.document_date || '—'} · {r.posting_date || '—'}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'portal',
+      header: 'Portal document',
+      render: (r) => (
+        <span>
+          {r.note_no || r.invoice_no || r.billing_doc_no || r.against_doc_no || '—'}
+          {r.note_no && r.invoice_no && <span style={{ ...muted, display: 'block' }}>on {r.invoice_no}</span>}
+          {r.doc_kind === 'ADJUSTMENT' && r.note_doc_no && <span style={{ ...muted, display: 'block' }}>with {r.note_doc_no}</span>}
+        </span>
+      ),
+    },
+    { key: 'party', header: 'Party', render: (r) => <span>{r.entity_name || '—'}{r.party_no && <span style={{ ...mono, display: 'block' }}>{r.party_no}</span>}</span> },
+    {
+      key: 'amount',
+      header: 'Amount',
+      render: (r) => (
+        <span>
+          {fmtCurrency(r.doc_kind === 'PAYMENT' ? r.bank_amount : r.amount)}
+          {r.doc_kind === 'PAYMENT' && <span style={{ ...muted, display: 'block' }}>clears {fmtCurrency(r.amount)}</span>}
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      // The actions sit under the status, not in a column of their own: on a
+      // 1024px screen a last column falls off the right edge of the table.
+      render: (r) => (
+        <span style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+          <Badge status={STATUS_TONE[r.status]} label={STATUS_LABEL[r.status] || r.status} />
+          {r.sap_message && r.status !== 'POSTED' && <span style={muted}>{r.sap_message}</span>}
+          <RowActions row={r} user={user} can={can} onAct={onAct} />
+        </span>
+      ),
+    },
+    { key: 'sap', header: 'SAP doc no.', render: (r) => <SapNo row={r} /> },
+  ];
+  return <Table columns={columns} rows={rows} emptyMessage={emptyMessage} />;
+}
+
+function RowActions({ row: r, user, can, onAct }) {
+  const mine = r.created_by_id != null && String(r.created_by_id) === String(user?.id);
+  // The PDF's own words: Adjust for an adjustment, APPROVE for a payment.
+  const approveLabel = r.doc_kind === 'ADJUSTMENT' ? 'Adjust' : (r.doc_kind === 'PAYMENT' ? 'APPROVE' : 'Approve');
+  const out = [];
+  if (r.status === 'DRAFT' && can.check && !mine) {
+    // An adjustment is approved with the bill and the note in front of the checker.
+    const action = r.doc_kind === 'ADJUSTMENT' ? 'review' : 'approve';
+    out.push(<button key="ap" type="button" className="btn btn-primary" onClick={() => onAct(action, r)}>{approveLabel}</button>);
+  }
+  if (r.status === 'DRAFT' && mine) {
+    out.push(<span key="own" style={muted}>prepared by you — the checker approves it</span>);
+  }
+  // Sending needs the BAPI; without it the row is recorded by hand instead.
+  if (can.check && can.sapReady && ['APPROVED', 'FAILED'].includes(r.status)) {
+    out.push(<button key="send" type="button" className="btn" onClick={() => onAct('send', r)}>Send to SAP</button>);
+  }
+  if (can.check && ['APPROVED', 'FAILED', 'UNKNOWN'].includes(r.status)) {
+    out.push(<button key="rec" type="button" className="btn" onClick={() => onAct('record', r)}>Record SAP doc no.</button>);
+  }
+  if (can.check && r.status === 'UNKNOWN') {
+    out.push(<button key="nis" type="button" className="btn" onClick={() => onAct('notInSap', r)}>Not in SAP</button>);
+  }
+  const mayCancel = (r.status === 'DRAFT' && (mine || can.check)) || (['APPROVED', 'FAILED'].includes(r.status) && can.check);
+  if (mayCancel) {
+    out.push(<button key="cx" type="button" className="btn btn-link" onClick={() => onAct('cancel', r)}>Cancel</button>);
+  }
+  // A click on a button is not a click on the register row under it.
+  return <span onClick={(e) => e.stopPropagation()} style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>{out}</span>;
+}
+
+/** Bill booking, Debit Note, Credit Note: a portal document booked in SAP. */
+function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSubmitted, popup }) {
+  const words = sideWords(side);
+  const [items, setItems] = useState([]);
+  // True from the first paint, so the list never says "no note" before it has asked.
+  const [loading, setLoading] = useState(true);
+  const [pick, setPick] = useState('');
+  const [form, setForm] = useState({ party_no: '', amount: '', document_date: '', posting_date: today(), remarks: '' });
+  const [busy, setBusy] = useState(false);
+  const idKey = kind === 'BILL' ? 'invoice_id' : 'note_id';
+
+  useEffect(() => {
+    let gone = false;
+    setItems([]); setPick(''); setLoading(true);
+    api.reiaSapDocs.candidates(kind, side)
+      .then((r) => { if (!gone) setItems(r?.items || []); })
+      .catch((e) => { if (!gone) popup.error(errText(e)); })
+      .finally(() => { if (!gone) setLoading(false); });
+    return () => { gone = true; };
+    // popup is stable for the page's life; the list depends on kind and side alone.
+  }, [kind, side]);
+
+  // A debit or credit note SAP holds may have no portal note behind it; it is typed by hand.
+  const HAND = 'BY_HAND';
+  const byHand = kind !== 'BILL' && pick === HAND;
+  const chosen = items.find((i) => String(i[idKey]) === String(pick));
+
+  function choose(id) {
+    setPick(id);
+    const c = items.find((i) => String(i[idKey]) === String(id));
+    if (id === HAND) {
+      setForm((f) => ({ ...f, party_no: '', amount: '', document_date: '' }));
+      return;
+    }
+    // The remembered party number and the portal's own figure come in; both stay editable.
+    setForm((f) => ({
+      ...f,
+      party_no: c?.party_no || '',
+      amount: c ? String(round2(c.amount)) : '',
+      document_date: c?.document_date ? String(c.document_date).slice(0, 10) : '',
+    }));
+  }
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const blur = (k) => () => {
+    if (!chosen && !byHand) return;
+    const p = problemsOf(form, [k], words);
+    if (p.length) popup.problems(p);
+  };
+
+  async function send() {
+    setBusy(true);
+    try {
+      const row = await api.reiaSapDocs.create({
+        doc_kind: kind, side, ...(chosen ? { [idKey]: chosen[idKey] } : {}), party_no: form.party_no.trim(), amount: round2(form.amount),
+        document_date: form.document_date, posting_date: form.posting_date, remarks: form.remarks.trim() || undefined,
+      });
+      popup.success(`${row?.ref_no || 'The draft'} is waiting for the checker's approval.`);
+      setPick('');
+      setForm({ party_no: '', amount: '', document_date: '', posting_date: today(), remarks: '' });
+      onSubmitted();
+      api.reiaSapDocs.candidates(kind, side).then((r) => setItems(r?.items || [])).catch(() => {});
+    } catch (e) {
+      popup.error(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit(e) {
+    e.preventDefault();
+    const problems = [];
+    if (!chosen && !byHand) {
+      problems.push(kind === 'BILL'
+        ? { label: 'Bill', message: 'Choose the portal bill to book.' }
+        : { label: 'Note', message: 'Choose the portal note to book, or "No portal note" to type it by hand.' });
+    }
+    problems.push(...problemsOf(form, ['party_no', 'amount', 'document_date', 'posting_date'], words));
+    if (problems.length) { popup.problems(problems); return; }
+    // A figure typed over the portal's own is allowed, but only on purpose.
+    if (chosen && Math.abs(round2(form.amount) - round2(chosen.amount)) > 0.005) {
+      popup.confirm(
+        `${words.amount} ${fmtCurrency(form.amount)} differs from the portal's figure for ${chosen.doc_no} (${fmtCurrency(chosen.amount)}). Submit it as typed?`,
+        send,
+      );
+      return;
+    }
+    send();
+  }
+
+  const docWord = kind === 'BILL' ? 'bill' : (kind === 'DEBIT_NOTE' ? 'debit note' : 'credit note');
+  return (
+    <>
+      {can.make && (
+        <Card title={`${KIND_LABEL[kind]} — book in SAP`}>
+          <SideButtons side={side} onChange={setSide} />
+          <form onSubmit={submit} noValidate>
+            <Field label={`Portal ${docWord}`} htmlFor="sd-pick" required>
+              <select id="sd-pick" value={pick} onChange={(e) => choose(e.target.value)}>
+                <option value="">{loading ? 'Loading…' : (items.length ? `Choose a ${docWord}` : `No ${docWord} of this side to book`)}</option>
+                {items.map((i) => (
+                  <option key={i[idKey]} value={i[idKey]} disabled={!!i.booked_ref}>
+                    {i.doc_no} · {i.entity_name} · {fmtCurrency(i.amount)}{i.booked_ref ? ` — booked as ${i.booked_ref}` : ''}
+                  </option>
+                ))}
+                {kind !== 'BILL' && <option value={HAND}>No portal note (typed by hand)</option>}
+              </select>
+            </Field>
+            {byHand && <p style={muted}>Type the {words.party} and the {words.amount} as SAP is to book them; no portal note is linked.</p>}
+            <div className="form-grid">
+              <Field label={words.party} htmlFor="sd-party" required>
+                <input id="sd-party" inputMode="numeric" maxLength={10} value={form.party_no} onChange={set('party_no')} onBlur={blur('party_no')} placeholder="e.g. 1000234" />
+              </Field>
+              <Field label={`${words.amount} (₹)`} htmlFor="sd-amount" required>
+                <input id="sd-amount" type="number" step="0.01" min="0" value={form.amount} onChange={set('amount')} onBlur={blur('amount')} />
+              </Field>
+              <Field label="Document date" htmlFor="sd-ddate" required>
+                <input id="sd-ddate" type="date" max={today()} value={form.document_date} onChange={set('document_date')} onBlur={blur('document_date')} />
+              </Field>
+              <Field label="Posting date" htmlFor="sd-pdate" required>
+                <input id="sd-pdate" type="date" max={today()} value={form.posting_date} onChange={set('posting_date')} onBlur={blur('posting_date')} />
+              </Field>
+            </div>
+            <Field label="Remarks" htmlFor="sd-rem">
+              <textarea id="sd-rem" rows={2} value={form.remarks} onChange={set('remarks')} style={{ resize: 'vertical' }} />
+            </Field>
+            {chosen && chosen.party_no && <p style={muted}>{words.party} is the one remembered for {chosen.entity_name}; change it if SAP holds another.</p>}
+            <button type="submit" className="btn btn-primary" disabled={busy} style={{ marginTop: 8 }}>Submit for approval</button>
+          </form>
+        </Card>
+      )}
+      {!can.make && <SideButtons side={side} onChange={setSide} />}
+      <Card title={`${KIND_LABEL[kind]}s — ${words.who.toLowerCase()} side`}>
+        <DocRows rows={rows} user={user} can={can} onAct={onAct} onOpen={onOpen} emptyMessage={`No ${docWord} of this side has been sent for booking yet.`} />
+      </Card>
+    </>
+  );
+}
+
+/** A posted SAP document found by its number, with its portal PDF. */
+function DocPanel({ title, found, pdf }) {
+  if (!found) return null;
+  const d = found.document || found;
+  return (
+    <Card title={title}>
+      <div style={{ fontSize: 15, lineHeight: 1.6, marginBottom: 10 }}>
+        <div><strong style={mono}>{d.sap_doc_no}</strong> · {KIND_LABEL[d.doc_kind] || d.doc_kind} · {d.ref_no}</div>
+        <div>{found.entity?.name || d.entity_name || '—'}{d.party_no && <> · party <span style={mono}>{d.party_no}</span></>}</div>
+        <div>Portal: {d.invoice_no || d.note_no || '—'} · amount {fmtCurrency(d.amount)}</div>
+        <div><strong>Outstanding {fmtCurrency(found.outstanding ?? d.outstanding)}</strong></div>
+      </div>
+      <PdfFrame load={pdf} title={`${title} PDF`} />
+    </Card>
+  );
+}
+
+const pdfOf = (found, which) => {
+  const d = found?.document || found;
+  if (!d) return null;
+  if (which === 'note' && d.note_id) return () => api.notes.downloadPdf(d.note_id);
+  if (which === 'invoice' && d.invoice_id) return () => api.invoices.downloadPdf(d.invoice_id);
+  return null;
+};
+
+/**
+ * The bill and the note an adjustment sets against each other, side by side,
+ * with their portal PDFs, for the checker who presses Adjust (and anyone who
+ * reads it later). What was open on each is read from the adjustment's own
+ * GL lines, since posting it closes both.
+ */
+function AdjustmentSources({ detail }) {
+  const [bill, note] = detail.sources || [];
+  const lines = detail.gl_lines || [];
+  const billOut = Number(lines[0]?.amount ?? bill?.outstanding ?? 0);
+  const noteOut = Number(lines[1]?.amount ?? note?.outstanding ?? 0);
+  const isCn = note?.doc_kind === 'CREDIT_NOTE';
+  const billPdf = useMemo(() => pdfOf(bill, 'invoice'), [bill]);
+  const notePdf = useMemo(() => pdfOf(note, 'note'), [note]);
+  if (!bill || !note) return <p style={muted}>The bill or the note of this adjustment is no longer in the register.</p>;
+  return (
+    <>
+      <div className="stat-grid" style={{ margin: '10px 0' }}>
+        <StatCard label="Open on the bill" value={fmtCurrency(billOut)} />
+        <StatCard label={isCn ? 'Credit note' : 'Debit note'} value={`${isCn ? '−' : '+'} ${fmtCurrency(noteOut)}`} />
+        <StatCard label="Revised outstanding" value={fmtCurrency(detail.amount)} tone="primary" hint="the new document payment is made against" />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+        <DocPanel title="Original invoice" found={{ document: bill, outstanding: billOut }} pdf={billPdf} />
+        <DocPanel title={isCn ? 'Credit note' : 'Debit note'} found={{ document: note, outstanding: noteOut }} pdf={notePdf} />
+      </div>
+    </>
+  );
+}
+
+/** The document a payment is against, with its portal bill. */
+function SourcePanels({ detail }) {
+  const src = detail.sources[0];
+  const pdf = useMemo(() => pdfOf(src, src?.doc_kind === 'DEBIT_NOTE' ? 'note' : 'invoice'), [src]);
+  return <DocPanel title="Document paid" found={{ document: src, outstanding: detail.amount }} pdf={pdf} />;
+}
+
+/** Adjustment: a posted note set against its posted bill, giving a new open item. */
+function AdjustmentTab({ side, setSide, rows, user, can, onAct, onOpen, onSubmitted, popup }) {
+  const [billNo, setBillNo] = useState('');
+  const [noteNo, setNoteNo] = useState('');
+  const [billFy, setBillFy] = useState('');
+  const [noteFy, setNoteFy] = useState('');
+  const [bill, setBill] = useState(null);
+  const [note, setNote] = useState(null);
+  const [dates, setDates] = useState({ document_date: today(), posting_date: today() });
+  const [remarks, setRemarks] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // A number looked up on one side means nothing on the other: start again.
+  useEffect(() => { setBill(null); setNote(null); setBillNo(''); setNoteNo(''); }, [side]);
+
+  async function find(no, fy, put, what) {
+    const v = no.trim();
+    put(null);
+    if (!v) return;
+    try {
+      const r = await api.reiaSapDocs.lookup(v, side, fy);
+      put(r);
+    } catch (e) {
+      popup.error(`${what} ${v}: ${errText(e)}`);
+    }
+  }
+
+  const b = bill?.document || bill;
+  const n = note?.document || note;
+  const billOut = Number(bill?.outstanding ?? b?.outstanding ?? 0);
+  const noteOut = Number(note?.outstanding ?? n?.outstanding ?? 0);
+  const isCn = n?.doc_kind === 'CREDIT_NOTE';
+  const revised = bill && note ? round2(isCn ? billOut - noteOut : billOut + noteOut) : null;
+  const memoBill = useMemo(() => pdfOf(bill, 'invoice'), [bill]);
+  const memoNote = useMemo(() => pdfOf(note, 'note'), [note]);
+
+  function problems() {
+    const p = [];
+    if (!b) p.push({ label: 'Billing Doc. No.', message: 'Type the SAP number of the posted bill and leave the field to look it up.' });
+    if (!n) p.push({ label: 'Debit/Credit Note Doc. No.', message: 'Type the SAP number of the posted note and leave the field to look it up.' });
+    if (n && !['DEBIT_NOTE', 'CREDIT_NOTE'].includes(n.doc_kind)) p.push({ label: 'Debit/Credit Note Doc. No.', message: `${n.sap_doc_no} is a ${KIND_LABEL[n.doc_kind] || n.doc_kind}, not a note.` });
+    if (b && !['BILL', 'ADJUSTMENT'].includes(b.doc_kind)) p.push({ label: 'Billing Doc. No.', message: `${b.sap_doc_no} is a ${KIND_LABEL[b.doc_kind] || b.doc_kind}, not a bill.` });
+    if (revised != null && revised < 0) p.push({ label: 'Revised outstanding', message: 'The credit note is larger than what is open on the bill.' });
+    p.push(...problemsOf(dates, ['document_date', 'posting_date'], sideWords(side)));
+    return p;
+  }
+
+  async function submit(e) {
+    e.preventDefault();
+    const p = problems();
+    if (p.length) { popup.problems(p); return; }
+    setBusy(true);
+    try {
+      const row = await api.reiaSapDocs.create({
+        doc_kind: 'ADJUSTMENT', side, party_no: b.party_no, amount: revised,
+        billing_doc_no: b.sap_doc_no, billing_doc_fy: b.fiscal_year, note_doc_no: n.sap_doc_no, note_doc_fy: n.fiscal_year,
+        ...dates, remarks: remarks.trim() || undefined,
+      });
+      popup.success(`${row?.ref_no || 'The adjustment'} is waiting for the checker. Once SAP posts it, its new document number is what payment is made against.`);
+      setBillNo(''); setNoteNo(''); setBillFy(''); setNoteFy(''); setBill(null); setNote(null); setRemarks('');
+      onSubmitted();
+    } catch (err) {
+      popup.error(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Card title="Adjustment — a note against its bill">
+        <SideButtons side={side} onChange={setSide} />
+        {can.make ? (
+          <form onSubmit={submit} noValidate>
+            <div className="form-grid">
+              <Field label="Billing Doc. No." htmlFor="sd-bill" required>
+                <input id="sd-bill" value={billNo} onChange={(e) => setBillNo(e.target.value)} onBlur={() => find(billNo, billFy, setBill, 'Billing Doc.')} placeholder="SAP document number of the bill" />
+              </Field>
+              <FyPick id="sd-billfy" value={billFy} onChange={(v) => { setBillFy(v); find(billNo, v, setBill, 'Billing Doc.'); }} />
+              <Field label="Debit/Credit Note Doc. No." htmlFor="sd-note" required>
+                <input id="sd-note" value={noteNo} onChange={(e) => setNoteNo(e.target.value)} onBlur={() => find(noteNo, noteFy, setNote, 'Note Doc.')} placeholder="SAP document number of the note" />
+              </Field>
+              <FyPick id="sd-notefy" value={noteFy} onChange={(v) => { setNoteFy(v); find(noteNo, v, setNote, 'Note Doc.'); }} />
+              <Field label="Document date" htmlFor="sd-addate" required>
+                <input id="sd-addate" type="date" max={today()} value={dates.document_date} onChange={(e) => setDates((d) => ({ ...d, document_date: e.target.value }))} onBlur={() => { const p = problemsOf(dates, ['document_date'], sideWords(side)); if (p.length) popup.problems(p); }} />
+              </Field>
+              <Field label="Posting date" htmlFor="sd-apdate" required>
+                <input id="sd-apdate" type="date" max={today()} value={dates.posting_date} onChange={(e) => setDates((d) => ({ ...d, posting_date: e.target.value }))} onBlur={() => { const p = problemsOf(dates, ['posting_date'], sideWords(side)); if (p.length) popup.problems(p); }} />
+              </Field>
+            </div>
+            <Field label="Remarks" htmlFor="sd-arem">
+              <textarea id="sd-arem" rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} style={{ resize: 'vertical' }} />
+            </Field>
+            {revised != null && (
+              <div className="stat-grid" style={{ margin: '10px 0' }}>
+                <StatCard label="Open on the bill" value={fmtCurrency(billOut)} />
+                <StatCard label={isCn ? 'Credit note' : 'Debit note'} value={`${isCn ? '−' : '+'} ${fmtCurrency(noteOut)}`} />
+                <StatCard label="Revised outstanding" value={fmtCurrency(revised)} tone="primary" hint="the new document payment is made against" />
+              </div>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy}>Submit for approval</button>
+          </form>
+        ) : (
+          <p style={muted}>The REIA maker prepares adjustments. The checker presses Adjust on a row below, with the bill and the note shown side by side.</p>
+        )}
+      </Card>
+      {(bill || note) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
+          <DocPanel title="Original invoice" found={bill} pdf={memoBill} />
+          <DocPanel title={isCn ? 'Credit note' : 'Debit note'} found={note} pdf={memoNote} />
+        </div>
+      )}
+      <Card title={`Adjustments — ${sideWords(side).who.toLowerCase()} side`}>
+        <DocRows rows={rows} user={user} can={can} onAct={onAct} onOpen={onOpen} emptyMessage="No adjustment of this side yet." />
+      </Card>
+    </>
+  );
+}
+
+/** Payment: clears the whole outstanding of one posted document. */
+function PaymentTab({ side, setSide, rows, user, can, onAct, onOpen, onSubmitted, popup }) {
+  const words = sideWords(side);
+  const [docNo, setDocNo] = useState('');
+  const [docFy, setDocFy] = useState('');
+  const [found, setFound] = useState(null);
+  const [form, setForm] = useState({ rebate: '', lps: '', document_date: today(), posting_date: today(), remarks: '' });
+  const [busy, setBusy] = useState(false);
+  // A number looked up on one side means nothing on the other: start again.
+  useEffect(() => { setFound(null); setDocNo(''); }, [side]);
+
+  const d = found?.document || found;
+  const outstanding = found ? Number(found.outstanding ?? d?.outstanding ?? 0) : null;
+  const bank = outstanding != null ? round2(outstanding - Number(form.rebate || 0) + Number(form.lps || 0)) : null;
+  const blockers = found?.blockers || [];
+  const portalRebate = found?.portal_rebate ?? found?.portal?.rebate ?? d?.portal_rebate;
+  const portalLps = found?.portal_lps ?? found?.portal?.lps ?? d?.portal_lps;
+  const checked = { ...form, outstanding };
+
+  async function find(fy = docFy) {
+    const v = docNo.trim();
+    setFound(null);
+    if (!v) return;
+    try {
+      setFound(await api.reiaSapDocs.lookup(v, side, fy));
+    } catch (e) {
+      popup.error(`Document ${v}: ${errText(e)}`);
+    }
+  }
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const blur = (k) => () => { const p = problemsOf(checked, [k], words); if (p.length) popup.problems(p); };
+
+  async function submit(e) {
+    e.preventDefault();
+    const p = [];
+    if (!d) p.push({ label: 'Document Number', message: 'Type the SAP number the payment is against and leave the field to look it up.' });
+    if (d && !(outstanding > 0)) p.push({ label: 'Document Number', message: `Nothing is open on ${d.sap_doc_no}.` });
+    for (const blk of blockers) p.push({ label: 'Adjust first', message: typeof blk === 'string' ? blk : (blk.message || `Adjust ${blk.sap_doc_no || blk.ref_no} first.`) });
+    p.push(...problemsOf(checked, ['rebate', 'lps', 'document_date', 'posting_date'], words));
+    if (p.length) { popup.problems(p); return; }
+    setBusy(true);
+    try {
+      const row = await api.reiaSapDocs.create({
+        doc_kind: 'PAYMENT', side, party_no: d.party_no, against_doc_no: d.sap_doc_no, against_doc_fy: d.fiscal_year, amount: round2(outstanding),
+        rebate: round2(form.rebate), lps: round2(form.lps), document_date: form.document_date, posting_date: form.posting_date,
+        remarks: form.remarks.trim() || undefined,
+      });
+      popup.success(`${row?.ref_no || 'The payment'} (bank ${fmtCurrency(row?.bank_amount ?? bank)}) is waiting for the checker's APPROVE.`);
+      setDocNo(''); setDocFy(''); setFound(null);
+      setForm({ rebate: '', lps: '', document_date: today(), posting_date: today(), remarks: '' });
+      onSubmitted();
+    } catch (err) {
+      popup.error(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Card title="Payment">
+        <SideButtons side={side} onChange={setSide} />
+        {can.pay ? (
+          <form onSubmit={submit} noValidate>
+            <div className="form-grid">
+              <Field label="Document Number" htmlFor="sd-against" required>
+                <input id="sd-against" value={docNo} onChange={(e) => setDocNo(e.target.value)} onBlur={() => find()} placeholder="SAP number of the bill, debit note or adjustment" />
+              </Field>
+              <FyPick id="sd-againstfy" value={docFy} onChange={(v) => { setDocFy(v); find(v); }} />
+            </div>
+            {d && (
+              <div className="alert alert-info" style={{ margin: '8px 0 12px', fontSize: 15 }}>
+                <div><strong>{found.entity?.name || d.entity_name || '—'}</strong>{d.party_no && <> · {words.party} <span style={mono}>{d.party_no}</span></>}</div>
+                <div>{KIND_LABEL[d.doc_kind] || d.doc_kind} {d.sap_doc_no}{d.invoice_no ? ` · portal ${d.invoice_no}` : ''} · outstanding <strong>{fmtCurrency(outstanding)}</strong></div>
+                {(portalRebate != null || portalLps != null) && (
+                  <div style={muted}>The portal&apos;s own figures: rebate {fmtCurrency(portalRebate || 0)}, LPS {fmtCurrency(portalLps || 0)}.</div>
+                )}
+              </div>
+            )}
+            {blockers.length > 0 && (
+              <div className="alert alert-warning" style={{ marginBottom: 12, fontSize: 15 }}>
+                {blockers.map((blk, i) => <div key={i}>{typeof blk === 'string' ? blk : (blk.message || `Adjust ${blk.sap_doc_no || blk.ref_no} first.`)}</div>)}
+              </div>
+            )}
+            <div className="form-grid">
+              <Field label="Rebate (₹)" htmlFor="sd-rebate">
+                <input id="sd-rebate" type="number" step="0.01" min="0" value={form.rebate} onChange={set('rebate')} onBlur={blur('rebate')} />
+              </Field>
+              <Field label="Late Payment Surcharge (₹)" htmlFor="sd-lps">
+                <input id="sd-lps" type="number" step="0.01" min="0" value={form.lps} onChange={set('lps')} onBlur={blur('lps')} />
+              </Field>
+              <Field label="Document date" htmlFor="sd-pyddate" required>
+                <input id="sd-pyddate" type="date" max={today()} value={form.document_date} onChange={set('document_date')} onBlur={blur('document_date')} />
+              </Field>
+              <Field label="Posting date" htmlFor="sd-pypdate" required>
+                <input id="sd-pypdate" type="date" max={today()} value={form.posting_date} onChange={set('posting_date')} onBlur={blur('posting_date')} />
+              </Field>
+            </div>
+            <Field label="Remarks" htmlFor="sd-pyrem">
+              <textarea id="sd-pyrem" rows={2} value={form.remarks} onChange={set('remarks')} style={{ resize: 'vertical' }} />
+            </Field>
+            {bank != null && (
+              <div className="stat-grid" style={{ margin: '10px 0' }}>
+                <StatCard label="Outstanding" value={fmtCurrency(outstanding)} />
+                <StatCard label="Rebate" value={`− ${fmtCurrency(form.rebate || 0)}`} />
+                <StatCard label="LPS" value={`+ ${fmtCurrency(form.lps || 0)}`} />
+                <StatCard label={side === 'CUSTOMER' ? 'Bank (incoming)' : 'Bank (outgoing)'} value={fmtCurrency(bank)} tone="primary" />
+              </div>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy}>Submit for approval</button>
+          </form>
+        ) : (
+          <p style={muted}>The REIA maker or Finance prepares payments; the checker approves them below.</p>
+        )}
+      </Card>
+      <Card title={`Payments — ${words.who.toLowerCase()} side`}>
+        <DocRows rows={rows} user={user} can={can} onAct={onAct} onOpen={onOpen} emptyMessage="No payment of this side yet." />
+      </Card>
+    </>
+  );
+}
+
+/** Every SAP document the portal has asked for, filterable. */
+function RegisterTab({ user, can, onAct, onOpen, version }) {
+  const [filters, setFilters] = useState({ kind: '', side: '', status: '', q: '' });
+  const [q, setQ] = useState('');
+  const [rows, setRows] = useState([]);
+  const [summary, setSummary] = useState(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    setLoading(true);
+    const params = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+    api.reiaSapDocs.list(params)
+      .then((r) => { if (!gone) { setRows(r?.documents || []); setSummary(r?.summary || null); } })
+      .catch(() => { if (!gone) setRows([]); })
+      .finally(() => { if (!gone) setLoading(false); });
+    return () => { gone = true; };
+  }, [filters, version]);
+  const set = (k) => (e) => setFilters((f) => ({ ...f, [k]: e.target.value }));
+  return (
+    <Card title="Register">
+      <form className="form-grid" onSubmit={(e) => { e.preventDefault(); setFilters((f) => ({ ...f, q: q.trim() })); }} style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
+        <Field label="Kind" htmlFor="sd-fk">
+          <select id="sd-fk" value={filters.kind} onChange={set('kind')}>
+            <option value="">All kinds</option>
+            {Object.entries(KIND_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+        </Field>
+        <Field label="Side" htmlFor="sd-fs">
+          <select id="sd-fs" value={filters.side} onChange={set('side')}>
+            <option value="">Both sides</option>
+            <option value="VENDOR">Vendor</option>
+            <option value="CUSTOMER">Customer</option>
+          </select>
+        </Field>
+        <Field label="Status" htmlFor="sd-fst">
+          <select id="sd-fst" value={filters.status} onChange={set('status')}>
+            <option value="">Every status</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Search" htmlFor="sd-fq">
+          <input id="sd-fq" type="search" value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => setFilters((f) => ({ ...f, q: q.trim() }))} placeholder="Ref, SAP doc no., party, bill" />
+        </Field>
+      </form>
+      {summary?.by_status && (
+        <p style={muted}>{Object.entries(summary.by_status).map(([s, n]) => `${s} ${n}`).join(' · ')}</p>
+      )}
+      <Table
+        loading={loading}
+        columns={[
+          { key: 'kind', header: 'Kind', render: (r) => <span>{KIND_LABEL[r.doc_kind] || r.doc_kind}<span style={{ ...muted, display: 'block' }}>{r.side === 'CUSTOMER' ? 'Customer' : 'Vendor'}</span></span> },
+          { key: 'ref_no', header: 'Ref', render: (r) => <span style={mono}>{r.ref_no}</span> },
+          { key: 'party', header: 'Party', render: (r) => <span>{r.entity_name || '—'}{r.party_no && <span style={{ ...mono, display: 'block' }}>{r.party_no}</span>}</span> },
+          { key: 'amount', header: 'Amount', render: (r) => fmtCurrency(r.doc_kind === 'PAYMENT' ? r.bank_amount : r.amount) },
+          { key: 'outstanding', header: 'Open in SAP', render: (r) => (r.status === 'POSTED' ? fmtCurrency(r.outstanding) : '—') },
+          { key: 'dates', header: 'Doc / posting date', render: (r) => <span>{r.document_date || '—'}<span style={{ ...muted, display: 'block' }}>{r.posting_date || ''}</span></span> },
+          {
+            key: 'status',
+            header: 'Status',
+            // Actions under the status, as on the entry tabs, so they stay on screen.
+            render: (r) => (
+              <span style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+                <Badge status={STATUS_TONE[r.status]} label={STATUS_LABEL[r.status] || r.status} />
+                <RowActions row={r} user={user} can={can} onAct={onAct} />
+              </span>
+            ),
+          },
+          { key: 'sap', header: 'SAP doc no.', render: (r) => <SapNo row={r} /> },
+        ]}
+        rows={rows}
+        onRowClick={onOpen}
+        emptyMessage="No SAP document matches."
+      />
+    </Card>
+  );
+}
+
+/** The TMG: which GL each line goes to. Master data, so the administrators edit it. */
+function GlMapTab({ config, canEdit, onSaved, popup }) {
+  const [edits, setEdits] = useState({});
+  const rows = config?.gl_map || [];
+  const recon = config?.recon || {};
+  async function save(r) {
+    const e = edits[r.id] || {};
+    const gl = String(e.gl_code ?? r.gl_code).trim();
+    if (!/^\d{6,10}$/.test(gl)) { popup.problems([{ label: 'GL code', message: 'A GL code is SAP\'s account number: 6 to 10 digits.' }]); return; }
+    try {
+      await api.reiaSapDocs.updateGl(r.id, { gl_code: gl, active: (e.active ?? (r.active ? '1' : '0')) === '1' });
+      setEdits((x) => { const n = { ...x }; delete n[r.id]; return n; });
+      popup.success(`${r.gl_type} now books to ${gl}.`);
+      onSaved();
+    } catch (err) {
+      popup.error(errText(err));
+    }
+  }
+  const edit = (id, k) => (ev) => setEdits((x) => ({ ...x, [id]: { ...x[id], [k]: ev.target.value } }));
+  return (
+    <>
+      <Card title="GL map (TMG)">
+        <p style={muted}>
+          Company code and plant as SAP holds them. {canEdit ? 'A change applies to documents prepared after it and is audited.' : 'Only the platform administrators change these.'}
+        </p>
+        <Table
+          caption="GL map"
+          columns={[
+            { key: 'company_code', header: 'Company code', render: (r) => <span style={mono}>{r.company_code}</span> },
+            { key: 'plant', header: 'Plant', render: (r) => <span style={mono}>{r.plant}</span> },
+            {
+              key: 'gl_code',
+              header: 'GL code',
+              render: (r) => (canEdit
+                ? <input aria-label={`GL code for ${r.gl_type}`} inputMode="numeric" value={edits[r.id]?.gl_code ?? r.gl_code} onChange={edit(r.id, 'gl_code')} style={{ ...mono, maxWidth: 140 }} />
+                : <span style={mono}>{r.gl_code}</span>),
+            },
+            { key: 'gl_type', header: 'GL type', render: (r) => <span>{r.gl_type}{r.label && <span style={{ ...muted, display: 'block' }}>{r.label}</span>}</span> },
+            { key: 'side', header: 'Side' },
+            {
+              key: 'active',
+              header: 'Active',
+              render: (r) => (canEdit
+                ? (
+                  <select aria-label={`Active for ${r.gl_type}`} value={edits[r.id]?.active ?? (r.active ? '1' : '0')} onChange={edit(r.id, 'active')}>
+                    <option value="1">Yes</option>
+                    <option value="0">No</option>
+                  </select>
+                )
+                : (r.active ? 'Yes' : 'No')),
+            },
+            ...(canEdit ? [{ key: 'save', header: '', render: (r) => <button type="button" className="btn" disabled={!edits[r.id]} onClick={() => save(r)}>Save</button> }] : []),
+          ]}
+          rows={rows}
+          emptyMessage="The GL map has not been loaded."
+        />
+      </Card>
+      <Card title="Reconciliation GLs (on the business partner)">
+        <p style={{ fontSize: 15, margin: 0 }}>
+          Customer <strong style={mono}>{recon.CUSTOMER || '320415'}</strong> Trade Receivable ·
+          Vendor <strong style={mono}>{recon.VENDOR || '410005'}</strong> Trade Payable.
+          SAP takes these from the vendor or customer master, so a party line names the party number, not the GL.
+        </p>
+      </Card>
+    </>
+  );
+}
+
+export default function SapDocuments() {
+  const { user } = useAuth();
+  const [tab, setTab] = useState('BILL');
+  const [side, setSide] = useState('VENDOR');
+  const [config, setConfig] = useState(null);
+  const can = {
+    make: actsAs(user, ROLE_GROUPS.REIA_MAKE),
+    check: actsAs(user, ROLE_GROUPS.REIA_CHECK),
+    // The bank section prepares payments too (design §2).
+    pay: actsAs(user, [...ROLE_GROUPS.REIA_MAKE, 'FINANCE_USER']),
+    sapReady: !!config?.bapi?.ready,
+  };
+  const canEditGl = actsAs(user, ROLE_GROUPS.MASTERS_WRITE);
+  const [docs, setDocs] = useState([]);
+  const [version, setVersion] = useState(0);
+  const [pop, setPop] = useState(null);
+  const [detail, setDetail] = useState(null);
+  // Set when the checker opened an adjustment to adjust it, not only to read it.
+  const [reviewing, setReviewing] = useState(false);
+  const [recording, setRecording] = useState(null);
+  const [rec, setRec] = useState({ sap_doc_no: '', document_date: '', posting_date: '', fiscal_year: '' });
+  const [cancelling, setCancelling] = useState(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // One popup for the whole screen: problems, refusals, results and confirmations.
+  const popup = useMemo(() => ({
+    error: (message) => setPop({ tone: 'error', title: 'Not done', message }),
+    problems: (items) => setPop({ tone: 'error', title: 'Please fix these', items }),
+    success: (message) => setPop({ tone: 'success', title: 'Done', message }),
+    info: (title, message, tone = 'info') => setPop({ tone, title, message }),
+    confirm: (message, onYes) => setPop({ tone: 'warning', title: 'Differs from the portal', message, onYes }),
+  }), []);
+
+  const loadConfig = useCallback(() => {
+    api.reiaSapDocs.config().then(setConfig).catch(() => setConfig({ bapi: { ready: false, missing: [] }, gl_map: [] }));
+  }, []);
+  const loadDocs = useCallback(() => {
+    api.reiaSapDocs.list().then((r) => setDocs(r?.documents || [])).catch(() => setDocs([]));
+    setVersion((v) => v + 1);
+  }, []);
+  useEffect(() => { loadConfig(); loadDocs(); }, [loadConfig, loadDocs]);
+
+  // Rows still waiting on someone stay on their tab however old; the rest are capped at the 50 newest.
+  const ofTab = docs.filter((d) => d.doc_kind === tab && d.side === side && d.status !== 'CANCELLED');
+  const tabRows = [
+    ...ofTab.filter((d) => PENDING.includes(d.status)),
+    ...ofTab.filter((d) => !PENDING.includes(d.status)).slice(0, 50),
+  ];
+
+  // What a checker's step came back with, said plainly: a number only if SAP gave one.
+  function tellResult(row, what) {
+    if (!row) return;
+    if (row.status === 'POSTED') popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.`, 'success');
+    else if (row.status === 'APPROVED') popup.info(`${what} recorded`, `${row.ref_no} is approved. ${String(row.sap_message || 'SAP BAPI not connected — no document number yet').replace(/\.?\s*$/, '.')} Send it to SAP once the BAPI is connected, or record the number SAP gives.`);
+    else if (row.status === 'UNKNOWN') popup.info('No answer from SAP', `${row.ref_no}: SAP may or may not hold it. Look in SAP, then record its document number or mark it "Not in SAP".`, 'warning');
+    else if (row.status === 'FAILED') popup.error(`${row.ref_no}: SAP refused it. ${row.sap_message || ''}`);
+    else popup.success(`${row.ref_no}: ${row.status}.`);
+  }
+
+  async function step(fn, what) {
+    setBusy(true);
+    try {
+      const row = await fn();
+      tellResult(row, what);
+      loadDocs();
+      return row;
+    } catch (e) {
+      popup.error(errText(e));
+      loadDocs();
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function onAct(action, r) {
+    if (busy) return;
+    if (action === 'approve') step(() => api.reiaSapDocs.approve(r.id), 'Approval');
+    if (action === 'send') step(() => api.reiaSapDocs.send(r.id), 'Send');
+    if (action === 'notInSap') step(() => api.reiaSapDocs.notInSap(r.id), 'Not in SAP');
+    if (action === 'review') onOpen(r, { review: true });
+    if (action === 'record') {
+      setRecording(r);
+      const pd = r.posting_date || today();
+      setRec({ sap_doc_no: '', document_date: r.document_date || pd, posting_date: pd, fiscal_year: fiscalYearOf(pd) });
+    }
+    if (action === 'cancel') { setCancelling(r); setReason(''); }
+  }
+
+  async function onOpen(r, { review = false } = {}) {
+    try {
+      setDetail(await api.reiaSapDocs.get(r.id));
+      setReviewing(review);
+    } catch (e) {
+      popup.error(errText(e));
+    }
+  }
+
+  async function doRecord(e) {
+    e.preventDefault();
+    const p = [];
+    if (!/^\d{1,10}$/.test(rec.sap_doc_no.trim())) p.push({ label: 'SAP doc no.', message: 'SAP document numbers are digits, up to 10.' });
+    p.push(...problemsOf(rec, ['document_date', 'posting_date'], sideWords(recording.side)));
+    if (!/^\d{4}$/.test(rec.fiscal_year)) p.push({ label: 'Fiscal year', message: 'Fiscal year is four digits, the year the financial year starts.' });
+    if (p.length) { popup.problems(p); return; }
+    const row = await step(() => api.reiaSapDocs.record(recording.id, { ...rec, sap_doc_no: rec.sap_doc_no.trim() }), 'Record');
+    if (row) setRecording(null);
+  }
+
+  async function doCancel(e) {
+    e.preventDefault();
+    if (reason.trim().length < 5) { popup.problems([{ label: 'Reason', message: 'Say why it is cancelled (at least 5 characters).' }]); return; }
+    setBusy(true);
+    try {
+      await api.reiaSapDocs.cancel(cancelling.id, reason.trim());
+      popup.success(`${cancelling.ref_no} cancelled.`);
+      setCancelling(null);
+      loadDocs();
+    } catch (err) {
+      popup.error(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const ready = !!config?.bapi?.ready;
+  const shared = { side, setSide, rows: tabRows, user, can, onAct, onOpen, onSubmitted: loadDocs, popup };
+  const yes = pop?.onYes;
+
+  return (
+    <div style={{ fontSize: 15 }}>
+      <PageHeader
+        title="SAP Documents — REIA"
+        subtitle="Bills, debit and credit notes, adjustments and payments, each booked in SAP as its own document"
+      />
+
+      {config && (ready ? (
+        <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
+          SAP BAPI connected — Approve posts the document in SAP and shows the number SAP returns.
+        </div>
+      ) : (
+        <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
+          <strong>SAP BAPI not connected — approvals are recorded without an SAP document number until it is sent or recorded.</strong>
+          {config.bapi?.missing?.length > 0 && <div style={muted}>Not set: {config.bapi.missing.join(', ')}</div>}
+        </div>
+      ))}
+
+      <Tabs label="SAP document kinds" style={{ marginBottom: 16, flexWrap: 'wrap' }}>
+        {TABS.map((t) => <Tab key={t.key} active={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</Tab>)}
+      </Tabs>
+
+      {['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE'].includes(tab) && <BookingTab key={tab} kind={tab} {...shared} />}
+      {tab === 'ADJUSTMENT' && <AdjustmentTab {...shared} />}
+      {tab === 'PAYMENT' && <PaymentTab {...shared} />}
+      {tab === 'REGISTER' && <RegisterTab user={user} can={can} onAct={onAct} onOpen={onOpen} version={version} />}
+      {tab === 'GL' && <GlMapTab config={config} canEdit={canEditGl} onSaved={loadConfig} popup={popup} />}
+
+      <AlertPopup
+        open={!!pop}
+        tone={pop?.tone}
+        title={pop?.title}
+        message={pop?.message}
+        items={pop?.items}
+        onClose={() => setPop(null)}
+        okLabel={yes ? 'Go back' : undefined}
+        actions={yes ? <button type="button" className="btn btn-primary" onClick={() => { setPop(null); yes(); }}>Submit as typed</button> : undefined}
+      />
+
+      <Modal open={!!detail} onClose={() => setDetail(null)} title={detail ? `${detail.ref_no} — ${KIND_LABEL[detail.doc_kind] || detail.doc_kind}` : ''} width={980}>
+        {detail && (
+          <div style={{ fontSize: 15 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '6px 16px', marginBottom: 12 }}>
+              <div>Status: <Badge status={STATUS_TONE[detail.status]} label={STATUS_LABEL[detail.status] || detail.status} /></div>
+              <div>SAP doc no.: <SapNo row={detail} /></div>
+              <div>Side: {detail.side === 'CUSTOMER' ? 'Customer' : 'Vendor'} · party <span style={mono}>{detail.party_no || '—'}</span></div>
+              <div>Document date: {detail.document_date || '—'}</div>
+              <div>Posting date: {detail.posting_date || '—'}</div>
+              <div>Fiscal year: {detail.fiscal_year || '—'}</div>
+              <div>Company code: {detail.company_code || '—'}</div>
+              {detail.doc_kind === 'PAYMENT' && <div>Rebate {fmtCurrency(detail.rebate)} · LPS {fmtCurrency(detail.lps)} · bank {fmtCurrency(detail.bank_amount)}</div>}
+              {detail.billing_doc_no && <div>Billing doc: <span style={mono}>{detail.billing_doc_no}</span></div>}
+              {detail.note_doc_no && <div>Note doc: <span style={mono}>{detail.note_doc_no}</span></div>}
+              {detail.against_doc_no && <div>Against: <span style={mono}>{detail.against_doc_no}</span></div>}
+              <div>Prepared by {detail.created_by || '—'}{detail.approved_by ? ` · approved by ${detail.approved_by}` : ''}</div>
+            </div>
+            {detail.sap_message && <p><strong>SAP says:</strong> {detail.sap_message}</p>}
+            {detail.cancel_reason && <p><strong>Cancelled:</strong> {detail.cancel_reason}</p>}
+            {detail.remarks && <p><strong>Remarks:</strong> {detail.remarks}</p>}
+            {detail.doc_kind === 'ADJUSTMENT' && <AdjustmentSources detail={detail} />}
+            {detail.doc_kind !== 'ADJUSTMENT' && (detail.sources || []).length > 0 && <SourcePanels detail={detail} />}
+            {reviewing && detail.status === 'DRAFT' && can.check && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '12px 0' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  onClick={async () => { const row = await step(() => api.reiaSapDocs.approve(detail.id), 'Adjustment'); if (row) setDetail(null); }}
+                >
+                  Adjust
+                </button>
+                <span style={muted}>{can.sapReady ? 'SAP clears the bill and the note and gives the new document number.' : 'The BAPI is not connected: the adjustment is recorded as approved, without a number yet.'}</span>
+              </div>
+            )}
+            <h3 style={{ fontSize: 17 }}>GL lines</h3>
+            <GlLinesTable lines={detail.gl_lines || (() => { try { return JSON.parse(detail.gl_lines_json || '[]'); } catch { return []; } })()} />
+            {[['Request sent to SAP', detail.sap_request ?? detail.sap_request_json], ['SAP response', detail.sap_response ?? detail.sap_response_json]].map(([label, v]) => (v ? (
+              <details key={label} style={{ marginTop: 10 }}>
+                <summary style={{ cursor: 'pointer' }}>{label}</summary>
+                <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 15, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 10 }}>
+                  {typeof v === 'string' ? v : JSON.stringify(v, null, 2)}
+                </pre>
+              </details>
+            ) : null))}
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={!!recording} onClose={() => setRecording(null)} title={`Record the SAP document for ${recording?.ref_no || ''}`}>
+        <form onSubmit={doRecord} noValidate>
+          <p style={{ ...muted, marginTop: 0 }}>
+            For a document posted in SAP by hand, or one SAP holds though it did not answer. Type the number exactly as SAP shows it.
+          </p>
+          <div className="form-grid">
+            <Field label="SAP doc no." htmlFor="sd-rno" required>
+              <input id="sd-rno" inputMode="numeric" maxLength={10} value={rec.sap_doc_no} onChange={(e) => setRec((x) => ({ ...x, sap_doc_no: e.target.value }))} />
+            </Field>
+            <Field label="Fiscal year" htmlFor="sd-rfy" required>
+              <input id="sd-rfy" inputMode="numeric" maxLength={4} value={rec.fiscal_year} onChange={(e) => setRec((x) => ({ ...x, fiscal_year: e.target.value }))} />
+            </Field>
+            <Field label="Document date" htmlFor="sd-rdd" required>
+              <input id="sd-rdd" type="date" max={today()} value={rec.document_date} onChange={(e) => setRec((x) => ({ ...x, document_date: e.target.value }))} onBlur={() => { const p = problemsOf(rec, ['document_date'], sideWords(recording?.side)); if (p.length) popup.problems(p); }} />
+            </Field>
+            <Field label="Posting date" htmlFor="sd-rpd" required>
+              <input id="sd-rpd" type="date" max={today()} value={rec.posting_date} onChange={(e) => { const v = e.target.value; setRec((x) => ({ ...x, posting_date: v, fiscal_year: fiscalYearOf(v) || x.fiscal_year })); }} onBlur={() => { const p = problemsOf(rec, ['posting_date'], sideWords(recording?.side)); if (p.length) popup.problems(p); }} />
+            </Field>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Record it</button>
+            <button type="button" className="btn" onClick={() => setRecording(null)}>Close</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!cancelling} onClose={() => setCancelling(null)} title={`Cancel ${cancelling?.ref_no || ''}`}>
+        <form onSubmit={doCancel} noValidate>
+          <p style={{ ...muted, marginTop: 0 }}>
+            The row stays in the register as cancelled. A document SAP has posted cannot be cancelled here; it is reversed in SAP.
+          </p>
+          <Field label="Reason" htmlFor="sd-cr" required>
+            <textarea id="sd-cr" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} style={{ resize: 'vertical' }} />
+          </Field>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Cancel it</button>
+            <button type="button" className="btn" onClick={() => setCancelling(null)}>Keep it</button>
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

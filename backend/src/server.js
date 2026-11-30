@@ -105,6 +105,7 @@ import hydroBillingRoutes, { runReaAutoDraft, runDelhiSplitConfirmation } from '
 import thermalRoutes from './routes/thermal.js';
 import hydroDeskRoutes from './routes/hydroDesk.js';
 import reiaFinanceRoutes from './routes/reiaFinance.js';
+import reiaSapDocumentsRoutes from './routes/reiaSapDocuments.js';
 import mailRoutes from './routes/mail.js';
 import nocUpdationRoutes from './routes/nocUpdation.js';
 import clientPortfoliosRoutes from './routes/clientPortfolios.js';
@@ -333,6 +334,7 @@ app.use('/api/hydro-billing', hydroBillingRoutes);
 app.use('/api/thermal', thermalRoutes);
 app.use('/api/hydro-desk', hydroDeskRoutes);
 app.use('/api/reia-fi', reiaFinanceRoutes);
+app.use('/api/reia-sap-docs', reiaSapDocumentsRoutes);
 app.use('/api/mail', mailRoutes);
 app.use('/api/market-analytics', marketAnalyticsRoutes);
 app.use('/api/market-forecast', marketForecastRoutes);

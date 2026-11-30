@@ -1,0 +1,888 @@
+/**
+ * REIA's own SAP documents: a bill's billing document, a debit or credit
+ * note, the adjustment of a bill by a note, and a payment.
+ *
+ * What SJVN asked for ("REIA - Debit Note, Credit Note, Payment fields at
+ * Portal Level", 27-Nov-2026), and how it is built, is in
+ * docs/sap-fi-posting/REIA_SAP_Documents_Design.md. In short:
+ *
+ *   - the maker (Finance too, for a payment) fills the fields; the checker
+ *     approves, and approving sends the document to SAP through the BAPI
+ *     (services/sapBapi.js). Whoever prepared a row does not approve it.
+ *   - SAP gives the document number. Without the BAPI configured, an approved
+ *     row waits as APPROVED; the checker sends it later, or records the number
+ *     of a document posted in SAP by hand. A number is never made up here.
+ *   - the register mirrors SAP's open items: `outstanding` is what is still
+ *     open on each posted SAP document. An adjustment closes a bill and a note
+ *     and opens one item for the revised amount; a payment closes what it pays.
+ *     The portal's own receipts and notes move the portal's figures; this does
+ *     not touch them, or the same money would count twice.
+ *
+ * Every Dr/Cr line set balances before it is stored or sent (assertBalanced).
+ * A row is marked UNKNOWN before the BAPI is called, so a crash or a cut line
+ * mid-call leaves it blocked from a second send until someone says what SAP
+ * holds. Every check is run again, inside one transaction, whenever a row
+ * moves towards SAP, since bills and notes may have moved since the draft.
+ */
+import db from '../db/index.js';
+import { newId } from '../util.js';
+import { isRealDay } from './realDay.js';
+import { bapiConfig, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
+
+export const KINDS = ['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE', 'ADJUSTMENT', 'PAYMENT'];
+export const SIDES = ['VENDOR', 'CUSTOMER'];
+export const STATUSES = ['DRAFT', 'APPROVED', 'UNKNOWN', 'POSTED', 'FAILED', 'CANCELLED'];
+// A row that holds what it uses: nothing else may adjust or pay the same documents.
+const LIVE = ['DRAFT', 'APPROVED', 'UNKNOWN'];
+// Bills that have gone out (or come in and been accepted), so SAP may book them.
+export const BOOKABLE_BILL_STATUSES = ['APPROVED', 'SENT', 'PARTIALLY_PAID', 'PAID', 'DISPUTED'];
+const BOOKABLE_NOTE_STATUSES = ['ISSUED', 'SETTLED'];
+const NOTE_TYPE = { DEBIT_NOTE: 'DEBIT', CREDIT_NOTE: 'CREDIT' };
+const KIND_LABEL = {
+  BILL: 'bill', DEBIT_NOTE: 'debit note', CREDIT_NOTE: 'credit note', ADJUSTMENT: 'adjustment', PAYMENT: 'payment',
+};
+const NOT_CONNECTED = 'SAP BAPI not connected — no document number yet';
+// Written on a row the moment it goes to SAP, and replaced by SAP's answer.
+const SENDING = 'Sending to SAP; no answer recorded yet';
+// How long a row may still be waiting on its BAPI call: the call's own limit and a margin.
+const IN_FLIGHT_SECONDS = Math.ceil(TIMEOUT_MS / 1000) + 30;
+export const RECON = { CUSTOMER: '320415', VENDOR: '410005' };
+
+// A REIA bill: not a deviation-pool bill and not a hydro or thermal station's.
+const REIA_BILL_SQL = `i.invoice_no NOT LIKE 'DSM-%' AND UPPER(COALESCE(c.project_type, '')) NOT IN ('HYDRO', 'THERMAL')`;
+
+function bad(message, status = 400) {
+  return Object.assign(new Error(message), { status });
+}
+
+const money = (v) => Math.round(Number(v) * 100) / 100;
+const paise = (v) => Math.round(Number(v) * 100);
+
+/** Today in India, YYYY-MM-DD. */
+export function todayIst() {
+  return new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+}
+
+/** SAP's fiscal year for a posting date: the Indian FY's start year (Apr-2026..Mar-2027 → 2026). */
+export function fiscalYearOf(date) {
+  const y = Number(String(date).slice(0, 4));
+  const m = Number(String(date).slice(5, 7));
+  return String(m >= 4 ? y : y - 1);
+}
+
+const fyLabel = (fy) => `${fy}-${String((Number(fy) + 1) % 100).padStart(2, '0')}`;
+
+function nextRefNo(fy) {
+  const prefix = `SDOC/${fyLabel(fy)}/`;
+  const last = db.prepare(`
+    SELECT ref_no FROM reia_sap_documents WHERE ref_no LIKE ? ORDER BY ref_no DESC LIMIT 1
+  `).get(`${prefix}%`);
+  const n = last ? Number(last.ref_no.slice(prefix.length)) + 1 : 1;
+  return `${prefix}${String(n).padStart(6, '0')}`;
+}
+
+/**
+ * An SAP number (document BELNR, vendor LIFNR, customer KUNNR) in one form.
+ * SAP keeps a number of digits padded to 10 with leading zeros and shows it
+ * without them, so '0100000001' and '100000001' are one document. The
+ * register keeps them without the zeros; the BAPI request pads them again.
+ */
+export function sapNo(v) {
+  const s = String(v ?? '').trim().toUpperCase();
+  if (!/^\d+$/.test(s)) return s;
+  return s.replace(/^0+/, '') || '0';
+}
+
+/** The register reference as SAP's REF_DOC_NO takes it: letters and digits, 16 at most. */
+export const sapRef = (refNo) => String(refNo).replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+
+// ── The TMG ───────────────────────────────────────────────────────────────
+
+export function glMapRows() {
+  return db.prepare('SELECT * FROM reia_sap_gl_map ORDER BY side, gl_type').all();
+}
+
+function glAccounts() {
+  const map = {};
+  for (const r of db.prepare('SELECT * FROM reia_sap_gl_map WHERE active = 1').all()) map[r.gl_type] = r;
+  return map;
+}
+
+export function updateGlMap(id, { gl_code, active }, user) {
+  const row = db.prepare('SELECT * FROM reia_sap_gl_map WHERE id = ?').get(id);
+  if (!row) throw bad('GL map row not found', 404);
+  const code = gl_code === undefined ? row.gl_code : String(gl_code).trim();
+  if (!/^\d{6,10}$/.test(code)) throw bad('GL code is 6 to 10 digits');
+  const on = active === undefined ? row.active : (active === true || active === 1 || active === '1' ? 1 : (active === false || active === 0 || active === '0' ? 0 : null));
+  if (on === null) throw bad('active is true or false');
+  db.prepare(`
+    UPDATE reia_sap_gl_map SET gl_code = ?, active = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ?
+  `).run(code, on, user?.name || null, id);
+  return { before: row, after: db.prepare('SELECT * FROM reia_sap_gl_map WHERE id = ?').get(id) };
+}
+
+export function sapConfigView() {
+  const { ready, missing } = bapiConfig();
+  return { bapi: { ready, missing }, gl_map: glMapRows(), doc_types: docTypes(), recon: { ...RECON, ...reconFromMap() } };
+}
+
+function reconFromMap() {
+  const out = {};
+  for (const r of db.prepare("SELECT gl_type, gl_code FROM reia_sap_gl_map WHERE gl_type IN ('RECON_CUSTOMER','RECON_VENDOR')").all()) {
+    out[r.gl_type === 'RECON_CUSTOMER' ? 'CUSTOMER' : 'VENDOR'] = r.gl_code;
+  }
+  return out;
+}
+
+// ── GL lines ──────────────────────────────────────────────────────────────
+
+/**
+ * The Dr/Cr lines of one document (design §5). `party` lines are the vendor
+ * or customer account itself, with its reconciliation GL shown beside it.
+ * Zero lines are left out.
+ */
+export function buildGlLines({ kind, side, partyNo, amount = 0, rebate = 0, lps = 0, bank = 0, bill = null, note = null, againstText = '' }) {
+  const gl = glAccounts();
+  const need = (type) => {
+    const r = gl[type];
+    if (!r) throw bad(`The TMG has no active GL for ${type}; a platform admin sets it on the GL map tab`);
+    return r;
+  };
+  const recon = need(side === 'VENDOR' ? 'RECON_VENDOR' : 'RECON_CUSTOMER');
+  const lines = [];
+  const glLine = (drCr, type, amt, text) => {
+    const r = need(type);
+    lines.push({ dr_cr: drCr, account_type: 'GL', gl_type: type, gl_code: r.gl_code, plant: r.plant, party_no: null, recon_gl: null, label: r.label, amount: money(amt), text });
+  };
+  const partyLine = (drCr, amt, text) => {
+    lines.push({ dr_cr: drCr, account_type: side, gl_type: side === 'VENDOR' ? 'RECON_VENDOR' : 'RECON_CUSTOMER', gl_code: recon.gl_code, plant: null, party_no: partyNo, recon_gl: recon.gl_code, label: `${side === 'VENDOR' ? 'Vendor' : 'Customer'} ${partyNo}`, amount: money(amt), text });
+  };
+  const V = side === 'VENDOR';
+  // Dr/Cr as the vendor side has it; the customer side is its mirror.
+  const flip = (d) => (V ? d : (d === 'DR' ? 'CR' : 'DR'));
+
+  if (kind === 'BILL' || kind === 'DEBIT_NOTE') {
+    const what = kind === 'BILL' ? 'Bill' : 'Debit note';
+    if (V) { glLine('DR', 'PURCHASE', amount, `${what} REIA Purchase`); partyLine('CR', amount, what); } else { partyLine('DR', amount, what); glLine('CR', 'SALES', amount, `${what} REIA Sales`); }
+  } else if (kind === 'CREDIT_NOTE') {
+    if (V) { partyLine('DR', amount, 'Credit note'); glLine('CR', 'PURCHASE', amount, 'Credit note REIA Purchase'); } else { glLine('DR', 'SALES', amount, 'Credit note REIA Sales'); partyLine('CR', amount, 'Credit note'); }
+  } else if (kind === 'ADJUSTMENT') {
+    partyLine(flip('DR'), bill.outstanding, `Clear billing doc ${bill.sap_doc_no}`);
+    if (note.doc_kind === 'CREDIT_NOTE') partyLine(flip('CR'), note.outstanding, `Clear credit note ${note.sap_doc_no}`);
+    else partyLine(flip('DR'), note.outstanding, `Clear debit note ${note.sap_doc_no}`);
+    partyLine(flip('CR'), amount, 'Revised outstanding');
+  } else if (kind === 'PAYMENT') {
+    if (V) {
+      partyLine('DR', amount, `Payment against ${againstText}`);
+      glLine('DR', 'LPS_VENDOR', lps, 'Late payment surcharge');
+      glLine('CR', 'REBATE_VENDOR', rebate, 'Rebate');
+      glLine('CR', 'BANK_OUT', bank, 'Paid from bank');
+    } else {
+      glLine('DR', 'BANK_IN', bank, 'Received in bank');
+      glLine('DR', 'REBATE_CUSTOMER', rebate, 'Rebate');
+      partyLine('CR', amount, `Payment against ${againstText}`);
+      glLine('CR', 'LPS_CUSTOMER', lps, 'Late payment surcharge');
+    }
+  } else {
+    throw bad(`Unknown document kind ${kind}`);
+  }
+  const kept = lines.filter((l) => paise(l.amount) !== 0).map((l, i) => ({ item_no: i + 1, ...l }));
+  assertBalanced(kept);
+  return kept;
+}
+
+/** Debits equal credits to the paisa, or nothing is stored or sent. */
+export function assertBalanced(lines) {
+  const dr = lines.filter((l) => l.dr_cr === 'DR').reduce((s, l) => s + paise(l.amount), 0);
+  const cr = lines.filter((l) => l.dr_cr === 'CR').reduce((s, l) => s + paise(l.amount), 0);
+  if (dr !== cr || !lines.length) {
+    throw bad(`The document does not balance: Dr ${dr / 100} against Cr ${cr / 100}`, 500);
+  }
+}
+
+// ── Reading the register ──────────────────────────────────────────────────
+
+const SELECT_DOC = `
+  SELECT d.*, e.name AS entity_name, i.invoice_no, n.note_no, c.contract_no
+  FROM reia_sap_documents d
+  LEFT JOIN entities e ON e.id = d.entity_id
+  LEFT JOIN invoices i ON i.id = d.invoice_id
+  LEFT JOIN debit_credit_notes n ON n.id = d.note_id
+  LEFT JOIN contracts c ON c.id = d.contract_id
+`;
+
+const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } catch { return fallback; } };
+
+function decorate(row, { full = false } = {}) {
+  if (!row) return null;
+  const { gl_lines_json, sap_request_json, sap_response_json, source_doc_ids, ...rest } = row;
+  const out = { ...rest, source_doc_ids: parse(source_doc_ids, []), gl_lines: parse(gl_lines_json, []) };
+  if (full) {
+    out.sap_request = parse(sap_request_json, null);
+    out.sap_response = parse(sap_response_json, null);
+  }
+  return out;
+}
+
+const rawDoc = (id) => db.prepare('SELECT * FROM reia_sap_documents WHERE id = ?').get(id);
+
+export function getDocument(id) {
+  const row = db.prepare(`${SELECT_DOC} WHERE d.id = ?`).get(id);
+  if (!row) return null;
+  const doc = decorate(row, { full: true });
+  doc.sources = doc.source_doc_ids.map((sid) => decorate(db.prepare(`${SELECT_DOC} WHERE d.id = ?`).get(sid))).filter(Boolean);
+  doc.invoice_pdf = doc.invoice_id ? `/api/invoices/${doc.invoice_id}/pdf` : null;
+  doc.note_pdf = doc.note_id ? `/api/notes/${doc.note_id}/pdf` : null;
+  return doc;
+}
+
+export function listDocuments({ kind, side, status, q } = {}) {
+  const where = [];
+  const args = [];
+  if (kind) { where.push('d.doc_kind = ?'); args.push(kind); }
+  if (side) { where.push('d.side = ?'); args.push(side); }
+  if (q) {
+    where.push(`(d.ref_no LIKE ? OR d.sap_doc_no LIKE ? OR d.party_no LIKE ? OR e.name LIKE ? OR i.invoice_no LIKE ? OR n.note_no LIKE ?
+      OR d.billing_doc_no LIKE ? OR d.note_doc_no LIKE ? OR d.against_doc_no LIKE ?)`);
+    const like = `%${q}%`;
+    args.push(like, like, like, like, like, like, like, like, like);
+  }
+  const base = db.prepare(`${SELECT_DOC} ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY d.created_at DESC, d.ref_no DESC`).all(...args);
+  const by_status = Object.fromEntries(STATUSES.map((s) => [s, 0]));
+  for (const r of base) by_status[r.status] += 1;
+  const rows = status ? base.filter((r) => r.status === status) : base;
+  return { documents: rows.map((r) => decorate(r)), summary: { by_status } };
+}
+
+/** Live adjustments and payments that use a register row (other than `exceptId`). */
+function liveUsers(docId, exceptId) {
+  return db.prepare(`
+    SELECT d.id, d.ref_no, d.doc_kind, d.status FROM reia_sap_documents d, json_each(COALESCE(d.source_doc_ids, '[]')) j
+    WHERE d.doc_kind IN ('ADJUSTMENT','PAYMENT') AND d.status IN (${LIVE.map(() => '?').join(',')})
+      AND j.value = ? AND d.id <> ?
+  `).all(...LIVE, docId, exceptId || '');
+}
+
+/** Posted debit and credit notes of a portal bill still waiting to be adjusted. */
+function unadjustedNotes(invoiceId, side) {
+  if (!invoiceId) return [];
+  return db.prepare(`
+    SELECT id, ref_no, doc_kind, sap_doc_no, fiscal_year, outstanding FROM reia_sap_documents
+    WHERE invoice_id = ? AND side = ? AND doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND status = 'POSTED' AND outstanding > 0
+    ORDER BY posted_at
+  `).all(invoiceId, side);
+}
+
+/** Posted rows carrying an SAP document number, on one side, of the kinds given. */
+function postedByNo(docNo, side, kinds, fy) {
+  const no = sapNo(docNo);
+  if (!no) return [];
+  return db.prepare(`
+    SELECT * FROM reia_sap_documents
+    WHERE sap_doc_no = ? AND side = ? AND status = 'POSTED' AND doc_kind IN (${kinds.map(() => '?').join(',')})
+      ${fy ? 'AND fiscal_year = ?' : ''}
+    ORDER BY fiscal_year DESC
+  `).all(no, side, ...kinds, ...(fy ? [String(fy)] : []));
+}
+
+function onePosted(docNo, side, kinds, fy, what) {
+  if (!String(docNo || '').trim()) throw bad(`Enter the ${what} doc. no.`);
+  const rows = postedByNo(docNo, side, kinds, fy);
+  if (!rows.length) {
+    const any = db.prepare('SELECT doc_kind, side, status FROM reia_sap_documents WHERE sap_doc_no = ?').get(sapNo(docNo));
+    if (any && any.side !== side) throw bad(`SAP doc ${docNo} is on the ${any.side.toLowerCase()} side, not the ${side.toLowerCase()} side`);
+    if (any && !kinds.includes(any.doc_kind)) throw bad(`SAP doc ${docNo} is a ${KIND_LABEL[any.doc_kind]}, not a ${what}`);
+    throw bad(`No posted ${what} with SAP doc no. ${docNo} on the ${side.toLowerCase()} side`);
+  }
+  if (rows.length > 1) throw bad(`SAP doc no. ${docNo} is posted in more than one fiscal year (${rows.map((r) => r.fiscal_year).join(', ')}); give the year`);
+  return rows[0];
+}
+
+/**
+ * What the portal knows about an SAP document number: the register row, its
+ * bill and note papers, and what stops it being paid.
+ */
+export function lookupDocument({ doc_no, side, fiscal_year }) {
+  if (!SIDES.includes(side)) throw bad('side is VENDOR or CUSTOMER');
+  const rows = postedByNo(doc_no, side, KINDS, fiscal_year);
+  if (!rows.length) throw bad(`No posted document with SAP doc no. ${doc_no} on the ${side.toLowerCase()} side`, 404);
+  if (rows.length > 1) throw bad(`SAP doc no. ${doc_no} is posted in more than one fiscal year (${rows.map((r) => r.fiscal_year).join(', ')}); give the year`);
+  const doc = getDocument(rows[0].id);
+  const inv = doc.invoice_id ? db.prepare('SELECT id, invoice_no, total_amount, rebate, lps, due_date, status FROM invoices WHERE id = ?').get(doc.invoice_id) : null;
+  const blockers = ['BILL', 'ADJUSTMENT'].includes(doc.doc_kind) ? unadjustedNotes(doc.invoice_id, side) : [];
+  return {
+    document: doc,
+    outstanding: doc.outstanding,
+    entity: doc.entity_id ? db.prepare('SELECT id, name, entity_type, sap_vendor_no, sap_customer_no FROM entities WHERE id = ?').get(doc.entity_id) : null,
+    invoice_pdf: doc.invoice_pdf,
+    note_pdf: doc.note_pdf,
+    portal: inv ? { invoice_no: inv.invoice_no, total_amount: inv.total_amount, rebate: inv.rebate || 0, lps: inv.lps || 0, due_date: inv.due_date, status: inv.status } : null,
+    in_use_by: liveUsers(doc.id, null),
+    blockers,
+  };
+}
+
+/** Portal bills and notes that may be booked in SAP, for the entry tabs. */
+export function candidates({ kind, side }) {
+  if (!['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE'].includes(kind)) throw bad('kind is BILL, DEBIT_NOTE or CREDIT_NOTE');
+  if (!SIDES.includes(side)) throw bad('side is VENDOR or CUSTOMER');
+  const direction = side === 'VENDOR' ? 'SELLER_TO_SJVN' : 'SJVN_TO_BUYER';
+  const partyCol = side === 'VENDOR' ? 'sap_vendor_no' : 'sap_customer_no';
+  const entityJoin = side === 'VENDOR' ? 'c.seller_id' : 'c.buyer_id';
+  const live = `status IN (${LIVE.map((s) => `'${s}'`).join(',')}, 'POSTED')`;
+  if (kind === 'BILL') {
+    return {
+      items: db.prepare(`
+        SELECT i.id AS invoice_id, i.invoice_no AS doc_no, e.id AS entity_id, e.name AS entity_name,
+               i.total_amount AS amount, substr(COALESCE(i.issued_at, i.created_at), 1, 10) AS document_date,
+               e.${partyCol} AS party_no, i.status AS portal_status, i.billing_period,
+               (SELECT ref_no FROM reia_sap_documents WHERE invoice_id = i.id AND doc_kind = 'BILL' AND ${live} LIMIT 1) AS booked_ref
+        FROM invoices i
+        JOIN contracts c ON c.id = i.contract_id
+        LEFT JOIN entities e ON e.id = ${entityJoin}
+        WHERE i.direction = ? AND i.status IN (${BOOKABLE_BILL_STATUSES.map(() => '?').join(',')}) AND ${REIA_BILL_SQL}
+        ORDER BY i.created_at DESC
+      `).all(direction, ...BOOKABLE_BILL_STATUSES),
+    };
+  }
+  return {
+    items: db.prepare(`
+      SELECT n.id AS note_id, n.note_no AS doc_no, n.invoice_id, i.invoice_no, e.id AS entity_id, e.name AS entity_name,
+             n.amount, COALESCE(n.issued_date, substr(n.created_at, 1, 10)) AS document_date,
+             e.${partyCol} AS party_no, n.status AS portal_status,
+             (SELECT ref_no FROM reia_sap_documents WHERE note_id = n.id AND doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND ${live} LIMIT 1) AS booked_ref,
+             (SELECT sap_doc_no FROM reia_sap_documents WHERE invoice_id = n.invoice_id AND doc_kind = 'BILL' AND status = 'POSTED' LIMIT 1) AS bill_sap_doc_no
+      FROM debit_credit_notes n
+      JOIN invoices i ON i.id = n.invoice_id
+      JOIN contracts c ON c.id = i.contract_id
+      LEFT JOIN entities e ON e.id = ${entityJoin}
+      WHERE n.note_type = ? AND n.status IN (${BOOKABLE_NOTE_STATUSES.map(() => '?').join(',')}) AND i.direction = ? AND ${REIA_BILL_SQL}
+      ORDER BY n.created_at DESC
+    `).all(NOTE_TYPE[kind], ...BOOKABLE_NOTE_STATUSES, direction),
+  };
+}
+
+// ── Checks ────────────────────────────────────────────────────────────────
+
+function partyNo(v, side, { required = true } = {}) {
+  const s = String(v ?? '').trim();
+  if (!s) {
+    if (required) throw bad(`Enter the ${side === 'VENDOR' ? 'Vendor' : 'Customer'} No.`);
+    return null;
+  }
+  if (!/^\d{1,10}$/.test(s)) throw bad(`${side === 'VENDOR' ? 'Vendor' : 'Customer'} No. is SAP's number: digits only, at most 10`);
+  return sapNo(s);
+}
+
+function amountOf(v, what, { allowZero = false } = {}) {
+  if (v === '' || v === null || v === undefined) return 0;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw bad(`${what} must be a number`);
+  if (n < 0) throw bad(`${what} cannot be negative`);
+  if (!allowZero && paise(n) === 0) throw bad(`${what} must be more than zero`);
+  return money(n);
+}
+
+function checkDates(documentDate, postingDate) {
+  const today = todayIst();
+  for (const [v, what] of [[documentDate, 'Document date'], [postingDate, 'Posting date']]) {
+    if (!isRealDay(v)) throw bad(`${what} must be a real date, YYYY-MM-DD`);
+    if (v > today) throw bad(`${what} ${v} is in the future`);
+  }
+  if (documentDate > postingDate) throw bad('Document date cannot be after the posting date');
+}
+
+function reiaBill(invoiceId) {
+  const inv = db.prepare(`
+    SELECT i.*, c.seller_id, c.buyer_id, c.project_type, c.contract_no FROM invoices i
+    LEFT JOIN contracts c ON c.id = i.contract_id WHERE i.id = ?
+  `).get(invoiceId);
+  if (!inv) throw bad('Portal bill not found', 404);
+  if (String(inv.invoice_no || '').startsWith('DSM-') || ['HYDRO', 'THERMAL'].includes(String(inv.project_type || '').toUpperCase())) {
+    throw bad(`${inv.invoice_no} is not a REIA bill`);
+  }
+  return inv;
+}
+
+const sideOfBill = (inv) => (inv.direction === 'SELLER_TO_SJVN' ? 'VENDOR' : 'CUSTOMER');
+const partyOfBill = (inv) => (inv.direction === 'SELLER_TO_SJVN' ? inv.seller_id : inv.buyer_id);
+const dayOf = (v) => (v ? String(v).slice(0, 10) : null);
+
+/**
+ * Check a document and work out what it books, as of now.
+ *
+ * `input` is a request body for a new draft, or a stored row being checked
+ * again (then its sources are read by register id, not by number). `selfId`
+ * is the row itself, so its own hold on its sources is not counted against it.
+ * Returns the columns to store and the effect posting it will have.
+ */
+export function planDocument(input, { selfId = null } = {}) {
+  const kind = String(input.doc_kind || '').toUpperCase();
+  if (!KINDS.includes(kind)) throw bad('Document kind is BILL, DEBIT_NOTE, CREDIT_NOTE, ADJUSTMENT or PAYMENT');
+  const side = String(input.side || '').toUpperCase();
+  if (!SIDES.includes(side)) throw bad('Choose Vendor or Customer');
+  const stored = Boolean(selfId);
+  const storedSources = stored ? parse(input.source_doc_ids, []) : null;
+
+  const out = {
+    doc_kind: kind, side, party_no: null, entity_id: input.entity_id || null, contract_id: null,
+    invoice_id: null, note_id: null, amount: 0, rebate: 0, lps: 0, bank_amount: null,
+    billing_doc_no: null, note_doc_no: null, against_doc_no: null, source_doc_ids: [],
+    close_ids: [], outstanding: 0, document_date: null, posting_date: null, gl_lines: [], sources: [],
+  };
+  let portalDate = null;
+
+  if (kind === 'BILL' || kind === 'DEBIT_NOTE' || kind === 'CREDIT_NOTE') {
+    let inv = null;
+    if (kind !== 'BILL' && input.note_id) {
+      const note = db.prepare('SELECT * FROM debit_credit_notes WHERE id = ?').get(input.note_id);
+      if (!note) throw bad('Portal note not found', 404);
+      if (note.note_type !== NOTE_TYPE[kind]) throw bad(`${note.note_no} is a ${note.note_type.toLowerCase()} note, not a ${KIND_LABEL[kind]}`);
+      if (!BOOKABLE_NOTE_STATUSES.includes(note.status)) throw bad(`${note.note_no} is ${note.status.toLowerCase()}; only an issued note is booked in SAP`);
+      if (input.invoice_id && input.invoice_id !== note.invoice_id) throw bad(`${note.note_no} is a note on another bill`);
+      inv = reiaBill(note.invoice_id);
+      const other = db.prepare(`
+        SELECT ref_no FROM reia_sap_documents WHERE note_id = ? AND doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE')
+          AND status NOT IN ('CANCELLED','FAILED') AND id <> ?
+      `).get(note.id, selfId || '');
+      if (other) throw bad(`${note.note_no} is already on ${other.ref_no}`, 409);
+      out.note_id = note.id;
+      out.amount = input.amount === undefined || input.amount === '' || input.amount === null ? money(note.amount) : amountOf(input.amount, 'Amount');
+      portalDate = note.issued_date || dayOf(note.created_at);
+    } else if (input.invoice_id) {
+      inv = reiaBill(input.invoice_id);
+      if (kind === 'BILL') {
+        if (!BOOKABLE_BILL_STATUSES.includes(inv.status)) throw bad(`${inv.invoice_no} is ${inv.status.toLowerCase().replace(/_/g, ' ')}; only an issued bill is booked in SAP`);
+        const other = db.prepare(`
+          SELECT ref_no FROM reia_sap_documents WHERE invoice_id = ? AND doc_kind = 'BILL'
+            AND status NOT IN ('CANCELLED','FAILED') AND id <> ?
+        `).get(inv.id, selfId || '');
+        if (other) throw bad(`${inv.invoice_no} is already booked on ${other.ref_no}`, 409);
+        out.amount = input.amount === undefined || input.amount === '' || input.amount === null ? money(inv.total_amount) : amountOf(input.amount, 'Amount');
+        portalDate = dayOf(inv.issued_at || inv.created_at);
+      } else {
+        out.amount = amountOf(input.amount, 'Amount');
+      }
+    } else if (kind === 'BILL') {
+      throw bad('Choose the portal bill whose billing document this is');
+    } else {
+      out.amount = amountOf(input.amount, 'Amount');
+    }
+    if (inv) {
+      if (sideOfBill(inv) !== side) throw bad(`${inv.invoice_no} is a ${sideOfBill(inv).toLowerCase()} bill, not a ${side.toLowerCase()} one`);
+      out.invoice_id = inv.id;
+      out.contract_id = inv.contract_id;
+      out.entity_id = partyOfBill(inv) || out.entity_id;
+    }
+    if (out.entity_id && !db.prepare('SELECT 1 FROM entities WHERE id = ?').get(out.entity_id)) throw bad('Counterparty not found', 404);
+    // Left blank, the party's number is the one it was last posted under.
+    const remembered = out.entity_id
+      ? db.prepare(`SELECT ${side === 'VENDOR' ? 'sap_vendor_no' : 'sap_customer_no'} AS no FROM entities WHERE id = ?`).get(out.entity_id)?.no
+      : null;
+    out.party_no = partyNo(String(input.party_no ?? '').trim() || remembered, side);
+    if (out.amount <= 0) throw bad('Amount must be more than zero');
+    out.outstanding = out.amount;
+    out.gl_lines = buildGlLines({ kind, side, partyNo: out.party_no, amount: out.amount });
+  } else if (kind === 'ADJUSTMENT') {
+    let bill;
+    let note;
+    if (stored) {
+      [bill, note] = storedSources.map((id) => rawDoc(id));
+      if (!bill || !note) throw bad('A document this adjustment uses is no longer in the register', 409);
+      if (bill.status !== 'POSTED' || note.status !== 'POSTED') throw bad('A document this adjustment uses is no longer posted', 409);
+    } else {
+      bill = onePosted(input.billing_doc_no, side, ['BILL', 'ADJUSTMENT'], input.billing_doc_fy, 'billing');
+      note = onePosted(input.note_doc_no, side, ['DEBIT_NOTE', 'CREDIT_NOTE'], input.note_doc_fy, 'debit/credit note');
+    }
+    if (bill.side !== side || note.side !== side) throw bad('The billing doc and the note are on different sides');
+    if (paise(bill.outstanding) <= 0) throw bad(`Billing doc ${bill.sap_doc_no} has nothing outstanding`);
+    if (paise(note.outstanding) <= 0) throw bad(`${KIND_LABEL[note.doc_kind]} ${note.sap_doc_no} is already adjusted`);
+    if (bill.party_no !== note.party_no) throw bad(`The billing doc is for ${side === 'VENDOR' ? 'vendor' : 'customer'} ${bill.party_no} and the note for ${note.party_no}`);
+    const typed = partyNo(input.party_no, side, { required: false });
+    if (typed && typed !== bill.party_no) throw bad(`${side === 'VENDOR' ? 'Vendor' : 'Customer'} No. ${typed} is not the party of billing doc ${bill.sap_doc_no} (${bill.party_no})`);
+    if (bill.invoice_id && note.invoice_id && bill.invoice_id !== note.invoice_id) {
+      const nb = db.prepare('SELECT invoice_no FROM invoices WHERE id = ?').get(note.invoice_id)?.invoice_no;
+      const bb = db.prepare('SELECT invoice_no FROM invoices WHERE id = ?').get(bill.invoice_id)?.invoice_no;
+      throw bad(`${KIND_LABEL[note.doc_kind]} ${note.sap_doc_no} is on bill ${nb || note.invoice_id}, not on ${bb || bill.invoice_id}`);
+    }
+    for (const d of [bill, note]) {
+      const users = liveUsers(d.id, selfId);
+      if (users.length) throw bad(`SAP doc ${d.sap_doc_no} is already used by ${users[0].ref_no} (${users[0].status.toLowerCase()})`, 409);
+    }
+    const revised = note.doc_kind === 'DEBIT_NOTE'
+      ? (paise(bill.outstanding) + paise(note.outstanding)) / 100
+      : (paise(bill.outstanding) - paise(note.outstanding)) / 100;
+    if (revised < 0) throw bad(`Credit note ${note.sap_doc_no} (${money(note.outstanding)}) is more than what billing doc ${bill.sap_doc_no} has outstanding (${money(bill.outstanding)})`);
+    Object.assign(out, {
+      party_no: bill.party_no, entity_id: bill.entity_id || note.entity_id, contract_id: bill.contract_id || note.contract_id,
+      invoice_id: bill.invoice_id || note.invoice_id, amount: money(revised), billing_doc_no: bill.sap_doc_no,
+      note_doc_no: note.sap_doc_no, source_doc_ids: [bill.id, note.id], close_ids: [bill.id, note.id], outstanding: money(revised),
+      sources: [bill, note],
+    });
+    out.gl_lines = buildGlLines({ kind, side, partyNo: bill.party_no, amount: revised, bill, note });
+  } else {
+    let against;
+    if (stored) {
+      against = rawDoc(storedSources[0]);
+      if (!against || against.status !== 'POSTED') throw bad('The document this payment is against is no longer posted', 409);
+    } else {
+      against = onePosted(input.against_doc_no, side, ['BILL', 'DEBIT_NOTE', 'ADJUSTMENT'], input.against_doc_fy, 'document');
+    }
+    if (against.side !== side) throw bad(`SAP doc ${against.sap_doc_no} is on the other side`);
+    if (paise(against.outstanding) <= 0) throw bad(`SAP doc ${against.sap_doc_no} has nothing outstanding`);
+    const typed = partyNo(input.party_no, side, { required: false });
+    if (typed && typed !== against.party_no) throw bad(`${side === 'VENDOR' ? 'Vendor' : 'Customer'} No. ${typed} is not the party of SAP doc ${against.sap_doc_no} (${against.party_no})`);
+    const users = liveUsers(against.id, selfId);
+    if (users.length) throw bad(`SAP doc ${against.sap_doc_no} is already used by ${users[0].ref_no} (${users[0].status.toLowerCase()})`, 409);
+    if (['BILL', 'ADJUSTMENT'].includes(against.doc_kind)) {
+      const waiting = unadjustedNotes(against.invoice_id, side);
+      if (waiting.length) {
+        const w = waiting[0];
+        throw bad(`Adjust ${w.doc_kind === 'CREDIT_NOTE' ? 'CN' : 'DN'} ${w.sap_doc_no} against this bill first: payment goes on the revised outstanding`, 409);
+      }
+    }
+    const outstanding = money(against.outstanding);
+    const rebate = amountOf(input.rebate, 'Rebate', { allowZero: true });
+    const lps = amountOf(input.lps, 'Late payment surcharge', { allowZero: true });
+    if (paise(rebate) > paise(outstanding)) throw bad(`Rebate ${rebate} is more than the outstanding ${outstanding}`);
+    const bank = (paise(outstanding) - paise(rebate) + paise(lps)) / 100;
+    Object.assign(out, {
+      party_no: against.party_no, entity_id: against.entity_id, contract_id: against.contract_id, invoice_id: against.invoice_id,
+      amount: outstanding, rebate, lps, bank_amount: money(bank), against_doc_no: against.sap_doc_no,
+      source_doc_ids: [against.id], close_ids: [against.id], outstanding: 0, sources: [against],
+    });
+    out.gl_lines = buildGlLines({ kind, side, partyNo: against.party_no, amount: outstanding, rebate, lps, bank, againstText: `${against.sap_doc_no}/${against.fiscal_year}` });
+  }
+
+  out.posting_date = input.posting_date || todayIst();
+  out.document_date = input.document_date || portalDate || out.posting_date;
+  checkDates(out.document_date, out.posting_date);
+  return out;
+}
+
+/** The fields a re-check compares against what was stored: what SAP would book. */
+const fingerprint = (p) => JSON.stringify({
+  party_no: p.party_no, amount: money(p.amount), rebate: money(p.rebate || 0), lps: money(p.lps || 0),
+  bank_amount: p.bank_amount === null || p.bank_amount === undefined ? null : money(p.bank_amount),
+  source_doc_ids: Array.isArray(p.source_doc_ids) ? p.source_doc_ids : parse(p.source_doc_ids, []),
+  gl_lines: Array.isArray(p.gl_lines) ? p.gl_lines : parse(p.gl_lines_json, []),
+});
+
+/** Check a stored row again, as of now; refused if what it books has moved. */
+function recheck(row, dates = {}) {
+  const plan = planDocument({ ...row, ...dates }, { selfId: row.id });
+  if (fingerprint(plan) !== fingerprint(row)) {
+    throw bad(`${row.ref_no}'s figures have moved since it was prepared; cancel it and prepare it again`, 409);
+  }
+  return plan;
+}
+
+// ── Writing ───────────────────────────────────────────────────────────────
+
+export function createDraft(body, user) {
+  const role = user?.role;
+  const kind = String(body.doc_kind || '').toUpperCase();
+  if (role === 'FINANCE_USER' && kind !== 'PAYMENT') throw bad('Finance prepares payments; bills, notes and adjustments are the REIA maker\'s', 403);
+  return db.transaction(() => {
+    const p = planDocument(body);
+    const id = newId('SDOC');
+    const fy = fiscalYearOf(p.posting_date);
+    const refNo = nextRefNo(fy);
+    db.prepare(`
+      INSERT INTO reia_sap_documents (
+        id, ref_no, doc_kind, side, party_no, entity_id, contract_id, invoice_id, note_id, amount, rebate, lps, bank_amount,
+        billing_doc_no, note_doc_no, against_doc_no, source_doc_ids, outstanding, gl_lines_json, company_code,
+        document_date, posting_date, fiscal_year, status, remarks, created_by, created_by_id
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)
+    `).run(
+      id, refNo, p.doc_kind, p.side, p.party_no, p.entity_id, p.contract_id, p.invoice_id, p.note_id, p.amount, p.rebate, p.lps,
+      p.bank_amount, p.billing_doc_no, p.note_doc_no, p.against_doc_no, JSON.stringify(p.source_doc_ids), JSON.stringify(p.gl_lines),
+      companyCode(), p.document_date, p.posting_date, fy, body.remarks ? String(body.remarks).slice(0, 500) : null,
+      user?.name || null, user?.id || null,
+    );
+    return getDocument(id);
+  })();
+}
+
+function companyCode() {
+  return db.prepare("SELECT company_code FROM reia_sap_gl_map WHERE gl_type = 'PURCHASE'").get()?.company_code || '1000';
+}
+
+function mustBe(row, statuses, verb) {
+  if (!row) throw bad('Document not found', 404);
+  if (!statuses.includes(row.status)) {
+    throw bad(`${row.ref_no} is ${row.status.toLowerCase()}; only a ${statuses.map((s) => s.toLowerCase()).join(' or ')} document can be ${verb}`, 409);
+  }
+}
+
+function notThePreparer(row, user, verb) {
+  if (row.created_by_id && user?.id && row.created_by_id === user.id) {
+    throw bad(`You prepared ${row.ref_no}, so someone else ${verb} it.`, 403);
+  }
+}
+
+/**
+ * A posted document's effect on the register: it is open, and what it used is
+ * closed. Only a row still in one of the `from` statuses is posted; if it has
+ * moved on (someone else settled it meanwhile) nothing is written and this
+ * returns false.
+ */
+function applyPosted(row, plan, { sapDocNo, fiscalYear, documentDate, postingDate, via, message, response, from }) {
+  let changed;
+  try {
+    changed = db.prepare(`
+      UPDATE reia_sap_documents
+      SET status = 'POSTED', sap_doc_no = ?, fiscal_year = ?, document_date = ?, posting_date = ?, posted_via = ?,
+          outstanding = ?, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json),
+          posted_at = datetime('now'), updated_at = datetime('now')
+      WHERE id = ? AND status IN (${from.map(() => '?').join(',')})
+    `).run(sapDocNo, fiscalYear, documentDate, postingDate, via, plan.outstanding, message || null,
+      response ? JSON.stringify(response) : null, row.id, ...from).changes;
+  } catch (err) {
+    if (/UNIQUE/.test(err.message)) {
+      const other = db.prepare('SELECT ref_no FROM reia_sap_documents WHERE company_code = ? AND fiscal_year = ? AND sap_doc_no = ?')
+        .get(row.company_code, fiscalYear, sapDocNo);
+      throw bad(`SAP doc no. ${sapDocNo} of ${fiscalYear} is already recorded on ${other?.ref_no || 'another row'}`, 409);
+    }
+    throw err;
+  }
+  if (!changed) return false;
+  const close = db.prepare("UPDATE reia_sap_documents SET outstanding = 0, updated_at = datetime('now') WHERE id = ?");
+  for (const id of plan.close_ids) close.run(id);
+  if (['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE'].includes(row.doc_kind) && row.entity_id) {
+    const col = row.side === 'VENDOR' ? 'sap_vendor_no' : 'sap_customer_no';
+    db.prepare(`UPDATE entities SET ${col} = ? WHERE id = ?`).run(row.party_no, row.entity_id);
+  }
+  return true;
+}
+
+/**
+ * True while a row's BAPI call may still be running: it is UNKNOWN, still
+ * says it is being sent, and was sent less than the call's time limit ago.
+ * Nobody records or clears such a row until SAP has answered or the call has
+ * timed out, or SAP's late answer and the person's step would cross.
+ */
+function sendingNow(id) {
+  return Boolean(db.prepare(`
+    SELECT 1 FROM reia_sap_documents
+    WHERE id = ? AND status = 'UNKNOWN' AND sap_message = ? AND updated_at > datetime('now', ?)
+  `).get(id, SENDING, `-${IN_FLIGHT_SECONDS} seconds`));
+}
+
+function notWhileSending(row) {
+  if (sendingNow(row.id)) {
+    throw bad(`${row.ref_no} is with SAP now and has not been answered yet; wait for SAP's answer (at most ${IN_FLIGHT_SECONDS} seconds), then try again`, 409);
+  }
+}
+
+const ymd = (d) => String(d).replace(/-/g, '');
+const pad10 = (n) => String(n).padStart(10, '0');
+// SAP's own form of a document number: digits padded to 10.
+const belnr = (no) => (/^\d+$/.test(String(no)) ? pad10(no) : String(no));
+
+/** The BAPI request for a row (design §6). */
+export function bapiRequest(row, plan) {
+  const lines = plan.gl_lines;
+  const header = {
+    COMP_CODE: row.company_code,
+    DOC_DATE: ymd(row.document_date),
+    PSTNG_DATE: ymd(row.posting_date),
+    FISC_YEAR: row.fiscal_year,
+    DOC_TYPE: docTypeFor(row.doc_kind, row.side),
+    REF_DOC_NO: sapRef(row.ref_no),
+    HEADER_TXT: `REIA ${KIND_LABEL[row.doc_kind]}`.slice(0, 25),
+    USERNAME: String(process.env.SAP_USER || '').slice(0, 12),
+  };
+  const item = (l) => pad10(l.item_no);
+  const text = (l) => String(l.text || '').slice(0, 50);
+  const accounts = {
+    ACCOUNTGL: lines.filter((l) => l.account_type === 'GL').map((l) => ({ ITEMNO_ACC: item(l), GL_ACCOUNT: pad10(l.gl_code), PLANT: l.plant, ITEM_TEXT: text(l) })),
+    ACCOUNTPAYABLE: lines.filter((l) => l.account_type === 'VENDOR').map((l) => ({
+      ITEMNO_ACC: item(l), VENDOR_NO: pad10(l.party_no), ITEM_TEXT: text(l), ...(row.against_doc_no ? { ALLOC_NMBR: row.against_doc_no } : {}),
+    })),
+    ACCOUNTRECEIVABLE: lines.filter((l) => l.account_type === 'CUSTOMER').map((l) => ({
+      ITEMNO_ACC: item(l), CUSTOMER: pad10(l.party_no), ITEM_TEXT: text(l), ...(row.against_doc_no ? { ALLOC_NMBR: row.against_doc_no } : {}),
+    })),
+    // The BAPI's sign: a debit is positive, a credit negative.
+    CURRENCYAMOUNT: lines.map((l) => ({ ITEMNO_ACC: item(l), CURRENCY: 'INR', AMT_DOCCUR: l.dr_cr === 'DR' ? money(l.amount) : -money(l.amount) })),
+  };
+  if (row.doc_kind !== 'ADJUSTMENT') return { DOCUMENTHEADER: header, ...accounts };
+  // An adjustment clears the two open items and leaves one for the revised amount.
+  const [bill, note] = plan.sources;
+  const newLine = lines[lines.length - 1];
+  const revisedOpen = paise(plan.amount) > 0;
+  return {
+    DOCUMENTHEADER: header,
+    ACCOUNT_TYPE: row.side === 'VENDOR' ? 'K' : 'D',
+    ACCOUNT: pad10(row.party_no),
+    CLEARING: [bill, note].map((d) => ({ COMP_CODE: d.company_code, DOC_NO: belnr(d.sap_doc_no), FISC_YEAR: d.fiscal_year, AMT_DOCCUR: money(d.outstanding) })),
+    NEW_ITEM: revisedOpen
+      ? { ITEMNO_ACC: item(newLine), AMT_DOCCUR: newLine.dr_cr === 'DR' ? money(newLine.amount) : -money(newLine.amount), CURRENCY: 'INR', ITEM_TEXT: text(newLine) }
+      : null,
+    ...accounts,
+  };
+}
+
+/**
+ * Send a row already marked UNKNOWN to SAP, and settle it on SAP's answer.
+ * The row's sources stay held by it throughout, so nothing else can use them.
+ */
+async function dispatch(id, plan) {
+  const row = rawDoc(id);
+  const request = bapiRequest(row, plan);
+  db.prepare("UPDATE reia_sap_documents SET sap_request_json = ?, sap_message = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(JSON.stringify(request), SENDING, id);
+  const settle = (status, message, response) => db.prepare(`
+    UPDATE reia_sap_documents SET status = ?, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json), updated_at = datetime('now')
+    WHERE id = ? AND status = 'UNKNOWN'
+  `).run(status, message, response ? JSON.stringify(response) : null, id);
+
+  let answer;
+  try {
+    answer = row.doc_kind === 'ADJUSTMENT' ? await clearDocuments(request) : await postDocument(request);
+  } catch (err) {
+    if (err.notConfigured) settle('APPROVED', NOT_CONNECTED, null);
+    else if (err.noAnswer) settle('UNKNOWN', `${err.message}. SAP may hold it: record its SAP doc no., or mark it not in SAP before sending again.`, err.response || null);
+    // Refused before anything was posted (login, authorisation).
+    else settle('FAILED', err.message, null);
+    return getDocument(id);
+  }
+  if (!answer.ok) {
+    settle('FAILED', `SAP refused it: ${answer.messages || 'no message'}`, answer.response);
+    return getDocument(id);
+  }
+  const docNo = sapNo(answer.docNo);
+  const fiscalYear = answer.fiscalYear || row.fiscal_year;
+  try {
+    const posted = db.transaction(() => applyPosted(row, plan, {
+      sapDocNo: docNo, fiscalYear, documentDate: row.document_date,
+      postingDate: row.posting_date, via: 'BAPI', message: answer.messages || null, response: answer.response, from: ['UNKNOWN'],
+    }))();
+    if (!posted) {
+      // The row moved on while SAP was answering (it should not: the steps
+      // that move an UNKNOWN row wait for the call). SAP's number is kept on
+      // it, and a row that could be sent again is held, for a person to sort out.
+      const now = rawDoc(id);
+      db.prepare(`
+        UPDATE reia_sap_documents
+        SET status = CASE WHEN status IN ('FAILED','APPROVED') THEN 'UNKNOWN' ELSE status END,
+            sap_message = ?, sap_response_json = COALESCE(?, sap_response_json), updated_at = datetime('now')
+        WHERE id = ?
+      `).run(`SAP answered late: it posted this as ${docNo}/${fiscalYear} after the row had become ${now.status.toLowerCase()}${now.sap_doc_no ? ` (${now.sap_doc_no})` : ''}. Look in SAP; if it holds the document twice, reverse one.`,
+        answer.response ? JSON.stringify(answer.response) : null, id);
+    }
+  } catch (err) {
+    // SAP posted it, but the register could not take it: keep it UNKNOWN with SAP's number in the message.
+    settle('UNKNOWN', `SAP posted it as ${docNo}/${fiscalYear} but the register could not record it: ${err.message}`, answer.response);
+  }
+  return getDocument(id);
+}
+
+/** The checker approves a draft. With the BAPI configured, it goes to SAP at once. */
+export async function approveDocument(id, user) {
+  const row = rawDoc(id);
+  mustBe(row, ['DRAFT'], 'approved');
+  notThePreparer(row, user, 'approves');
+  const cfg = bapiConfig();
+  const plan = db.transaction(() => {
+    const p = recheck(row);
+    const changed = db.prepare(`
+      UPDATE reia_sap_documents SET status = ?, sap_message = ?, approved_by = ?, approved_by_id = ?, approved_at = datetime('now'),
+             updated_at = datetime('now')
+      WHERE id = ? AND status = 'DRAFT'
+    `).run(cfg.ready ? 'UNKNOWN' : 'APPROVED', cfg.ready ? SENDING : NOT_CONNECTED,
+      user?.name || null, user?.id || null, id).changes;
+    if (!changed) throw bad(`${row.ref_no} was approved by someone else just now`, 409);
+    return p;
+  })();
+  if (!cfg.ready) return getDocument(id);
+  return dispatch(id, plan);
+}
+
+/** The checker sends an approved row, or one SAP refused, again. */
+export async function sendDocument(id, user) {
+  const row = rawDoc(id);
+  mustBe(row, ['APPROVED', 'FAILED'], 'sent');
+  notThePreparer(row, user, 'sends');
+  const cfg = bapiConfig();
+  if (!cfg.ready) throw bad(`${NOT_CONNECTED}: set ${cfg.missing.join(', ')} in backend/.env, or record the SAP doc no. of a document posted in SAP by hand`, 400);
+  const plan = db.transaction(() => {
+    const p = recheck(row);
+    const changed = db.prepare(`
+      UPDATE reia_sap_documents SET status = 'UNKNOWN', sap_message = ?,
+             approved_by = COALESCE(approved_by, ?), approved_by_id = COALESCE(approved_by_id, ?),
+             approved_at = COALESCE(approved_at, datetime('now')), updated_at = datetime('now')
+      WHERE id = ? AND status IN ('APPROVED','FAILED')
+    `).run(SENDING, user?.name || null, user?.id || null, id).changes;
+    if (!changed) throw bad(`${row.ref_no} is being sent by someone else just now`, 409);
+    return p;
+  })();
+  return dispatch(id, plan);
+}
+
+/** The checker records the number of a document SAP holds (posted there by hand, or posted with no answer). */
+export function recordDocument(id, body, user) {
+  const row = rawDoc(id);
+  mustBe(row, ['APPROVED', 'FAILED', 'UNKNOWN'], 'recorded');
+  notThePreparer(row, user, 'records');
+  notWhileSending(row);
+  const typedNo = String(body.sap_doc_no || '').trim();
+  if (!/^[A-Za-z0-9]{1,10}$/.test(typedNo)) throw bad('SAP doc no. is SAP\'s document number: letters and digits, at most 10');
+  const sapDocNo = sapNo(typedNo);
+  const documentDate = body.document_date || row.document_date;
+  const postingDate = body.posting_date || row.posting_date;
+  checkDates(documentDate, postingDate);
+  const fiscalYear = body.fiscal_year === undefined || body.fiscal_year === '' || body.fiscal_year === null
+    ? fiscalYearOf(postingDate) : String(body.fiscal_year).trim();
+  if (!/^\d{4}$/.test(fiscalYear)) throw bad('Fiscal year is four digits, e.g. 2026');
+  // SAP gives a document the fiscal year of its posting date; another year would
+  // let one SAP document be recorded twice under the unique number.
+  if (fiscalYear !== fiscalYearOf(postingDate)) {
+    throw bad(`Fiscal year ${fiscalYear} is not that of posting date ${postingDate} (${fiscalYearOf(postingDate)}); SAP posts a document in its posting date's year`);
+  }
+  db.transaction(() => {
+    const fresh = rawDoc(id);
+    mustBe(fresh, ['APPROVED', 'FAILED', 'UNKNOWN'], 'recorded');
+    notWhileSending(fresh);
+    const plan = recheck(fresh, { document_date: documentDate, posting_date: postingDate });
+    applyPosted(fresh, plan, {
+      sapDocNo, fiscalYear, documentDate, postingDate, via: 'MANUAL',
+      message: `SAP doc no. recorded by ${user?.name || 'the checker'}`, response: null, from: ['APPROVED', 'FAILED', 'UNKNOWN'],
+    });
+    db.prepare(`
+      UPDATE reia_sap_documents SET approved_by = COALESCE(approved_by, ?), approved_by_id = COALESCE(approved_by_id, ?),
+             approved_at = COALESCE(approved_at, datetime('now')) WHERE id = ?
+    `).run(user?.name || null, user?.id || null, id);
+  })();
+  return getDocument(id);
+}
+
+/** SAP does not hold a row that got no answer: it is FAILED, and may be sent again. */
+export function markNotInSap(id, user) {
+  const row = rawDoc(id);
+  mustBe(row, ['UNKNOWN'], 'marked not in SAP');
+  notThePreparer(row, user, 'marks');
+  notWhileSending(row);
+  db.prepare(`
+    UPDATE reia_sap_documents SET status = 'FAILED', sap_message = ?, updated_at = datetime('now') WHERE id = ? AND status = 'UNKNOWN'
+  `).run(`Marked not in SAP by ${user?.name || 'the checker'}; it may be sent again`, id);
+  return getDocument(id);
+}
+
+/**
+ * Cancel a row SAP does not hold. A draft by its preparer or a checker; an
+ * approved or failed row by a checker. A posted one is reversed in SAP.
+ */
+export function cancelDocument(id, { reason } = {}, user, { isChecker }) {
+  const row = rawDoc(id);
+  mustBe(row, ['DRAFT', 'APPROVED', 'FAILED'], 'cancelled');
+  const why = String(reason || '').trim();
+  if (why.length < 5) throw bad('Give the reason for cancelling (at least 5 characters)');
+  if (row.status === 'DRAFT' && !isChecker && row.created_by_id !== user?.id) throw bad('Only its preparer or a checker cancels a draft', 403);
+  if (row.status !== 'DRAFT' && !isChecker) throw bad('Only a checker cancels an approved document', 403);
+  db.prepare(`
+    UPDATE reia_sap_documents SET status = 'CANCELLED', cancel_reason = ?, updated_at = datetime('now')
+    WHERE id = ? AND status IN ('DRAFT','APPROVED','FAILED')
+  `).run(why.slice(0, 500), id);
+  return getDocument(id);
+}

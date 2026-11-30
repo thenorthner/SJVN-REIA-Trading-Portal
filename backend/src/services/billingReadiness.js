@@ -71,7 +71,11 @@ export function readinessBoard(period = lastCompleteMonth()) {
             AND n.model = 'V2' AND n.status IN ('ISSUED', 'SETTLED')), 0) < total_amount - 0.005
         ORDER BY created_at DESC LIMIT 1
       `).get(c.id, period);
-      ppaBills = [{ ppa_contract_no: c.contract_no, invoice_no: own?.invoice_no || null, own: !!own, status: own?.status || null }];
+      // The same bill the PSA rows read as "the PPA's bill" (the developer's own
+      // when there is one, else SJVN's computed bill): this row said ✗ while the
+      // PSA row fed by it said ✓ for the same INV-PPA (QA run 28-Nov).
+      const standing = standingPpaBill(c.id, period);
+      ppaBills = [{ ppa_contract_no: c.contract_no, invoice_no: standing?.invoice_no || null, own: standing ? !String(standing.invoice_breakdown_json || '').trim() : false, status: standing?.status || null }];
       // The developer's own invoice is the PPA's bill for the month: there is
       // nothing for SJVN to raise on top of it (a computed bill would only be
       // superseded by it).

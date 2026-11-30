@@ -122,13 +122,11 @@ describe('3D flow panels take colours from --viz3d tokens', () => {
       }
       return v;
     };
+    // The 3D panels keep their dark palette in both themes (28-Nov), so text
+    // that sits on the app surface takes the app's own text tokens instead.
     const onSurface = [...f.matchAll(/color: 'var\(--(viz3d-[a-z0-9-]+)\)'[^\n]*background: 'var\(--surface\)'/g)].map((m) => m[1]);
-    expect(onSurface.length).toBeGreaterThan(0);
-    for (const [sel, theme] of [[':root', light], ['[data-theme="dark"]', dark]]) {
-      const surface = appVar(sel, 'surface');
-      expect(surface).toMatch(/^#[0-9a-f]{6}$/i);
-      for (const t of onSurface) expect(ratio(theme[t], surface)).toBeGreaterThanOrEqual(4.5);
-    }
+    expect(onSurface).toEqual([]);
+    for (const sel of [':root', '[data-theme="dark"]']) expect(appVar(sel, 'surface')).toMatch(/^#[0-9a-f]{6}$/i);
   });
 
   it('dark theme keeps the original palette', () => {

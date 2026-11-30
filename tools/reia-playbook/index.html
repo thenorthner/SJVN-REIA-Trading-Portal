@@ -4,7 +4,7 @@
 <meta name="description" content="Interactive guide to the REIA desk: every mission, role, hand-off, status and rule.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Overpass+Mono:wght@500;700&family=Overpass:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&family=Overpass+Mono:wght@500;700&family=Overpass:wght@600;800;900&display=swap">
 <style>
 /* Layout: a wayfinding app. A line map of the REIA cycle up top; each station opens a
    mission drawn as a sequence of role lanes; the rest (players, powers, lifecycles,
@@ -17,6 +17,7 @@
   --c-maker:#1F62D6; --c-checker:#946A00; --c-hod:#7A3CC6; --c-fin:#0D8357; --c-mgmt:#B2335E; --c-admin:#4A5872;
   --c-seller:#C64A14; --c-buyer:#0A7F97; --c-sys:#69738C;
   --font-display:"Overpass","Segoe UI",system-ui,-apple-system,sans-serif;
+  --font-serif:"Instrument Serif",Georgia,"Times New Roman",serif;
   --font-body:"Atkinson Hyperlegible","Segoe UI",system-ui,-apple-system,sans-serif;
   --font-mono:"Overpass Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --shadow:0 1px 2px rgb(18 29 53 / .06),0 6px 20px rgb(18 29 53 / .07);
@@ -52,8 +53,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font-bo
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 h1,h2,h3,h4{font-family:var(--font-display);text-wrap:balance;margin:0;line-height:1.15}
-h1{font-size:clamp(28px,4vw,40px);font-weight:900;letter-spacing:-.01em}
-h2{font-size:24px;font-weight:800}
+/* Large titles in Instrument Serif, as on the portal's pages (calm.css). It has
+   one weight, so they stay at 400 and get their presence from size; headings
+   under ~20px, buttons, chips and figures stay in Overpass. */
+h1,h2,.sw-box h3,.qq{font-family:var(--font-serif);font-weight:400;letter-spacing:0;font-synthesis:none}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08}
+h2{font-size:28px;line-height:1.12}
 h3{font-size:18px;font-weight:800}
 p{margin:0}
 .eyebrow{font:700 12.5px/1.2 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
@@ -268,7 +273,7 @@ body.playing .step:not(.cur){opacity:.4}
 .d-top small{display:block;font:700 12px var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 .d-top b{font:800 17px var(--font-display)}
 .dclose{margin-left:auto;border:1px solid var(--line);background:var(--surface);border-radius:9px;width:38px;height:38px;cursor:pointer;font:800 18px/1 var(--font-display)}
-.drawer h2{font-size:27px;margin:8px 0 16px}
+.drawer h2{font-size:31px;margin:8px 0 16px}
 .dsec{border-top:1px solid var(--line);padding:14px 0}
 .dsec h4{font:700 12.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 9px}
 .dsec ul{margin:0;padding-left:20px;display:grid;gap:7px;font-size:15.5px}
@@ -293,7 +298,7 @@ body.playing .step:not(.cur){opacity:.4}
 .hb:disabled{opacity:.4;cursor:default}
 .switch{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--scrim);padding:20px}
 .sw-box{background:var(--surface);border-radius:20px;padding:26px 28px 24px;max-width:540px;width:100%;text-align:center;box-shadow:var(--shadow);animation:pop .28s ease}
-.sw-box h3{font-size:24px}
+.sw-box h3{font-size:28px}
 .sw-row{display:flex;align-items:center;justify-content:center;gap:16px;margin:18px 0 12px}
 .sw-who{display:grid;justify-items:center;gap:6px;font:800 15px var(--font-display)}
 .sw-from{opacity:.45}
@@ -446,7 +451,7 @@ table.pw{border-collapse:separate;border-spacing:0;width:100%;min-width:800px}
 .qprog span{flex:1;height:6px;border-radius:3px;background:var(--surface-2)}
 .qprog .ok{background:var(--good)} .qprog .no{background:var(--bad)} .qprog .on{background:var(--ink)}
 .qtop{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font:700 13px var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-.qq{font:900 26px/1.25 var(--font-display);margin:10px 0 20px;text-wrap:balance}
+.qq{font:400 30px/1.2 var(--font-serif);margin:10px 0 20px;text-wrap:balance}
 .qhint{margin:-8px 0 18px;font-size:15px;color:var(--muted);line-height:1.9}
 .qopts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .qo{--c:var(--c-sys);display:flex;align-items:center;gap:12px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;text-align:left;font:800 16px var(--font-display)}
@@ -1195,7 +1200,7 @@ const QUESTS = [
   start:'Buyer’s bill {PAID}, the developer’s bill open', end:'Developer’s bill paid from buyer receipts',
   steps:[
     { who:'F', noquiz:true, t:'See what each generator can be paid', where:'REIA Billing & Settlement › Others › Developer Release Planner',
-      rules:['Buyer receipts that are the generator’s energy share — no margin, no credit notes — against what each developer bill still has open.','Totals: Open on developer bills, Realised, not released, Releasable now.','A row that cannot be released says why under “Releasable now”.'] },
+      rules:['Buyer receipts that are the generator’s energy share — no margin, no credit notes — against what each developer bill still has open.','Totals: Open on developer bills, Realised, not released, Releasable now.','A row that cannot be released says why under “Releasable now”.','Releasing is the REIA checker’s or Finance’s; anyone else sees “Released by the REIA Checker or Finance” in its place.'] },
     { who:'C', alt:['F'], t:'Release from buyer receipts', where:'Developer Release Planner › the developer’s bill', press:['Release','Release from buyer receipts'],
       fill:['Amount (₹): up to what is releasable now','Payment date','UTR / reference'],
       res:{o:'Developer’s bill', text:'Released'},
@@ -1230,7 +1235,7 @@ const QUESTS = [
   steps:[
     { who:'X', noquiz:true, t:'One row per live contract', where:'Month-Close Board',
       res:{o:'Row', text:'Ready'},
-      rules:['Each row answers: energy locked? PPA bill in? already billed?','Standing: Ready, Billed, Waiting for energy, Blocked, Month not over.','A month that has not ended cannot be billed; the board names the latest that can.'] },
+      rules:['Each row answers: energy locked? PPA bill in? already billed?','A PPA row and the PSA rows it feeds read the same PPA bill, so they show the same tick.','Standing: Ready, Billed, Waiting for energy, Blocked, Month not over.','A month that has not ended cannot be billed; the board names the latest that can.'] },
     { who:'M', t:'Raise every ready bill', where:'Month-Close Board', press:['Generate all ready (n)'],
       fill:['Billing month'],
       res:{o:'Each ready bill', t:'DRAFT'},
@@ -1257,7 +1262,7 @@ const QUESTS = [
     { who:'M', t:'Verify the bills that pass', where:'REIA Billing & Settlement › Others › Invoice Verification', press:['Verify selected (n)'],
       fill:['Filter: Everything, Not started, In progress, Failed a check, Verified','Tick the bills'],
       res:{o:'Verification', t:'VERIFIED'},
-      rules:['Bulk verification takes only bills whose automatic checks all pass and whose build-up meets the bill.','For each, capacity is confirmed and curtailment and change in law are marked not claimed.','Any other bill: `Open the bill to verify it` › Verification Checklist (Mission 6).'],
+      rules:['Bulk verification takes only bills whose automatic checks all pass and whose build-up meets the bill.','For each, capacity is confirmed and curtailment and change in law are marked not claimed.','Any other bill: `Open the bill to verify it` › Verification Checklist (Mission 6).','The Verified filter keeps a bill after it moves on: it lists the verified bills including those since approved or paid.'],
       block:'Checker: no `Verify selected`.' },
     { who:'C', opt:true, t:'Send back what fails', where:'Invoice Verification › the bill', press:['Send back to the developer'],
       res:{o:'Seller’s bill', f:'SUBMITTED', t:'REJECTED'},
@@ -1309,7 +1314,8 @@ const QUESTS = [
     { who:'M', t:'Raise the week from it', where:'Deviation Settlement (DSM)', press:['Raise from NRPC statement','Raise this week'],
       fill:['Contract: the project’s PPA','NRPC statement (week)','The entity, as the statement names it','Notes (optional)'],
       res:{o:'Week', t:'CALCULATED'},
-      rules:['The week is recorded at the figure NRPC published; nothing is computed here.','Nothing is billed until you generate the supplementary bill.'] },
+      rules:['The week is recorded at the figure NRPC published; nothing is computed here.','Nothing is billed until you generate the supplementary bill.','Only a week inside the contract’s tenure is settled under it. A week that straddles the start or the end date is taken.','Before the statement is out, a manual estimate can stand for the week; picking the contract fills its plant from the last week raised on it.'],
+      refuse:['The week of … to … is before PPA/… starts (…). Its deviation is not settled under this contract.'] },
     { who:'M', t:'Generate the supplementary bill', where:'Deviation Settlement (DSM) › the week', press:['Generate supplementary bill','Dispatch & Create Invoice'],
       fill:['Bill / Invoice No. (optional): auto-generated if blank (DSM-POOL)','Dispatch Date'],
       res:{o:'Week', f:'CALCULATED', t:'DISPATCHED'},
@@ -1374,7 +1380,7 @@ const QUESTS = [
   steps:[
     { who:'X', noquiz:true, t:'Assess the contract year', where:'Generation Performance › Contract-year CUF and the year-end true-up',
       res:{o:'Assessment', text:'True-up due'},
-      rules:['CUF is assessed over the contract year (from the tenure start, from the COD in the first year), not month by month.','The minimum is the contract’s Min / Guaranteed CUF (%). A PSA left blank takes the master default for its type: Solar 22%, Wind 30%, Hybrid and FDRE 25%.','Deemed generation counts towards the year’s energy; where curtailment hours are certified, it is not added twice.','States: Year in progress, Waiting on locked energy, CUF met, True-up due, Note raised.'] },
+      rules:['CUF is assessed over the contract year (from the tenure start, from the COD in the first year), not month by month.','The minimum is the contract’s Min / Guaranteed CUF (%). A PSA left blank takes the master default for its type: Solar 22%, Wind 30%, Hybrid and FDRE 25%.','Deemed generation counts towards the year’s energy; where curtailment hours are certified, it is not added twice. The per-project table counts it the same way and says how much, e.g. “44,582.9 MWh, incl. 112.4 deemed”.','States: Year in progress, Waiting on locked energy, CUF met, True-up due, Note raised.'] },
     { who:'M', alt:['F'], t:'Raise the true-up note', where:'Generation Performance › the contract year', press:['Raise true-up note'],
       res:{o:'Credit note', t:'DRAFT'},
       rules:['Raised on the year’s last bill, for the shortfall’s value.','Value = shortfall MWh × tariff (₹/kWh × 1,000) × the contract’s CUF shortfall compensation (% of tariff). Left blank, the master figure applies: the full tariff unless SJVN sets another.','e.g. 50 MW solar, 22% guaranteed, 20% achieved over a 365-day year: 4,38,000 MWh possible, 8,760 MWh short; at ₹2.75 and 50%, ₹1,20,45,000.','On a PPA, SJVN owes the generator less. On a PSA, the shortfall passes through: the buyer owes SJVN less.','With no bill presented in the year, there is nothing to set it against.'],
@@ -1557,7 +1563,7 @@ const QUESTS = [
     { who:'M', t:'Create the return from the bills', where:'Form-IV › New Form-IV Filing', press:['Create Filing'],
       fill:['Period Type: Monthly','Month','Pre-fill transactions from the month’s PPA/PSA bills (ticked)'],
       res:{o:'Return', t:'DRAFT'},
-      rules:['One line per PSA and the PPA allocated to it: the energy billed to the discom, both prices and the SJVN margin.','A PPA/PSA sale is long-term, so its line is marked EXEMPT from the margin cap.','Power from SJVN’s own projects is left out.'],
+      rules:['One line per PSA and the PPA allocated to it: the energy billed to the discom, both prices and the SJVN margin.','A PPA/PSA sale is long-term, so its line is marked EXEMPT from the margin cap.','Power from SJVN’s own projects is left out.','A draft with no lines yet shows “—” for its volume and margin, not a zero.'],
       block:'Checker: no `+ New Filing`, no `Regenerate from bills`.' },
     { who:'M', opt:true, t:'Rebuild after a bill changes', where:'Form-IV › the return', press:['Regenerate from bills'],
       res:{o:'Lines', text:'Rebuilt from the bills'},
@@ -1565,7 +1571,7 @@ const QUESTS = [
     { who:'C', t:'File it with CERC', where:'Form-IV › the return', press:['Mark Submitted to CERC','Confirm and submit'],
       fill:['CERC Filing Reference No.','The statutory declaration (tick)'],
       res:{o:'Return', f:'DRAFT', t:'SUBMITTED'},
-      rules:['Filed on CERC’s acknowledgement reference. The return is then locked: it is the filed record.','Due by the 15th of the next month.'],
+      rules:['Filed on CERC’s acknowledgement reference. The return is then locked: it is the filed record.','Due by the 15th of the next month. One filed after that says “Filed n days late” on the list.'],
       block:'Maker: no `Mark Submitted to CERC`; the return says the REIA checker files it.' },
     { who:'M', opt:true, noquiz:true, t:'Roll up the year', where:'Form-IV › Annual return', press:['Roll up annual'],
       res:{o:'Annual return', t:'DRAFT'},
@@ -1988,6 +1994,7 @@ const CYCLE = [
     { if:'SAP cannot be reached or is not set up', then:'`Test SAP connection` checks the link; the screen says when SAP is not configured.' },
     { if:'A posting was wrong', then:'`Reverse`, with a reason of at least 10 characters ({REVERSED}). One still PREPARED is withdrawn instead.' },
     { if:'Nothing was billed in the month', then:'A NIL Form-IV return is still owed.' },
+    { if:'A DSM week falls outside the contract’s tenure', then:'Refused, whether raised by hand, from the statement or at the bill. A week that straddles the start or the end is taken.', refuse:'The week of … to … is before PPA/… starts (…). Its deviation is not settled under this contract.' },
     { if:'A Form-IV line has no price, or is over the cap without a reason', then:'The filing stops. A bill changed since: `Regenerate from bills`. A return filed before the platform held it: `Already filed outside the platform?`.' },
     { if:'A DSM row is a manual estimate', then:'It cannot be billed: only NRPC’s published figure is.', refuse:'This row is a manual estimate, not the published settlement, so it cannot be billed.' },
     { if:'NRPC reissues a week’s statement', then:'The old one is marked superseded: import the current one. NRPC prints Paid (+) / Received (−), the reverse of the platform’s sign.' },

@@ -4717,6 +4717,43 @@ try {
   console.error('Open Access controls migration failed:', e.message);
 }
 
+/**
+ * REIA SAP documents (27-Nov-2026): the two tables come from schema.sql; an
+ * entity remembers its SAP vendor and customer numbers, and the TMG is seeded
+ * once per GL type, so a code a platform admin has changed is left alone.
+ */
+function migrateReiaSapDocuments() {
+  const cols = db.pragma('table_info(entities)').map((c) => c.name);
+  for (const col of ['sap_vendor_no', 'sap_customer_no']) {
+    if (cols.length && !cols.includes(col)) db.exec(`ALTER TABLE entities ADD COLUMN ${col} TEXT`);
+  }
+  const GL_MAP = [
+    ['PURCHASE', '562401', 'REIA Purchase', 'VENDOR'],
+    ['REBATE_VENDOR', '562403', 'REBATE - Vendor', 'VENDOR'],
+    ['LPS_VENDOR', '765814', 'Dummy-LPS', 'VENDOR'],
+    ['SALES', '562402', 'REIA Sales', 'CUSTOMER'],
+    ['REBATE_CUSTOMER', '765813', 'REIA REBATE - Customer', 'CUSTOMER'],
+    ['LPS_CUSTOMER', '620101', 'LPS - Customer', 'CUSTOMER'],
+    ['BANK_IN', '240311', 'Incoming Bank', 'BANK'],
+    ['BANK_OUT', '240312', 'Outgoing Bank', 'BANK'],
+    ['RECON_CUSTOMER', '320415', 'Trade Receivable', 'CUSTOMER'],
+    ['RECON_VENDOR', '410005', 'Trade Payable', 'VENDOR'],
+  ];
+  const seed = db.prepare(`
+    INSERT OR IGNORE INTO reia_sap_gl_map (id, company_code, plant, gl_type, gl_code, label, side, active, updated_by)
+    VALUES (?, '1000', '1040', ?, ?, ?, ?, 1, 'seed')
+  `);
+  db.transaction(() => {
+    for (const [type, code, label, side] of GL_MAP) seed.run(`SGL-${type}`, type, code, label, side);
+  })();
+}
+
+try {
+  migrateReiaSapDocuments();
+} catch (e) {
+  console.error('REIA SAP documents migration failed:', e.message);
+}
+
 // Trading bills: LPS as its own bill (TRADING_LPS), prompt-payment rebate as a
 // REBATE credit note (28-Nov-2026). See migrations/tradingLpsRebate.js.
 try {

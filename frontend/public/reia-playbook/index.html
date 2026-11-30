@@ -9,7 +9,7 @@
 <meta name="description" content="Interactive guide to the REIA desk: every mission, role, hand-off, status and rule.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Overpass+Mono:wght@500;700&family=Overpass:wght@600;800;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&family=Overpass+Mono:wght@500;700&family=Overpass:wght@600;800;900&display=swap">
 <style>
 /* Layout: a wayfinding app. A line map of the REIA cycle up top; each station opens a
    mission drawn as a sequence of role lanes; the rest (players, powers, lifecycles,
@@ -22,6 +22,7 @@
   --c-maker:#1F62D6; --c-checker:#946A00; --c-hod:#7A3CC6; --c-fin:#0D8357; --c-mgmt:#B2335E; --c-admin:#4A5872;
   --c-seller:#C64A14; --c-buyer:#0A7F97; --c-sys:#69738C;
   --font-display:"Overpass","Segoe UI",system-ui,-apple-system,sans-serif;
+  --font-serif:"Instrument Serif",Georgia,"Times New Roman",serif;
   --font-body:"Atkinson Hyperlegible","Segoe UI",system-ui,-apple-system,sans-serif;
   --font-mono:"Overpass Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
   --shadow:0 1px 2px rgb(18 29 53 / .06),0 6px 20px rgb(18 29 53 / .07);
@@ -57,8 +58,12 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--font-bo
 button{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
 h1,h2,h3,h4{font-family:var(--font-display);text-wrap:balance;margin:0;line-height:1.15}
-h1{font-size:clamp(28px,4vw,40px);font-weight:900;letter-spacing:-.01em}
-h2{font-size:24px;font-weight:800}
+/* Large titles in Instrument Serif, as on the portal's pages (calm.css). It has
+   one weight, so they stay at 400 and get their presence from size; headings
+   under ~20px, buttons, chips and figures stay in Overpass. */
+h1,h2,.sw-box h3,.qq{font-family:var(--font-serif);font-weight:400;letter-spacing:0;font-synthesis:none}
+h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08}
+h2{font-size:28px;line-height:1.12}
 h3{font-size:18px;font-weight:800}
 p{margin:0}
 .eyebrow{font:700 12.5px/1.2 var(--font-mono);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 10px}
@@ -273,7 +278,7 @@ body.playing .step:not(.cur){opacity:.4}
 .d-top small{display:block;font:700 12px var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.07em}
 .d-top b{font:800 17px var(--font-display)}
 .dclose{margin-left:auto;border:1px solid var(--line);background:var(--surface);border-radius:9px;width:38px;height:38px;cursor:pointer;font:800 18px/1 var(--font-display)}
-.drawer h2{font-size:27px;margin:8px 0 16px}
+.drawer h2{font-size:31px;margin:8px 0 16px}
 .dsec{border-top:1px solid var(--line);padding:14px 0}
 .dsec h4{font:700 12.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 9px}
 .dsec ul{margin:0;padding-left:20px;display:grid;gap:7px;font-size:15.5px}
@@ -298,7 +303,7 @@ body.playing .step:not(.cur){opacity:.4}
 .hb:disabled{opacity:.4;cursor:default}
 .switch{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--scrim);padding:20px}
 .sw-box{background:var(--surface);border-radius:20px;padding:26px 28px 24px;max-width:540px;width:100%;text-align:center;box-shadow:var(--shadow);animation:pop .28s ease}
-.sw-box h3{font-size:24px}
+.sw-box h3{font-size:28px}
 .sw-row{display:flex;align-items:center;justify-content:center;gap:16px;margin:18px 0 12px}
 .sw-who{display:grid;justify-items:center;gap:6px;font:800 15px var(--font-display)}
 .sw-from{opacity:.45}
@@ -451,7 +456,7 @@ table.pw{border-collapse:separate;border-spacing:0;width:100%;min-width:800px}
 .qprog span{flex:1;height:6px;border-radius:3px;background:var(--surface-2)}
 .qprog .ok{background:var(--good)} .qprog .no{background:var(--bad)} .qprog .on{background:var(--ink)}
 .qtop{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font:700 13px var(--font-mono);color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
-.qq{font:900 26px/1.25 var(--font-display);margin:10px 0 20px;text-wrap:balance}
+.qq{font:400 30px/1.2 var(--font-serif);margin:10px 0 20px;text-wrap:balance}
 .qhint{margin:-8px 0 18px;font-size:15px;color:var(--muted);line-height:1.9}
 .qopts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .qo{--c:var(--c-sys);display:flex;align-items:center;gap:12px;padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer;text-align:left;font:800 16px var(--font-display)}

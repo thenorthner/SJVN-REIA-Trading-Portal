@@ -681,6 +681,14 @@ export default function DeviationSettlements({ vertical = 'REIA' }) {
               if (c && c.contract_no) {
                 if (c.contract_no.includes('NJHPS')) { pCode = '001'; pName = 'NATHPA JHAKRI'; }
                 else if (c.contract_no.includes('RHPS')) { pCode = '002'; pName = 'RAMPUR HEP'; }
+                else {
+                  // The station as its last week on record named it (the NRPC
+                  // statement's own spelling), else the generator: an estimate
+                  // was saved with no plant at all.
+                  const prev = rows.find((r) => r.contract_id === cid && (r.plant_name || r.plant_code));
+                  pCode = prev?.plant_code || '';
+                  pName = prev?.plant_name || c.seller_name || '';
+                }
               }
               setForm({ ...form, contract_id: cid, plant_code: pCode, plant_name: pName });
             }}>

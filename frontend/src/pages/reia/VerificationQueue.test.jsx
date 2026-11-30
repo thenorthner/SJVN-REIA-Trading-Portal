@@ -13,6 +13,7 @@ vi.mock('../../api/client.js', () => {
 });
 
 const VerificationQueue = (await import('./VerificationQueue.jsx')).default;
+const { api } = await import('../../api/client.js');
 
 const check = (key, label, status, hint = '', note = '') => ({ key, label, status, hint, note });
 
@@ -102,5 +103,21 @@ describe('verification queue', () => {
     expect(rows()[0].textContent).toMatch(/SELLER\/2026\/08\/02/);
     await act(async () => { button('Verified').click(); });
     expect(host.textContent).toMatch(/No developer bill with SJVN in this state/);
+  });
+
+  it('reads verified bills that have since been approved, not only the open queue', async () => {
+    await render();
+    const calls = [];
+    const orig = api.reports.verificationQueue;
+    api.reports.verificationQueue = (params) => {
+      calls.push(params);
+      return Promise.resolve({ ...state.answer, invoices: [{ ...state.answer.invoices[0], invoice_no: 'SELLER/APPROVED/1', status: 'APPROVED', verification_status: 'VERIFIED' }] });
+    };
+    await act(async () => { button('Verified').click(); });
+    await act(async () => {});
+    api.reports.verificationQueue = orig;
+    expect(calls).toContainEqual({ status: 'VERIFIED', include_closed: 'true' });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toMatch(/SELLER\/APPROVED\/1/);
   });
 });
