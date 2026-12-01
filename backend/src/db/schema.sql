@@ -4191,7 +4191,9 @@ CREATE INDEX IF NOT EXISTS idx_reia_sap_docs_kind ON reia_sap_documents (doc_kin
 CREATE TABLE IF NOT EXISTS reia_vend_bill_pushes (
   id TEXT PRIMARY KEY,
   document_id TEXT NOT NULL UNIQUE,      -- reia_sap_documents.id
-  portal_ref TEXT NOT NULL UNIQUE,       -- SAP's key (PORTAL_REF): the register ref_no
+  portal_ref TEXT NOT NULL UNIQUE,       -- SAP's key (PORTAL_REF): the register ref_no under this database's SAP_PORTAL_REF_CODE
+  sap_client TEXT,                       -- the SAP client it was sent to
+  ref_taken INTEGER NOT NULL DEFAULT 0,  -- 1: SAP holds another bill under portal_ref
   bill_type TEXT NOT NULL CHECK (bill_type IN ('KR','KG','KZ')),
   status TEXT NOT NULL CHECK (status IN ('UNKNOWN','SENT','FAILED')),
   request_json TEXT,

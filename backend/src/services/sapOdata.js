@@ -34,7 +34,7 @@
  *     "This invoice push (Timestamp + Belnr) is already in SAP".
  */
 
-const TIMEOUT_MS = 30000;
+export const TIMEOUT_MS = 30000;
 
 const SERVICES = {
   FI: { name: 'ZCB_FI_REIA_SRV', urlVar: 'SAP_ODATA_URL', clientVar: 'SAP_CLIENT' },
@@ -135,6 +135,18 @@ export function odataErrorText(body) {
   }
 }
 
+/**
+ * The body of an answer to a write. A connection cut after the headers is no
+ * answer either: SAP has acted, and what it did is not known.
+ */
+async function bodyOfWrite(cfg, res) {
+  try {
+    return await res.text();
+  } catch (err) {
+    throw Object.assign(fail(`SAP at ${new URL(cfg.url).host} cut the answer short: ${err.message}`), { noAnswer: true });
+  }
+}
+
 /** A CSRF token and the session cookies it belongs to. */
 export async function openSession(service = 'FI') {
   const cfg = requireConfig(service);
@@ -221,7 +233,7 @@ export async function postChangeset(session, entitySet, entities) {
     },
     body,
   });
-  const text = await res.text();
+  const text = await bodyOfWrite(cfg, res);
   if (res.status !== 202 && res.status !== 200) {
     return { ok: false, statuses: [res.status], error: `HTTP ${res.status}: ${odataErrorText(text)}` };
   }
@@ -249,7 +261,12 @@ export async function readEntity(service, entitySet, key) {
     headers: { Authorization: authHeader(cfg), Accept: 'application/json' },
   });
   const text = await res.text();
-  if (res.status === 404) return null;
+  if (res.status === 404) {
+    // A 404 is "no such row" only from the service itself. Gateway's own one
+    // (/IWFND/...: service not active) and a web page say nothing of the row.
+    if (/\/IWFND\//.test(text) || /<html/i.test(text)) throw fail(`SAP does not serve ${SERVICES[service].name} here (HTTP 404): ${odataErrorText(text)}`);
+    return null;
+  }
   if (!res.ok) throw fail(`SAP read failed (HTTP ${res.status}): ${odataErrorText(text)}`);
   return JSON.parse(text)?.d || null;
 }
@@ -272,10 +289,11 @@ export async function createEntity(session, entitySet, entity) {
     },
     body: JSON.stringify(entity),
   });
-  const text = await res.text();
+  const text = await bodyOfWrite(cfg, res);
   if (res.status === 201 || res.status === 200) {
     let d = null;
     try { d = JSON.parse(text)?.d || null; } catch { d = null; }
+    if (!d) throw Object.assign(fail(`SAP answered HTTP ${res.status} without the row it stored`), { noAnswer: true });
     return { ok: true, status: res.status, entity: d };
   }
   return { ok: false, status: res.status, error: odataErrorText(text) };

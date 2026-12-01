@@ -352,11 +352,15 @@ function RowActions({ row: r, user, can, onAct }) {
     if (!r.vb_status || r.vb_status === 'FAILED') {
       out.push(<button key="vb" type="button" className="btn" onClick={() => onAct('vendBill', r)}>Send to SAP bill table</button>);
     }
-    if (r.vb_status === 'UNKNOWN') {
-      out.push(<button key="vbr" type="button" className="btn" onClick={() => onAct('vendBillBack', r)}>Read back from SAP bill table</button>);
-    }
   }
-  const mayCancel = (r.status === 'DRAFT' && (mine || can.check)) || (['APPROVED', 'FAILED'].includes(r.status) && can.check);
+  // Whatever the row's own status: it may be in SAP's table all the same, and only SAP can say.
+  if (can.check && can.vendBillReady && r.vb_status) {
+    out.push(<button key="vbr" type="button" className="btn" onClick={() => onAct('vendBillBack', r)}>Read back from SAP bill table</button>);
+  }
+  // In SAP's bill table, or perhaps: cancelled and booked again, it would be there twice.
+  const heldBySap = ['SENT', 'UNKNOWN'].includes(r.vb_status);
+  const mayCancel = !heldBySap
+    && ((r.status === 'DRAFT' && (mine || can.check)) || (['APPROVED', 'FAILED'].includes(r.status) && can.check));
   if (mayCancel) {
     out.push(<button key="cx" type="button" className="btn btn-link" onClick={() => onAct('cancel', r)}>Cancel</button>);
   }

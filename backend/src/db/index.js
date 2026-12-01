@@ -4403,6 +4403,12 @@ function migrateDecisions20261017() {
     }
   };
   widenCheck('reia_fi_postings', "CHECK (category IN ('SALE','PURCHASE','CREDIT_NOTE'))", "CHECK (category IN ('SALE','PURCHASE','CREDIT_NOTE','POOL'))");
+  // Bill-table pushes made before 1-Dec-2026 have neither column.
+  {
+    const cols = db.prepare('PRAGMA table_info(reia_vend_bill_pushes)').all().map((c) => c.name);
+    if (cols.length && !cols.includes('sap_client')) db.exec('ALTER TABLE reia_vend_bill_pushes ADD COLUMN sap_client TEXT');
+    if (cols.length && !cols.includes('ref_taken')) db.exec('ALTER TABLE reia_vend_bill_pushes ADD COLUMN ref_taken INTEGER NOT NULL DEFAULT 0');
+  }
   // A push SAP never answered is UNKNOWN (28-Oct-2026); the first SAP build
   // created the table without it.
   widenCheck('reia_sap_pushes', "CHECK (status IN ('SENT','FAILED','BOOKED'))", "CHECK (status IN ('UNKNOWN','SENT','FAILED','BOOKED'))");

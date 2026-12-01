@@ -3,7 +3,7 @@ import request from 'supertest';
 import { app } from '../../src/server.js';
 import db from '../../src/db/index.js';
 import { tokenFor, auth, makeContract, makeInvoice, resetReia } from '../helpers/reia.js';
-import { sapBillNo } from '../../src/services/reiaVendBill.js';
+import { sapBillNo, compareRow } from '../../src/services/reiaVendBill.js';
 import { sapConfig } from '../../src/services/sapOdata.js';
 
 // SAP's bill table (SAP team, 30-Nov-2026): an approved vendor bill, note or
@@ -21,6 +21,7 @@ const ENV = {
   SAP_MASTER_CLIENT: '300',
   SAP_USER: 'TESTUSER',
   SAP_PASSWORD: 'test-only',
+  SAP_PORTAL_REF_CODE: 'TST1',
 };
 const KEYS = [...Object.keys(ENV), 'SAP_VEND_BILL_URL', 'SAP_MASTER_URL', 'SAP_BAPI_ENABLED'];
 const PAST = '2026-06-10';
@@ -161,7 +162,7 @@ describe('a vendor bill to SAP\'s bill table', () => {
     const [sent] = posts();
     expect(sent.url).toContain('/ZCB_VEND_BILL_SRV/VendBillSet?sap-client=300');
     expect(sent.body).toEqual({
-      PortalRef: doc.ref_no, Lifnr: '54', BillType: 'KR', Bldat: `/Date(${Date.parse('2026-05-04T00:00:00Z')})/`,
+      PortalRef: doc.ref_no.replace('SDOC', 'TST1'), Lifnr: '54', BillType: 'KR', Bldat: `/Date(${Date.parse('2026-05-04T00:00:00Z')})/`,
       BillNo: sapBillNo(inv.invoice_no), Amount: '1500000.00',
     });
     expect(r.body.vend_bill).toMatchObject({ status: 'SENT', bill_type: 'KR', tds_amount: 1500, wt_code: 'Q4', total_1: 1498500, sap_status: 'T' });
@@ -286,5 +287,179 @@ describe('notes and payments against the bill', () => {
     const r = await request(app).get(`${API}/config`).set(auth(checker));
     expect(r.body.doc_types.DEBIT_NOTE).toEqual({ VENDOR: 'KG', CUSTOMER: 'DR' });
     expect(r.body.vend_bill).toEqual({ ready: true, missing: [] });
+  });
+});
+
+// Found in review, 1-Dec-2026: ways one bill could be in SAP twice, or a row
+// could take the figures of another database's bill.
+describe('one bill, once, and only its own figures', () => {
+  const bill = async (inv = vendorBill()) => ({ inv, doc: await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: inv.id }) });
+  const cancel = (id) => act(id, 'cancel', { reason: 'wrong vendor number' });
+  const back = (id) => act(id, 'vend-bill/read-back');
+  const refOf = (doc) => doc.ref_no.replace('SDOC', 'TST1');
+  /** SAP stores the row; its answer is cut off after the headers. */
+  const loseBody = () => {
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      const r = await real(url, init);
+      if (init.method === 'POST') r.text = async () => { throw new TypeError('terminated'); };
+      return r;
+    }));
+    return () => vi.stubGlobal('fetch', real);
+  };
+
+  it('is not cancelled while SAP holds it, and is once SAP has removed it', async () => {
+    fakeSap();
+    const { inv, doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    const no = await cancel(doc.id);
+    expect(no.status).toBe(409);
+    expect(no.body.error).toMatch(/is in SAP's bill table/);
+    table.clear();
+    expect((await back(doc.id)).body.vend_bill.status).toBe('FAILED');
+    expect((await cancel(doc.id)).body.status).toBe('CANCELLED');
+    const again = await bill(inv);
+    expect((await act(again.doc.id, 'vend-bill')).body.vend_bill.status).toBe('SENT');
+    expect(table.size).toBe(1);
+  });
+
+  it('is not cancelled while SAP may hold it', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    const restore = loseBody();
+    await act(doc.id, 'vend-bill');
+    restore();
+    const no = await cancel(doc.id);
+    expect(no.status).toBe(409);
+    expect(no.body.error).toMatch(/may be in SAP's bill table/);
+  });
+
+  it('does not go again from a second register row of the same bill', async () => {
+    fakeSap();
+    const { inv, doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    db.prepare("UPDATE reia_sap_documents SET status = 'FAILED' WHERE id = ?").run(doc.id); // the BAPI refused it
+    const second = await bill(inv);
+    const r = await act(second.doc.id, 'vend-bill');
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/same bill and is in SAP's bill table/);
+    expect(table.size).toBe(1);
+  });
+
+  it('with its answer cut off is UNKNOWN, and a read back settles it', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    const restore = loseBody();
+    const r = await act(doc.id, 'vend-bill');
+    restore();
+    expect(r.body.vend_bill).toMatchObject({ status: 'UNKNOWN', message: expect.stringMatching(/cut the answer short/) });
+    expect((await back(doc.id)).body.vend_bill).toMatchObject({ status: 'SENT', total_1: 99900 });
+  });
+
+  it('refused as already in SAP, takes SAP\'s row when it is its own', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    db.prepare("UPDATE reia_vend_bill_pushes SET status = 'FAILED', message = 'terminated'").run(); // as the old code left it
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill).toMatchObject({ status: 'SENT', total_1: 99900 });
+    db.prepare("UPDATE reia_vend_bill_pushes SET status = 'FAILED', message = 'terminated'").run();
+    expect((await back(doc.id)).body.vend_bill.status).toBe('SENT');
+  });
+
+  it('never takes another database\'s row, and goes under a code of its own', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    table.set(refOf(doc), { PortalRef: refOf(doc), Lifnr: '0000000021', BillType: 'KR', BillNo: 'OTHER/1', Amount: '4000000.00', TdsAmount: '777.00', Total1: '1.00' });
+    const r = await act(doc.id, 'vend-bill');
+    expect(r.body.vend_bill).toMatchObject({ status: 'FAILED', ref_taken: 1, tds_amount: null });
+    expect(r.body.vend_bill.message).toMatch(/another bill under TST1.*Lifnr, BillNo, Amount differ/);
+    expect((await back(doc.id)).body.vend_bill).toMatchObject({ status: 'FAILED', tds_amount: null });
+    const stuck = await act(doc.id, 'vend-bill');
+    expect(stuck.status).toBe(409);
+    expect(stuck.body.error).toMatch(/SAP_PORTAL_REF_CODE/);
+    process.env.SAP_PORTAL_REF_CODE = 'MAC1';
+    const ok = await act(doc.id, 'vend-bill');
+    expect(ok.body.vend_bill).toMatchObject({ status: 'SENT', ref_taken: 0, portal_ref: doc.ref_no.replace('SDOC', 'MAC1') });
+  });
+
+  it('keeps the key it was first sent under when the code changes', async () => {
+    let refuse = true;
+    fakeSap({ create: (e) => (refuse ? sapError('Vendor locked', 400) : json({ d: { ...e, TdsAmount: '0.00', Total1: e.Amount, Status: 'T' } }, 201)) });
+    const { doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    process.env.SAP_PORTAL_REF_CODE = 'MAC1';
+    refuse = false;
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill).toMatchObject({ status: 'SENT', portal_ref: refOf(doc) });
+  });
+
+  it('does not go from a database with no code of its own', async () => {
+    for (const code of ['', 'SD', 'TOOLONG', 'A/B1']) {
+      process.env.SAP_PORTAL_REF_CODE = code;
+      const r = await request(app).get(`${API}/config`).set(auth(checker));
+      expect(r.body.vend_bill.ready).toBe(false);
+      expect(r.body.vend_bill.missing.join()).toMatch(/SAP_PORTAL_REF_CODE/);
+    }
+    fakeSap();
+    const { doc } = await bill();
+    expect((await act(doc.id, 'vend-bill')).status).toBe(400);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('a refusal that cannot be checked in SAP stays UNKNOWN', async () => {
+    fakeSap({ create: () => sapError('Refused', 400) });
+    const { doc } = await bill();
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      if (String(url).includes('VendBillSet(')) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+      return real(url, init);
+    }));
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill.status).toBe('UNKNOWN');
+  });
+
+  it('a service that is not there, or another client, is not "SAP does not hold it"', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    const real = globalThis.fetch;
+    for (const gone of [
+      () => json({ error: { code: '/IWFND/MED/170', message: { value: 'No service found' } } }, 404),
+      () => new Response('<html>Not found</html>', { status: 404 }),
+    ]) {
+      vi.stubGlobal('fetch', vi.fn(async () => gone()));
+      expect((await back(doc.id)).status).toBe(502);
+    }
+    vi.stubGlobal('fetch', real);
+    process.env.SAP_VEND_BILL_CLIENT = '200';
+    expect((await back(doc.id)).body.error).toMatch(/sent to SAP client 300/);
+    expect(db.prepare('SELECT status FROM reia_vend_bill_pushes').get().status).toBe('SENT');
+  });
+
+  it('is not read back while it is still being sent', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    db.prepare("UPDATE reia_vend_bill_pushes SET status = 'UNKNOWN', message = 'Sending; no answer from SAP yet', updated_at = datetime('now')").run();
+    expect((await back(doc.id)).status).toBe(409);
+    db.prepare("UPDATE reia_vend_bill_pushes SET updated_at = datetime('now', '-200 seconds')").run();
+    expect((await back(doc.id)).body.vend_bill.status).toBe('SENT');
+  });
+
+  it('a row changed in SAP after it was sent is reported, never freed to go again', async () => {
+    fakeSap();
+    const { doc } = await bill();
+    await act(doc.id, 'vend-bill');
+    table.get(refOf(doc)).Amount = '5.00';
+    const r = await back(doc.id);
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/no longer agrees.*Amount/);
+    expect(db.prepare('SELECT status FROM reia_vend_bill_pushes').get().status).toBe('SENT');
+  });
+
+  it('compares as SAP writes: padded vendor, its own date and decimals', () => {
+    const sent = { Lifnr: '54', BillType: 'KR', BillNo: 'INV-PPA/2026/1', Amount: '100000.00', Bldat: '/Date(1777852800000)/' };
+    expect(compareRow(sent, { ...sent, Lifnr: '0000000054', Amount: '100000.000' }).verdict).toBe('SAME');
+    expect(compareRow(sent, { ...sent, Amount: '100000.01' })).toEqual({ verdict: 'OTHER', fields: ['Amount'] });
+    expect(compareRow(sent, { ...sent, Bldat: '/Date(1777939200000)/' })).toEqual({ verdict: 'UNCLEAR', fields: ['Bldat'] });
+    expect(compareRow(sent, { ...sent, BillNo: '' })).toEqual({ verdict: 'UNCLEAR', fields: ['BillNo'] });
   });
 });

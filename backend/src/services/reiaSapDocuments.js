@@ -29,7 +29,7 @@ import { newId } from '../util.js';
 import { isRealDay } from './realDay.js';
 import { bapiConfig, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
 import { sapConfig } from './sapOdata.js';
-import { vendBillConfig, getPush } from './reiaVendBill.js';
+import { vendBillConfig, getPush, assertNotInVendBill } from './reiaVendBill.js';
 
 export const KINDS = ['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE', 'ADJUSTMENT', 'PAYMENT'];
 export const SIDES = ['VENDOR', 'CUSTOMER'];
@@ -886,7 +886,8 @@ export function markNotInSap(id, user) {
 
 /**
  * Cancel a row SAP does not hold. A draft by its preparer or a checker; an
- * approved or failed row by a checker. A posted one is reversed in SAP.
+ * approved or failed row by a checker. A posted one is reversed in SAP. One in
+ * SAP's bill table, or perhaps in it, stays until a read back finds it gone.
  */
 export function cancelDocument(id, { reason } = {}, user, { isChecker }) {
   const row = rawDoc(id);
@@ -895,6 +896,7 @@ export function cancelDocument(id, { reason } = {}, user, { isChecker }) {
   if (why.length < 5) throw bad('Give the reason for cancelling (at least 5 characters)');
   if (row.status === 'DRAFT' && !isChecker && row.created_by_id !== user?.id) throw bad('Only its preparer or a checker cancels a draft', 403);
   if (row.status !== 'DRAFT' && !isChecker) throw bad('Only a checker cancels an approved document', 403);
+  assertNotInVendBill(row);
   db.prepare(`
     UPDATE reia_sap_documents SET status = 'CANCELLED', cancel_reason = ?, updated_at = datetime('now')
     WHERE id = ? AND status IN ('DRAFT','APPROVED','FAILED')

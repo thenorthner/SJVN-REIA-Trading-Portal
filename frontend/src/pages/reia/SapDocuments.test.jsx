@@ -133,6 +133,21 @@ describe('SapDocuments rows', () => {
     state.role = 'REIA_MAKER';
   });
 
+  it('reads back any row sent to the bill table, and offers no cancel while SAP holds it or may', async () => {
+    state.role = 'REIA_CHECKER';
+    state.vbReady = true;
+    const count = (label) => [...container.querySelectorAll('button')].filter((b) => b.textContent.trim() === label).length;
+    for (const [vb_status, cancels] of [['SENT', 0], ['UNKNOWN', 0], ['FAILED', 1]]) {
+      state.docs = [{ ...approvedBill, vb_status }];
+      await render();
+      expect([vb_status, count('Read back from SAP bill table'), count('Cancel')]).toEqual([vb_status, 1, cancels]);
+      act(() => root.unmount());
+      root = createRoot(container);
+    }
+    state.vbReady = false;
+    state.role = 'REIA_MAKER';
+  });
+
   it('names the vendor from the SAP master as the number is typed', async () => {
     state.vbReady = true;
     vi.useFakeTimers();
