@@ -187,6 +187,51 @@ function SapNo({ row }) {
   return <span style={muted}>—</span>;
 }
 
+// SAP's bill table (ZREIA_VEND_BILL): vendor bills, notes and payments, with the TDS SAP works out.
+const VB_KINDS = ['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE', 'PAYMENT'];
+const VB_LABEL = { SENT: 'In SAP bill table', FAILED: 'SAP bill table refused it', UNKNOWN: 'No answer from SAP bill table' };
+const VB_SAP_STATUS = { T: 'worked out, not posted', C: 'checked', P: 'posted', W: 'clearing waits' };
+const takesVendBill = (r) => r.side === 'VENDOR' && VB_KINDS.includes(r.doc_kind);
+
+/** What SAP's bill table holds for a row: its TDS and totals, or why not. */
+function VendBillNote({ row }) {
+  if (!row.vb_status) return null;
+  return (
+    <span style={{ ...muted, display: 'block' }}>
+      {VB_LABEL[row.vb_status] || row.vb_status}
+      {row.vb_status === 'SENT' && (row.doc_kind === 'PAYMENT'
+        ? ` · Total II ${fmtCurrency(row.vb_total_2)}`
+        : ` · TDS ${fmtCurrency(row.vb_tds_amount)} · Total I ${fmtCurrency(row.vb_total_1)}`)}
+      {row.vb_status !== 'SENT' && row.vb_message ? ` · ${row.vb_message}` : ''}
+    </span>
+  );
+}
+
+/** The detail modal's section on SAP's bill table. */
+function VendBillPanel({ vb }) {
+  if (!vb) return <p style={muted}>Not sent to SAP's bill table yet.</p>;
+  const cell = (label, v) => <div>{label}: {v ?? '—'}</div>;
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '6px 16px', marginBottom: 12 }}>
+      {cell('Status', VB_LABEL[vb.status] || vb.status)}
+      {cell('Bill type', vb.bill_type)}
+      {cell('Bill no. sent', vb.request?.BillNo || '—')}
+      {vb.request?.RefBillNo && cell('Against bill', vb.request.RefBillNo)}
+      {vb.status === 'SENT' && (
+        <>
+          {cell('TDS base', vb.tds_base === null ? '—' : fmtCurrency(vb.tds_base))}
+          {cell('TDS', `${fmtCurrency(vb.tds_amount)}${vb.wt_code ? ` (${vb.wt_code})` : ''}`)}
+          {cell('Total I', vb.total_1 === null ? '—' : fmtCurrency(vb.total_1))}
+          {vb.bill_type === 'KZ' && cell('Total II', fmtCurrency(vb.total_2))}
+          {cell('SAP status', vb.sap_status ? `${vb.sap_status} — ${VB_SAP_STATUS[vb.sap_status] || ''}` : '—')}
+          {cell('SAP doc no.', vb.sap_doc_no || '—')}
+        </>
+      )}
+      {vb.message && <div style={{ gridColumn: '1 / -1' }}>SAP says: {vb.message}</div>}
+    </div>
+  );
+}
+
 // One journal line as the server sends it, whatever it calls its fields.
 function glLine(l) {
   const dc = l.dc || l.drcr || l.dr_cr || (Number(l.debit) > 0 ? 'Dr' : (Number(l.credit) > 0 ? 'Cr' : ''));
@@ -274,7 +319,7 @@ function DocRows({ rows, user, can, onAct, onOpen, emptyMessage }) {
         </span>
       ),
     },
-    { key: 'sap', header: 'SAP doc no.', render: (r) => <SapNo row={r} /> },
+    { key: 'sap', header: 'SAP doc no.', render: (r) => <span><SapNo row={r} /><VendBillNote row={r} /></span> },
   ];
   return <Table columns={columns} rows={rows} emptyMessage={emptyMessage} />;
 }
@@ -301,6 +346,15 @@ function RowActions({ row: r, user, can, onAct }) {
   }
   if (can.check && r.status === 'UNKNOWN') {
     out.push(<button key="nis" type="button" className="btn" onClick={() => onAct('notInSap', r)}>Not in SAP</button>);
+  }
+  // SAP's bill table takes an approved vendor bill, note or payment, and gives its TDS.
+  if (can.check && can.vendBillReady && takesVendBill(r) && ['APPROVED', 'UNKNOWN', 'POSTED'].includes(r.status)) {
+    if (!r.vb_status || r.vb_status === 'FAILED') {
+      out.push(<button key="vb" type="button" className="btn" onClick={() => onAct('vendBill', r)}>Send to SAP bill table</button>);
+    }
+    if (r.vb_status === 'UNKNOWN') {
+      out.push(<button key="vbr" type="button" className="btn" onClick={() => onAct('vendBillBack', r)}>Read back from SAP bill table</button>);
+    }
   }
   const mayCancel = (r.status === 'DRAFT' && (mine || can.check)) || (['APPROVED', 'FAILED'].includes(r.status) && can.check);
   if (mayCancel) {
@@ -358,6 +412,22 @@ function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSub
     const p = problemsOf(form, [k], words);
     if (p.length) popup.problems(p);
   };
+
+  // Whose the party number is, as SAP's master has it, so a wrong number shows before it is booked.
+  const [sapName, setSapName] = useState(null);
+  const partyNo = form.party_no.trim();
+  useEffect(() => {
+    setSapName(null);
+    if (!can.masterReady || !/^\d{1,10}$/.test(partyNo)) return undefined;
+    let gone = false;
+    const t = setTimeout(() => {
+      setSapName({ text: 'Asking SAP…' });
+      api.reiaSapDocs.sapParty(side, partyNo)
+        .then((r) => { if (!gone) setSapName({ ok: true, text: `SAP: ${r.name}${r.city ? `, ${r.city}` : ''}${r.pin ? ` ${r.pin}` : ''}` }); })
+        .catch((e) => { if (!gone) setSapName({ ok: false, text: errText(e) }); });
+    }, 400);
+    return () => { gone = true; clearTimeout(t); };
+  }, [partyNo, side, can.masterReady]);
 
   async function send() {
     setBusy(true);
@@ -420,7 +490,10 @@ function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSub
             {byHand && <p style={muted}>Type the {words.party} and the {words.amount} as SAP is to book them; no portal note is linked.</p>}
             <div className="form-grid">
               <Field label={words.party} htmlFor="sd-party" required>
-                <input id="sd-party" inputMode="numeric" maxLength={10} value={form.party_no} onChange={set('party_no')} onBlur={blur('party_no')} placeholder="e.g. 1000234" />
+                <input id="sd-party" inputMode="numeric" maxLength={10} value={form.party_no} onChange={set('party_no')} onBlur={blur('party_no')} placeholder="e.g. 1000234" aria-describedby="sd-party-sap" />
+                {sapName && (
+                  <span id="sd-party-sap" role="status" style={{ ...muted, display: 'block', color: sapName.ok === false ? 'var(--red)' : undefined }}>{sapName.text}</span>
+                )}
               </Field>
               <Field label={`${words.amount} (₹)`} htmlFor="sd-amount" required>
                 <input id="sd-amount" type="number" step="0.01" min="0" value={form.amount} onChange={set('amount')} onBlur={blur('amount')} />
@@ -818,7 +891,7 @@ function RegisterTab({ user, can, onAct, onOpen, version }) {
               </span>
             ),
           },
-          { key: 'sap', header: 'SAP doc no.', render: (r) => <SapNo row={r} /> },
+          { key: 'sap', header: 'SAP doc no.', render: (r) => <span><SapNo row={r} /><VendBillNote row={r} /></span> },
         ]}
         rows={rows}
         onRowClick={onOpen}
@@ -907,6 +980,8 @@ export default function SapDocuments() {
     // The bank section prepares payments too (design §2).
     pay: actsAs(user, [...ROLE_GROUPS.REIA_MAKE, 'FINANCE_USER']),
     sapReady: !!config?.bapi?.ready,
+    vendBillReady: !!config?.vend_bill?.ready,
+    masterReady: !!config?.master?.ready,
   };
   const canEditGl = actsAs(user, ROLE_GROUPS.MASTERS_WRITE);
   const [docs, setDocs] = useState([]);
@@ -972,11 +1047,38 @@ export default function SapDocuments() {
     }
   }
 
+  // SAP's bill table answers with its TDS and totals, or says why it refused.
+  async function vendBillStep(fn) {
+    setBusy(true);
+    try {
+      const row = await fn();
+      const vb = row?.vend_bill;
+      if (vb?.status === 'SENT') {
+        popup.info('In SAP bill table', vb.bill_type === 'KZ'
+          ? `${row.ref_no}: Total II ${fmtCurrency(vb.total_2)}.`
+          : `${row.ref_no}: TDS ${fmtCurrency(vb.tds_amount)}${vb.wt_code ? ` (${vb.wt_code})` : ''}, Total I ${fmtCurrency(vb.total_1)}.`, 'success');
+      } else if (vb?.status === 'UNKNOWN') {
+        popup.info('No answer from SAP', `${row.ref_no}: SAP may or may not hold it. Read it back from the SAP bill table before sending again.`, 'warning');
+      } else {
+        popup.error(`${row?.ref_no || 'It'}: ${vb?.message || 'SAP did not take it'}`);
+      }
+      loadDocs();
+      if (detail?.id === row?.id) setDetail(row);
+    } catch (e) {
+      popup.error(errText(e));
+      loadDocs();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function onAct(action, r) {
     if (busy) return;
     if (action === 'approve') step(() => api.reiaSapDocs.approve(r.id), 'Approval');
     if (action === 'send') step(() => api.reiaSapDocs.send(r.id), 'Send');
     if (action === 'notInSap') step(() => api.reiaSapDocs.notInSap(r.id), 'Not in SAP');
+    if (action === 'vendBill') vendBillStep(() => api.reiaSapDocs.vendBill(r.id));
+    if (action === 'vendBillBack') vendBillStep(() => api.reiaSapDocs.vendBillReadBack(r.id));
     if (action === 'review') onOpen(r, { review: true });
     if (action === 'record') {
       setRecording(r);
@@ -1099,6 +1201,12 @@ export default function SapDocuments() {
                 </button>
                 <span style={muted}>{can.sapReady ? 'SAP clears the bill and the note and gives the new document number.' : 'The BAPI is not connected: the adjustment is recorded as approved, without a number yet.'}</span>
               </div>
+            )}
+            {takesVendBill(detail) && (
+              <>
+                <h3 style={{ fontSize: 17 }}>SAP bill table (TDS)</h3>
+                <VendBillPanel vb={detail.vend_bill} />
+              </>
             )}
             <h3 style={{ fontSize: 17 }}>GL lines</h3>
             <GlLinesTable lines={detail.gl_lines || (() => { try { return JSON.parse(detail.gl_lines_json || '[]'); } catch { return []; } })()} />

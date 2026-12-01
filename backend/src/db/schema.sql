@@ -4183,6 +4183,33 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_note
   ON reia_sap_documents (note_id) WHERE doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND note_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
 CREATE INDEX IF NOT EXISTS idx_reia_sap_docs_kind ON reia_sap_documents (doc_kind, side, status);
 
+-- A vendor-side register row sent to SAP's bill table ZREIA_VEND_BILL
+-- (OData ZCB_VEND_BILL_SRV; services/reiaVendBill.js). SAP works out the TDS
+-- (194Q, code Q4, once the vendor's bills pass 50 lakh in the year) and the
+-- totals, and those come back here. One row per register row; a FAILED one is
+-- sent again in place. UNKNOWN until SAP answers, so it is never sent twice.
+CREATE TABLE IF NOT EXISTS reia_vend_bill_pushes (
+  id TEXT PRIMARY KEY,
+  document_id TEXT NOT NULL UNIQUE,      -- reia_sap_documents.id
+  portal_ref TEXT NOT NULL UNIQUE,       -- SAP's key (PORTAL_REF): the register ref_no
+  bill_type TEXT NOT NULL CHECK (bill_type IN ('KR','KG','KZ')),
+  status TEXT NOT NULL CHECK (status IN ('UNKNOWN','SENT','FAILED')),
+  request_json TEXT,
+  response_json TEXT,
+  tds_base REAL,
+  tds_amount REAL,
+  wt_code TEXT,
+  total_1 REAL,
+  total_2 REAL,
+  sap_status TEXT,                       -- SAP's own: T worked out only, C checked, P posted, W clearing waits
+  sap_doc_no TEXT,
+  gjahr TEXT,
+  message TEXT,
+  pushed_by TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Power trading (PTC) bills raised off a hydro station.
 --
 -- A trading bill is not a tariff bill: there is no availability, no design

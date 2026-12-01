@@ -1,0 +1,290 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import request from 'supertest';
+import { app } from '../../src/server.js';
+import db from '../../src/db/index.js';
+import { tokenFor, auth, makeContract, makeInvoice, resetReia } from '../helpers/reia.js';
+import { sapBillNo } from '../../src/services/reiaVendBill.js';
+import { sapConfig } from '../../src/services/sapOdata.js';
+
+// SAP's bill table (SAP team, 30-Nov-2026): an approved vendor bill, note or
+// payment goes to ZREIA_VEND_BILL through ZCB_VEND_BILL_SRV, and SAP sends
+// back the TDS (Q4 once the vendor passes 50 lakh) and the totals. The party
+// number is checked against SAP's vendor master (ZCB_MASTER_SRV). SAP is
+// faked at the fetch boundary, keeping what was posted like the table does.
+
+const API = '/api/reia-sap-docs';
+const ENV = {
+  SAP_ODATA_ENABLED: 'true',
+  SAP_ODATA_URL: 'http://sap.test:53000/sap/opu/odata/sap/ZCB_FI_REIA_SRV',
+  SAP_CLIENT: '200',
+  SAP_VEND_BILL_CLIENT: '300',
+  SAP_MASTER_CLIENT: '300',
+  SAP_USER: 'TESTUSER',
+  SAP_PASSWORD: 'test-only',
+};
+const KEYS = [...Object.keys(ENV), 'SAP_VEND_BILL_URL', 'SAP_MASTER_URL', 'SAP_BAPI_ENABLED'];
+const PAST = '2026-06-10';
+
+let maker; let checker; let contract; let table; let calls;
+const post = (body, token = maker) => request(app).post(API).set(auth(token)).send(body);
+const act = (id, verb, body = {}, token = checker) => request(app).post(`${API}/${id}/${verb}`).set(auth(token)).send(body);
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const sapError = (msg, status) => json({ error: { code: 'ZREIA', message: { lang: 'en', value: msg } } }, status);
+
+/** A fake Gateway holding ZREIA_VEND_BILL rows by PortalRef, and vendor 21. */
+function fakeSap({ create } = {}) {
+  calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+    const u = String(url);
+    calls.push({ url: u, init });
+    if ((init.headers || {})['x-csrf-token'] === 'Fetch') {
+      return new Response('{}', { status: 200, headers: { 'x-csrf-token': 'TOKEN-1', 'set-cookie': 'SAP_SESSIONID_EDS_300=abc; path=/' } });
+    }
+    if (u.includes("VendorSet('21')")) {
+      return json({ d: { Lifnr: '0000000021', Name1: 'TATA Consultancy Service Private', Name2: 'Limited Delhi', FullName: 'TATA Consultancy Service Private Limited Delhi', Ort01: 'Shimla', Pstlz: '700091' } });
+    }
+    if (u.includes('VendorSet(')) return sapError('Vendor not found', 404);
+    const key = /VendBillSet\('([^']+)'\)/.exec(u);
+    if (key) {
+      const row = table.get(decodeURIComponent(key[1]));
+      return row ? json({ d: row }) : sapError('Not found', 404);
+    }
+    if (u.includes('VendBillSet') && init.method === 'POST') {
+      const e = JSON.parse(init.body);
+      if (create) return create(e);
+      if (table.has(e.PortalRef)) return sapError(`${e.PortalRef} is already in SAP`, 409);
+      if (e.BillType !== 'KR' && ![...table.values()].some((r) => r.BillType === 'KR' && r.BillNo === e.RefBillNo)) {
+        return sapError(`Bill ${e.RefBillNo} of this vendor is not in SAP`, 400);
+      }
+      const amt = Number(e.Amount || 0);
+      const tds = e.BillType === 'KR' ? Math.round(amt * 0.1) / 100 : 0;
+      const row = {
+        ...e, TdsBase: e.BillType === 'KR' ? e.Amount : '0.00', TdsAmount: tds.toFixed(2), WtCode: e.BillType === 'KR' ? 'Q4' : '',
+        Total1: (amt - tds).toFixed(2), Total2: e.BillType === 'KZ' ? (Number(e.ClrAmount) - Number(e.Rebate) + Number(e.Lps)).toFixed(2) : '0.00',
+        Status: e.BillType === 'KZ' ? 'W' : 'T', Gjahr: '2026', SapDocNo: '', Message: '',
+      };
+      table.set(e.PortalRef, row);
+      return json({ d: row }, 201);
+    }
+    return json({ d: { EntitySets: ['VendBillSet'] } });
+  }));
+}
+
+const posts = () => calls.filter((c) => c.init.method === 'POST').map((c) => ({ url: c.url, body: JSON.parse(c.init.body) }));
+
+function vendorBill(over = {}) {
+  return makeInvoice({ contract_id: contract.id, direction: 'SELLER_TO_SJVN', status: 'APPROVED', total_amount: 100000, issued_at: '2026-05-04 10:00:00', ...over });
+}
+function makeNote(invoiceId, type, amount) {
+  const id = `NOTE-${Math.random().toString(16).slice(2, 10)}`;
+  db.prepare(`
+    INSERT INTO debit_credit_notes (id, note_no, note_type, invoice_id, contract_id, amount, status, issued_date)
+    VALUES (?, ?, ?, ?, ?, ?, 'ISSUED', '2026-05-20')
+  `).run(id, `${type[0]}N-${id.slice(5)}`, type, invoiceId, contract.id, amount);
+  return db.prepare('SELECT * FROM debit_credit_notes WHERE id = ?').get(id);
+}
+
+/** Draft and approve (no BAPI): an APPROVED register row. */
+async function approved(body) {
+  const d = await post({ posting_date: PAST, ...body });
+  expect(d.status, JSON.stringify(d.body)).toBe(201);
+  const a = await act(d.body.id, 'approve');
+  expect(a.status, JSON.stringify(a.body)).toBe(200);
+  expect(a.body.status).toBe('APPROVED');
+  return a.body;
+}
+
+beforeEach(() => {
+  resetReia();
+  db.prepare('DELETE FROM debit_credit_notes').run();
+  table = new Map();
+  for (const k of KEYS) delete process.env[k];
+  Object.assign(process.env, ENV);
+  maker = tokenFor('REIA_MAKER');
+  checker = tokenFor('REIA_CHECKER');
+  contract = makeContract({ status: 'ACTIVE' });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const k of KEYS) delete process.env[k];
+});
+
+describe('the services beside ZCB_FI_REIA_SRV', () => {
+  it('sit on the same Gateway under their own names, in their own client', () => {
+    expect(sapConfig('VEND_BILL')).toMatchObject({ url: 'http://sap.test:53000/sap/opu/odata/sap/ZCB_VEND_BILL_SRV', client: '300', ready: true });
+    expect(sapConfig('MASTER')).toMatchObject({ url: 'http://sap.test:53000/sap/opu/odata/sap/ZCB_MASTER_SRV', client: '300' });
+    expect(sapConfig('FI')).toMatchObject({ url: 'http://sap.test:53000/sap/opu/odata/sap/ZCB_FI_REIA_SRV', client: '200' });
+    process.env.SAP_VEND_BILL_URL = 'http://other.test/sap/opu/odata/sap/ZCB_VEND_BILL_SRV/';
+    expect(sapConfig('VEND_BILL').url).toBe('http://other.test/sap/opu/odata/sap/ZCB_VEND_BILL_SRV');
+  });
+
+  it('shortens a long portal number to SAP\'s 16 characters, keeping its serial', () => {
+    expect(sapBillNo('TVB/001')).toBe('TVB/001');
+    expect(sapBillNo('SJVN/BOS/2026-27/0001')).toBe('JVNBOS2026270001');
+  });
+});
+
+describe('the vendor master', () => {
+  it('names an SAP vendor number', async () => {
+    fakeSap();
+    const r = await request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no: '21' }).set(auth(maker));
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ side: 'VENDOR', party_no: '21', name: 'TATA Consultancy Service Private Limited Delhi', city: 'Shimla', pin: '700091' });
+    expect(calls[0].url).toContain('/ZCB_MASTER_SRV/VendorSet(\'21\')?sap-client=300');
+  });
+
+  it('says so when SAP does not hold the number, or it is not a number', async () => {
+    fakeSap();
+    const r = await request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no: '999999' }).set(auth(maker));
+    expect(r.status).toBe(404);
+    expect(r.body.error).toBe('Vendor 999999 is not in SAP');
+    expect((await request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no: '21x' }).set(auth(maker))).status).toBe(400);
+  });
+
+  it('says what is missing when SAP is not configured', async () => {
+    delete process.env.SAP_ODATA_ENABLED;
+    const r = await request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no: '21' }).set(auth(maker));
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/SAP_ODATA_ENABLED=true/);
+  });
+});
+
+describe('a vendor bill to SAP\'s bill table', () => {
+  it('goes as KR with its bill number, and comes back with SAP\'s TDS and Total I', async () => {
+    fakeSap();
+    const inv = vendorBill({ total_amount: 1500000 });
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: inv.id });
+    const r = await act(doc.id, 'vend-bill');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const [sent] = posts();
+    expect(sent.url).toContain('/ZCB_VEND_BILL_SRV/VendBillSet?sap-client=300');
+    expect(sent.body).toEqual({
+      PortalRef: doc.ref_no, Lifnr: '54', BillType: 'KR', Bldat: `/Date(${Date.parse('2026-05-04T00:00:00Z')})/`,
+      BillNo: sapBillNo(inv.invoice_no), Amount: '1500000.00',
+    });
+    expect(r.body.vend_bill).toMatchObject({ status: 'SENT', bill_type: 'KR', tds_amount: 1500, wt_code: 'Q4', total_1: 1498500, sap_status: 'T' });
+    expect(r.body.vb_status).toBe('SENT');
+    expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_VEND_BILL_SENT'").get()).toBeTruthy();
+  });
+
+  it('is sent once: a second push is refused without calling SAP', async () => {
+    fakeSap();
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: vendorBill().id });
+    expect((await act(doc.id, 'vend-bill')).status).toBe(200);
+    const again = await act(doc.id, 'vend-bill');
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatch(/already in SAP's bill table/);
+    expect(posts()).toHaveLength(1);
+  });
+
+  it('waits for the checker: a draft does not go, nor a customer bill', async () => {
+    fakeSap();
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: vendorBill().id, posting_date: PAST });
+    expect((await act(d.body.id, 'vend-bill')).status).toBe(409);
+    const buyer = makeInvoice({ contract_id: contract.id, direction: 'SJVN_TO_BUYER', status: 'SENT', total_amount: 120000, issued_at: '2026-05-05 10:00:00' });
+    const c = await approved({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyer.id });
+    const r = await act(c.id, 'vend-bill');
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/customer side/);
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('is the checker\'s step, not the maker\'s', async () => {
+    fakeSap();
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: vendorBill().id });
+    expect((await act(doc.id, 'vend-bill', {}, maker)).status).toBe(403);
+  });
+
+  it('keeps SAP\'s refusal and may be sent again once it is put right', async () => {
+    let refuse = true;
+    fakeSap({ create: (e) => (refuse ? sapError('Vendor not found in SAP', 400) : json({ d: { ...e, TdsAmount: '0.00', Total1: e.Amount, Status: 'T' } }, 201)) });
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '999999', invoice_id: vendorBill().id });
+    const r = await act(doc.id, 'vend-bill');
+    expect(r.status).toBe(200);
+    expect(r.body.vend_bill).toMatchObject({ status: 'FAILED', message: 'SAP refused it: Vendor not found in SAP' });
+    refuse = false;
+    const again = await act(doc.id, 'vend-bill');
+    expect(again.body.vend_bill).toMatchObject({ status: 'SENT', total_1: 100000 });
+  });
+
+  it('with no answer stays UNKNOWN, blocks a second send, and a read back settles it', async () => {
+    fakeSap();
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: vendorBill().id });
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn(async (url, init = {}) => {
+      if (init.method === 'POST') {
+        await real(url, init); // SAP stores it, and the answer is lost
+        throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+      }
+      return real(url, init);
+    }));
+    const r = await act(doc.id, 'vend-bill');
+    expect(r.body.vend_bill.status).toBe('UNKNOWN');
+    expect(r.body.vend_bill.message).toMatch(/connection was cut.*read it back/);
+    expect((await act(doc.id, 'vend-bill')).status).toBe(409);
+    const back = await act(doc.id, 'vend-bill/read-back');
+    expect(back.status).toBe(200);
+    expect(back.body.vend_bill).toMatchObject({ status: 'SENT', wt_code: 'Q4', total_1: 99900 });
+  });
+
+  it('read back of one SAP never got frees it to be sent again', async () => {
+    fakeSap();
+    const doc = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: vendorBill().id });
+    vi.stubGlobal('fetch', vi.fn(async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); }));
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill.status).toBe('FAILED'); // the token fetch failed: nothing sent
+    db.prepare("UPDATE reia_vend_bill_pushes SET status = 'UNKNOWN'").run();
+    fakeSap();
+    const back = await act(doc.id, 'vend-bill/read-back');
+    expect(back.body.vend_bill).toMatchObject({ status: 'FAILED', message: 'SAP does not hold it; send it again' });
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill.status).toBe('SENT');
+  });
+});
+
+describe('notes and payments against the bill', () => {
+  it('a credit note goes as KG C against its bill, and only once the bill is in SAP\'s table', async () => {
+    fakeSap();
+    const inv = vendorBill();
+    const bill = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: inv.id });
+    const note = makeNote(inv.id, 'CREDIT', 10000);
+    const cn = await approved({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '54', note_id: note.id });
+
+    const early = await act(cn.id, 'vend-bill');
+    expect(early.status).toBe(409);
+    expect(early.body.error).toMatch(/Send bill .* to SAP's bill table first/);
+
+    await act(bill.id, 'vend-bill');
+    const r = await act(cn.id, 'vend-bill');
+    expect(r.body.vend_bill.status).toBe('SENT');
+    expect(posts()[1].body).toMatchObject({ BillType: 'KG', NoteKind: 'C', BillNo: sapBillNo(note.note_no), RefBillNo: sapBillNo(inv.invoice_no), Amount: '10000.00' });
+  });
+
+  it('a debit note goes as KG D', async () => {
+    fakeSap();
+    const inv = vendorBill();
+    await act((await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: inv.id })).id, 'vend-bill');
+    const dn = await approved({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '54', note_id: makeNote(inv.id, 'DEBIT', 5000).id });
+    expect((await act(dn.id, 'vend-bill')).body.vend_bill.status).toBe('SENT');
+    expect(posts()[1].body).toMatchObject({ BillType: 'KG', NoteKind: 'D', Amount: '5000.00' });
+  });
+
+  it('a payment goes as KZ with the amount cleared, rebate and LPS; SAP gives Total II', async () => {
+    fakeSap();
+    const inv = vendorBill();
+    const bill = await approved({ doc_kind: 'BILL', side: 'VENDOR', party_no: '54', invoice_id: inv.id });
+    await act(bill.id, 'record', { sap_doc_no: '5100000050', posting_date: PAST, document_date: bill.document_date });
+    await act(bill.id, 'vend-bill');
+    const pay = await approved({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000050', rebate: 1000, lps: 250 });
+    const r = await act(pay.id, 'vend-bill');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(posts()[1].body).toMatchObject({ BillType: 'KZ', RefBillNo: sapBillNo(inv.invoice_no), ClrAmount: '100000.00', Rebate: '1000.00', Lps: '250.00' });
+    expect(r.body.vend_bill).toMatchObject({ status: 'SENT', total_2: 99250, sap_status: 'W' });
+  });
+
+  it('a debit note SAP books for a vendor is KG, as the SAP team asked', async () => {
+    const r = await request(app).get(`${API}/config`).set(auth(checker));
+    expect(r.body.doc_types.DEBIT_NOTE).toEqual({ VENDOR: 'KG', CUSTOMER: 'DR' });
+    expect(r.body.vend_bill).toEqual({ ready: true, missing: [] });
+  });
+});

@@ -1,5 +1,9 @@
 /**
- * SAP Gateway client for the REIA FI posting service (ZCB_FI_REIA_SRV).
+ * SAP Gateway client for the REIA OData services:
+ *   FI         ZCB_FI_REIA_SRV    FI lines of a sale posting (below)
+ *   MASTER     ZCB_MASTER_SRV     vendor and customer names (services/sapMaster.js)
+ *   VEND_BILL  ZCB_VEND_BILL_SRV  one vendor bill, note or payment per row of
+ *                                 SAP's ZREIA_VEND_BILL, with TDS (services/reiaVendBill.js)
  *
  * The service takes the Dr/Cr lines of one invoice as one `$batch` changeset
  * and stores them in SAP for the FI posting run; a GET filtered on Timestamp
@@ -15,6 +19,10 @@
  *                      http://sjvneds.sjvn.co.in:53000/sap/opu/odata/sap/ZCB_FI_REIA_SRV
  *   SAP_CLIENT         SAP client (mandant), e.g. 200
  *   SAP_USER / SAP_PASSWORD
+ *   SAP_MASTER_URL, SAP_VEND_BILL_URL     optional; by default the service of
+ *                      that name beside SAP_ODATA_URL on the same Gateway
+ *   SAP_MASTER_CLIENT, SAP_VEND_BILL_CLIENT  optional; by default SAP_CLIENT
+ *                      (the vendor bill table was built in client 300)
  *
  * There is no stub mode: without configuration every call fails and says so,
  * so a screen never shows a booking SAP did not make.
@@ -28,15 +36,33 @@
 
 const TIMEOUT_MS = 30000;
 
-export function sapConfig() {
-  const url = String(process.env.SAP_ODATA_URL || '').trim().replace(/\/+$/, '');
+const SERVICES = {
+  FI: { name: 'ZCB_FI_REIA_SRV', urlVar: 'SAP_ODATA_URL', clientVar: 'SAP_CLIENT' },
+  MASTER: { name: 'ZCB_MASTER_SRV', urlVar: 'SAP_MASTER_URL', clientVar: 'SAP_MASTER_CLIENT' },
+  VEND_BILL: { name: 'ZCB_VEND_BILL_SRV', urlVar: 'SAP_VEND_BILL_URL', clientVar: 'SAP_VEND_BILL_CLIENT' },
+};
+
+const envOf = (name) => String(process.env[name] || '').trim();
+
+/** A service's root: its own variable, or its name in place of the FI service's. */
+function serviceUrl(service) {
+  const s = SERVICES[service];
+  const own = envOf(s.urlVar).replace(/\/+$/, '');
+  if (own || service === 'FI') return own;
+  const fi = envOf('SAP_ODATA_URL').replace(/\/+$/, '');
+  return fi ? fi.replace(/[^/]+$/, s.name) : '';
+}
+
+export function sapConfig(service = 'FI') {
+  if (!SERVICES[service]) throw new Error(`Unknown SAP service ${service}`);
+  const url = serviceUrl(service);
   const user = String(process.env.SAP_USER || '').trim();
   const password = String(process.env.SAP_PASSWORD || '');
-  const client = String(process.env.SAP_CLIENT || '').trim();
+  const client = envOf(SERVICES[service].clientVar) || envOf('SAP_CLIENT');
   const enabled = String(process.env.SAP_ODATA_ENABLED || '').toLowerCase() === 'true';
   const missing = [];
   if (!enabled) missing.push('SAP_ODATA_ENABLED=true');
-  if (!url) missing.push('SAP_ODATA_URL');
+  if (!url) missing.push(service === 'FI' ? 'SAP_ODATA_URL' : `SAP_ODATA_URL or ${SERVICES[service].urlVar}`);
   if (!user) missing.push('SAP_USER');
   if (!password) missing.push('SAP_PASSWORD');
   return { url, user, password, client, ready: missing.length === 0, missing };
@@ -58,8 +84,8 @@ function fail(message, status = 502) {
   return Object.assign(new Error(message), { status });
 }
 
-function requireConfig() {
-  const cfg = sapConfig();
+function requireConfig(service = 'FI') {
+  const cfg = sapConfig(service);
   if (!cfg.ready) {
     throw fail(`SAP is not configured on this server: set ${cfg.missing.join(', ')} in backend/.env`, 400);
   }
@@ -110,8 +136,8 @@ export function odataErrorText(body) {
 }
 
 /** A CSRF token and the session cookies it belongs to. */
-export async function openSession() {
-  const cfg = requireConfig();
+export async function openSession(service = 'FI') {
+  const cfg = requireConfig(service);
   const res = await call(cfg, urlFor(cfg, ''), {
     headers: { Authorization: authHeader(cfg), 'x-csrf-token': 'Fetch', Accept: 'application/json' },
   });
@@ -125,8 +151,8 @@ export async function openSession() {
 }
 
 /** Is the service there, and does it let this user in? Reads only. */
-export async function ping() {
-  const cfg = requireConfig();
+export async function ping(service = 'FI') {
+  const cfg = requireConfig(service);
   const res = await call(cfg, urlFor(cfg, '', { $format: 'json' }), {
     headers: { Authorization: authHeader(cfg), Accept: 'application/json' },
   });
@@ -203,12 +229,54 @@ export async function postChangeset(session, entitySet, entities) {
 }
 
 /** Read lines back from SAP. `filter` is a ready OData $filter expression. */
-export async function readEntities(entitySet, filter) {
-  const cfg = requireConfig();
+export async function readEntities(entitySet, filter, service = 'FI') {
+  const cfg = requireConfig(service);
   const res = await call(cfg, urlFor(cfg, entitySet, { $filter: filter, $format: 'json' }), {
     headers: { Authorization: authHeader(cfg), Accept: 'application/json' },
   });
   const text = await res.text();
   if (!res.ok) throw fail(`SAP read failed (HTTP ${res.status}): ${odataErrorText(text)}`);
   return JSON.parse(text)?.d?.results || [];
+}
+
+/** An OData key as it goes in a URL: VendorSet('21'). */
+export const keyPath = (entitySet, key) => `${entitySet}('${encodeURIComponent(String(key).replace(/'/g, "''"))}')`;
+
+/** One entity by its key, or null when SAP answers 404. */
+export async function readEntity(service, entitySet, key) {
+  const cfg = requireConfig(service);
+  const res = await call(cfg, urlFor(cfg, keyPath(entitySet, key), { $format: 'json' }), {
+    headers: { Authorization: authHeader(cfg), Accept: 'application/json' },
+  });
+  const text = await res.text();
+  if (res.status === 404) return null;
+  if (!res.ok) throw fail(`SAP read failed (HTTP ${res.status}): ${odataErrorText(text)}`);
+  return JSON.parse(text)?.d || null;
+}
+
+/**
+ * Create one entity with a plain POST. Resolves { ok, status, entity } when
+ * SAP answered, created or refused (`error` then holds its message); rejects
+ * with `noAnswer` when nothing came back.
+ */
+export async function createEntity(session, entitySet, entity) {
+  const { cfg, token, cookies } = session;
+  const res = await call(cfg, urlFor(cfg, entitySet), {
+    method: 'POST',
+    headers: {
+      Authorization: authHeader(cfg),
+      'x-csrf-token': token,
+      ...(cookies ? { Cookie: cookies } : {}),
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(entity),
+  });
+  const text = await res.text();
+  if (res.status === 201 || res.status === 200) {
+    let d = null;
+    try { d = JSON.parse(text)?.d || null; } catch { d = null; }
+    return { ok: true, status: res.status, entity: d };
+  }
+  return { ok: false, status: res.status, error: odataErrorText(text) };
 }

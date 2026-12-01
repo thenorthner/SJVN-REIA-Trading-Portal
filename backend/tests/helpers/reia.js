@@ -110,7 +110,7 @@ export function auditFor(entityId) {
 
 export function resetReia() {
   const order = [
-    'reia_sap_documents', 'energy_banking', 'power_diversions', 'payment_intimations', 'invoice_approvals', 'invoice_deliveries', 'payments', 'invoices',
+    'reia_vend_bill_pushes', 'reia_sap_documents', 'energy_banking', 'power_diversions', 'payment_intimations', 'invoice_approvals', 'invoice_deliveries', 'payments', 'invoices',
     'dispute_comments', 'dispute_events', 'disputes',
     'recon_items', 'recon_events', 'recon_statements', 'recon_reopen_requests', 'reconciliations',
     'security_amendments', 'sjvn_lc_events', 'sjvn_lcs',

@@ -27,9 +27,10 @@ export const TIMEOUT_MS = 30000;
 
 // SAP's standard document types, until the SAP team names REIA's own
 // (decided 27-Nov-2026, see the design note). Vendor first, then customer.
+// A vendor's debit note is KG like its credit note (SAP team, 30-Nov-2026).
 const DEFAULT_DOC_TYPES = {
   BILL: { VENDOR: 'KR', CUSTOMER: 'DR' },
-  DEBIT_NOTE: { VENDOR: 'KR', CUSTOMER: 'DR' },
+  DEBIT_NOTE: { VENDOR: 'KG', CUSTOMER: 'DR' },
   CREDIT_NOTE: { VENDOR: 'KG', CUSTOMER: 'DG' },
   ADJUSTMENT: { VENDOR: 'AB', CUSTOMER: 'AB' },
   PAYMENT: { VENDOR: 'KZ', CUSTOMER: 'DZ' },

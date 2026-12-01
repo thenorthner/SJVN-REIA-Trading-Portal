@@ -1541,6 +1541,9 @@ export const api = {
     record: (id, body) => p(`/reia-sap-docs/${id}/record`, body),
     notInSap: (id) => p(`/reia-sap-docs/${id}/not-in-sap`, {}),
     cancel: (id, reason) => p(`/reia-sap-docs/${id}/cancel`, { reason }),
+    sapParty: (side, no) => g('/reia-sap-docs/sap-party', { side, no }),
+    vendBill: (id) => p(`/reia-sap-docs/${id}/vend-bill`, {}),
+    vendBillReadBack: (id) => p(`/reia-sap-docs/${id}/vend-bill/read-back`, {}),
     updateGl: (id, body) => put(`/reia-sap-docs/gl-map/${id}`, body),
   },
   marketAnalytics: {

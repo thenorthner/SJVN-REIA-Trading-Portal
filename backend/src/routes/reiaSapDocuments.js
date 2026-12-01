@@ -5,6 +5,8 @@ import {
   KINDS, SIDES, STATUSES, listDocuments, getDocument, lookupDocument, candidates, sapConfigView,
   createDraft, approveDocument, sendDocument, recordDocument, markNotInSap, cancelDocument, updateGlMap,
 } from '../services/reiaSapDocuments.js';
+import { pushVendBill, readBackVendBill } from '../services/reiaVendBill.js';
+import { sapParty } from '../services/sapMaster.js';
 
 // REIA's own SAP documents: bill booking, debit and credit notes, adjustments
 // and payments, posted through the BAPI (services/reiaSapDocuments.js; design
@@ -67,6 +69,15 @@ router.get('/candidates', requireRole(...READ), (req, res) => {
 router.get('/lookup', requireRole(...READ), (req, res) => {
   try {
     res.json(lookupDocument({ doc_no: req.query.doc_no, side: req.query.side, fiscal_year: req.query.fiscal_year || null }));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// GET /reia-sap-docs/sap-party?side=VENDOR|CUSTOMER&no= — whose number it is, from SAP's master.
+router.get('/sap-party', requireRole(...READ), async (req, res) => {
+  try {
+    res.json(await sapParty(String(req.query.side || '').toUpperCase(), req.query.no));
   } catch (err) {
     fail(res, err);
   }
@@ -144,6 +155,28 @@ router.post('/:id/not-in-sap', requireRole(...DECIDE), (req, res) => {
     const doc = markNotInSap(req.params.id, req.user);
     audit(req, 'REIA_SAP_DOC_NOT_IN_SAP', doc);
     res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/vend-bill — send an approved vendor-side row to SAP's bill table (TDS comes back).
+router.post('/:id/vend-bill', requireRole(...DECIDE), async (req, res) => {
+  try {
+    const push = await pushVendBill(req.params.id, req.user);
+    audit(req, 'REIA_SAP_VEND_BILL_SENT', getDocument(req.params.id), { vend_bill_status: push.status, message: push.message });
+    res.json(getDocument(req.params.id));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/vend-bill/read-back — what SAP's bill table holds for the row.
+router.post('/:id/vend-bill/read-back', requireRole(...DECIDE), async (req, res) => {
+  try {
+    const push = await readBackVendBill(req.params.id);
+    audit(req, 'REIA_SAP_VEND_BILL_READ_BACK', getDocument(req.params.id), { vend_bill_status: push.status });
+    res.json(getDocument(req.params.id));
   } catch (err) {
     fail(res, err);
   }

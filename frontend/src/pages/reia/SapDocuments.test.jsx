@@ -7,11 +7,19 @@ import { act } from 'react';
 // its entry tabs speak the PDF's words for the side chosen: Vendor No. and
 // REIA Purchase for a developer's bill, Customer No. and REIA Sales for a buyer's.
 
-const state = vi.hoisted(() => ({ ready: false, role: 'REIA_MAKER', calls: [], docs: [] }));
+const state = vi.hoisted(() => ({ ready: false, vbReady: false, role: 'REIA_MAKER', calls: [], docs: [] }));
 vi.mock('../../api/client.js', () => {
   const api = {
     reiaSapDocs: {
-      config: () => Promise.resolve({ bapi: { ready: state.ready, missing: state.ready ? [] : ['SAP_BAPI_URL'] }, gl_map: [], recon: { CUSTOMER: '320415', VENDOR: '410005' } }),
+      config: () => Promise.resolve({
+        bapi: { ready: state.ready, missing: state.ready ? [] : ['SAP_BAPI_URL'] },
+        vend_bill: { ready: state.vbReady, missing: [] }, master: { ready: state.vbReady, missing: [] },
+        gl_map: [], recon: { CUSTOMER: '320415', VENDOR: '410005' },
+      }),
+      sapParty: (side, no) => {
+        state.calls.push(['sapParty', side, no]);
+        return Promise.resolve({ side, party_no: no, name: 'TATA Consultancy', city: 'Shimla', pin: '700091' });
+      },
       list: () => Promise.resolve({ documents: state.docs, summary: { by_status: {} } }),
       candidates: (kind, side) => {
         state.calls.push(['candidates', kind, side]);
@@ -106,6 +114,41 @@ describe('SapDocuments rows', () => {
     expect(button('Adjust')).toBeTruthy();
     expect(button('Approve adjustment')).toBeUndefined();
     state.role = 'REIA_MAKER';
+  });
+
+  it('offers the SAP bill table on an approved vendor row once it is connected, and shows its TDS', async () => {
+    state.role = 'REIA_CHECKER';
+    state.vbReady = false;
+    state.docs = [approvedBill];
+    await render();
+    expect(button('Send to SAP bill table')).toBeUndefined();
+    act(() => root.unmount());
+    root = createRoot(container);
+    state.vbReady = true;
+    state.docs = [approvedBill, { ...approvedBill, id: 'D3', ref_no: 'SDOC/2026-27/000003', vb_status: 'SENT', vb_tds_amount: 500, vb_total_1: 1499500 }];
+    await render();
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Send to SAP bill table')).toHaveLength(1);
+    expect(container.textContent).toContain('In SAP bill table · TDS');
+    state.vbReady = false;
+    state.role = 'REIA_MAKER';
+  });
+
+  it('names the vendor from the SAP master as the number is typed', async () => {
+    state.vbReady = true;
+    vi.useFakeTimers();
+    try {
+      await render();
+      const input = container.querySelector('#sd-party');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      await act(async () => { setter.call(input, '21'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { await Promise.resolve(); });
+      expect(state.calls).toContainEqual(['sapParty', 'VENDOR', '21']);
+      expect(container.querySelector('#sd-party-sap').textContent).toBe('SAP: TATA Consultancy, Shimla 700091');
+    } finally {
+      vi.useRealTimers();
+      state.vbReady = false;
+    }
   });
 
   it('lets a debit note be typed by hand, with no portal note', async () => {

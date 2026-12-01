@@ -28,6 +28,8 @@ import db from '../db/index.js';
 import { newId } from '../util.js';
 import { isRealDay } from './realDay.js';
 import { bapiConfig, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
+import { sapConfig } from './sapOdata.js';
+import { vendBillConfig, getPush } from './reiaVendBill.js';
 
 export const KINDS = ['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE', 'ADJUSTMENT', 'PAYMENT'];
 export const SIDES = ['VENDOR', 'CUSTOMER'];
@@ -123,7 +125,14 @@ export function updateGlMap(id, { gl_code, active }, user) {
 
 export function sapConfigView() {
   const { ready, missing } = bapiConfig();
-  return { bapi: { ready, missing }, gl_map: glMapRows(), doc_types: docTypes(), recon: { ...RECON, ...reconFromMap() } };
+  const vb = vendBillConfig();
+  const master = sapConfig('MASTER');
+  return {
+    bapi: { ready, missing },
+    vend_bill: { ready: vb.ready, missing: vb.missing },
+    master: { ready: master.ready, missing: master.missing },
+    gl_map: glMapRows(), doc_types: docTypes(), recon: { ...RECON, ...reconFromMap() },
+  };
 }
 
 function reconFromMap() {
@@ -202,13 +211,17 @@ export function assertBalanced(lines) {
 
 // ── Reading the register ──────────────────────────────────────────────────
 
+// vb_*: the row's copy in SAP's bill table (services/reiaVendBill.js), vendor side only.
 const SELECT_DOC = `
-  SELECT d.*, e.name AS entity_name, i.invoice_no, n.note_no, c.contract_no
+  SELECT d.*, e.name AS entity_name, i.invoice_no, n.note_no, c.contract_no,
+         v.status AS vb_status, v.tds_amount AS vb_tds_amount, v.total_1 AS vb_total_1, v.total_2 AS vb_total_2,
+         v.sap_status AS vb_sap_status, v.message AS vb_message
   FROM reia_sap_documents d
   LEFT JOIN entities e ON e.id = d.entity_id
   LEFT JOIN invoices i ON i.id = d.invoice_id
   LEFT JOIN debit_credit_notes n ON n.id = d.note_id
   LEFT JOIN contracts c ON c.id = d.contract_id
+  LEFT JOIN reia_vend_bill_pushes v ON v.document_id = d.id
 `;
 
 const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } catch { return fallback; } };
@@ -233,6 +246,8 @@ export function getDocument(id) {
   doc.sources = doc.source_doc_ids.map((sid) => decorate(db.prepare(`${SELECT_DOC} WHERE d.id = ?`).get(sid))).filter(Boolean);
   doc.invoice_pdf = doc.invoice_id ? `/api/invoices/${doc.invoice_id}/pdf` : null;
   doc.note_pdf = doc.note_id ? `/api/notes/${doc.note_id}/pdf` : null;
+  const vb = getPush(doc.id);
+  doc.vend_bill = vb ? { ...vb, request: parse(vb.request_json, null), response: parse(vb.response_json, null) } : null;
   return doc;
 }
 
