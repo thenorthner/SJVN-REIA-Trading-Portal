@@ -120,7 +120,7 @@ async function call(cfg, url, init = {}) {
     throw Object.assign(fail(`Could not reach SAP at ${new URL(cfg.url).host}: ${why}`), { noAnswer: true });
   }
   if (res.status === 401) throw fail('SAP refused the user or password (HTTP 401)');
-  if (res.status === 403) throw fail('SAP user is not authorised for this service (HTTP 403)');
+  if (res.status === 403) throw fail('SAP user is not authorised for this service, or SAP has no service of this name (HTTP 403)');
   return res;
 }
 
@@ -262,7 +262,9 @@ export const keyPath = (entitySet, key) => `${entitySet}('${encodeURIComponent(S
  * The code is what tells them apart, never the body's text. SEEN LIVE (EDS
  * client 300, 1-Dec-2026): an ordinary "Vendor bill ... not found" has code
  * /IWBEP/CM_MGW_RT/022 and our service_id, and its help text names
- * /IWFND/ERROR_LOG as every Gateway error's does.
+ * /IWFND/ERROR_LOG as every Gateway error's does. An entity set that is not
+ * there answers 404 with a GUID for its code and no service_id, so knowing the
+ * /IWFND/ codes is not enough: the service must be seen to have said it.
  */
 function saysNoSuchRow(service, body) {
   let error;

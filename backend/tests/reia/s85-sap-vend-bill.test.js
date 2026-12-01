@@ -435,6 +435,8 @@ describe('one bill, once, and only its own figures', () => {
     for (const gone of [
       () => sapError('No service found', 404, { code: '/IWFND/MED/170', service: '' }),
       () => sapError('Resource not found for segment', 404, { code: '/IWFND/CM_BEC/026' }),
+      () => json({ error: { code: '00505692409C1ED98BC4D3E4C61A94DA', message: { lang: 'en', value: 'Resource not found for URI segment' } } }, 404),
+      () => new Response('Forbidden', { status: 403 }),
       () => sapError('Something else', 404, { code: 'XX/001', service: 'OTHER_SRV' }),
       () => json({}, 404),
       () => json({ d: null }, 200),
