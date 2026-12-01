@@ -31,7 +31,18 @@ const post = (body, token = maker) => request(app).post(API).set(auth(token)).se
 const act = (id, verb, body = {}, token = checker) => request(app).post(`${API}/${id}/${verb}`).set(auth(token)).send(body);
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
-const sapError = (msg, status) => json({ error: { code: 'ZREIA', message: { lang: 'en', value: msg } } }, status);
+// As real SAP answers (EDS client 300, seen 1-Dec-2026): every Gateway error,
+// an ordinary "no such row" included, names /IWFND/ERROR_LOG in its help text.
+const sapError = (msg, status, { code = '/IWBEP/CM_MGW_RT/022', service = 'ZCB_VEND_BILL_SRV' } = {}) => json({
+  error: {
+    code,
+    message: { lang: 'en', value: msg },
+    innererror: {
+      application: { component_id: '', service_namespace: '/SAP/', service_id: service, service_version: '0001' },
+      Error_Resolution: { SAP_Transaction: 'For backend administrators: run transaction /IWFND/ERROR_LOG on SAP Gateway hub system' },
+    },
+  },
+}, status);
 
 /** A fake Gateway holding ZREIA_VEND_BILL rows by PortalRef, and vendor 21. */
 function fakeSap({ create } = {}) {
@@ -45,7 +56,7 @@ function fakeSap({ create } = {}) {
     if (u.includes("VendorSet('21')")) {
       return json({ d: { Lifnr: '0000000021', Name1: 'TATA Consultancy Service Private', Name2: 'Limited Delhi', FullName: 'TATA Consultancy Service Private Limited Delhi', Ort01: 'Shimla', Pstlz: '700091' } });
     }
-    if (u.includes('VendorSet(')) return sapError('Vendor not found', 404);
+    if (u.includes('VendorSet(')) return sapError('Vendor not found', 404, { service: 'ZCB_MASTER_SRV' });
     const key = /VendBillSet\('([^']+)'\)/.exec(u);
     if (key) {
       const row = table.get(decodeURIComponent(key[1]));
@@ -422,7 +433,12 @@ describe('one bill, once, and only its own figures', () => {
     await act(doc.id, 'vend-bill');
     const real = globalThis.fetch;
     for (const gone of [
-      () => json({ error: { code: '/IWFND/MED/170', message: { value: 'No service found' } } }, 404),
+      () => sapError('No service found', 404, { code: '/IWFND/MED/170', service: '' }),
+      () => sapError('Resource not found for segment', 404, { code: '/IWFND/CM_BEC/026' }),
+      () => sapError('Something else', 404, { code: 'XX/001', service: 'OTHER_SRV' }),
+      () => json({}, 404),
+      () => json({ d: null }, 200),
+      () => new Response('', { status: 200 }),
       () => new Response('<html>Not found</html>', { status: 404 }),
     ]) {
       vi.stubGlobal('fetch', vi.fn(async () => gone()));
@@ -432,6 +448,14 @@ describe('one bill, once, and only its own figures', () => {
     process.env.SAP_VEND_BILL_CLIENT = '200';
     expect((await back(doc.id)).body.error).toMatch(/sent to SAP client 300/);
     expect(db.prepare('SELECT status FROM reia_vend_bill_pushes').get().status).toBe('SENT');
+  });
+
+  it('a row SAP refused is FAILED with SAP\'s reason, and may be sent again or cancelled', async () => {
+    fakeSap({ create: () => sapError('Bill X of this vendor is already in SAP as WIN1/2026-27/000009', 409) });
+    const { doc } = await bill();
+    expect((await act(doc.id, 'vend-bill')).body.vend_bill).toMatchObject({ status: 'FAILED', ref_taken: 0, message: expect.stringMatching(/already in SAP as WIN1/) });
+    expect((await back(doc.id)).body.vend_bill.status).toBe('FAILED');
+    expect((await cancel(doc.id)).body.status).toBe('CANCELLED');
   });
 
   it('is not read back while it is still being sent', async () => {

@@ -254,7 +254,26 @@ export async function readEntities(entitySet, filter, service = 'FI') {
 /** An OData key as it goes in a URL: VendorSet('21'). */
 export const keyPath = (entitySet, key) => `${entitySet}('${encodeURIComponent(String(key).replace(/'/g, "''"))}')`;
 
-/** One entity by its key, or null when SAP answers 404. */
+/**
+ * Is a 404 the service's own word that it holds no such row? Only then is a
+ * row free to be sent again, so any other 404 is taken as no word at all: a
+ * web page, or Gateway's own (error code /IWFND/...: service not active).
+ *
+ * The code is what tells them apart, never the body's text. SEEN LIVE (EDS
+ * client 300, 1-Dec-2026): an ordinary "Vendor bill ... not found" has code
+ * /IWBEP/CM_MGW_RT/022 and our service_id, and its help text names
+ * /IWFND/ERROR_LOG as every Gateway error's does.
+ */
+function saysNoSuchRow(service, body) {
+  let error;
+  try { error = JSON.parse(body)?.error; } catch { return false; }
+  const code = String(error?.code || '');
+  if (!code || code.startsWith('/IWFND/')) return false;
+  return /^\/IWBEP\/CM_MGW_RT\/02[02]$/.test(code)
+    || error.innererror?.application?.service_id === SERVICES[service].name;
+}
+
+/** One entity by its key, or null when SAP says it holds no such row. */
 export async function readEntity(service, entitySet, key) {
   const cfg = requireConfig(service);
   const res = await call(cfg, urlFor(cfg, keyPath(entitySet, key), { $format: 'json' }), {
@@ -262,13 +281,17 @@ export async function readEntity(service, entitySet, key) {
   });
   const text = await res.text();
   if (res.status === 404) {
-    // A 404 is "no such row" only from the service itself. Gateway's own one
-    // (/IWFND/...: service not active) and a web page say nothing of the row.
-    if (/\/IWFND\//.test(text) || /<html/i.test(text)) throw fail(`SAP does not serve ${SERVICES[service].name} here (HTTP 404): ${odataErrorText(text)}`);
+    if (!saysNoSuchRow(service, text)) {
+      throw fail(`SAP does not serve ${SERVICES[service].name} here (HTTP 404): ${odataErrorText(text)}`);
+    }
     return null;
   }
   if (!res.ok) throw fail(`SAP read failed (HTTP ${res.status}): ${odataErrorText(text)}`);
-  return JSON.parse(text)?.d || null;
+  let d = null;
+  try { d = JSON.parse(text)?.d || null; } catch { d = null; }
+  // No row in a 200 is not "SAP does not hold it": only a 404 says that.
+  if (!d) throw fail('SAP answered without the row or a word on whether it holds it');
+  return d;
 }
 
 /**
