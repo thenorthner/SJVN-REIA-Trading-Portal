@@ -175,12 +175,17 @@ function PdfFrame({ load, title }) {
 }
 
 /** The SAP document number, large, once SAP has given one. */
+// TDS and what stays open after it are SAP's figures to the paisa.
+const rupeesPaise = (v) => `₹${Number(v || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 function SapNo({ row }) {
   if (row.status === 'POSTED' && row.sap_doc_no) {
     return (
       <span>
         <strong style={{ ...mono, fontSize: 17, color: 'var(--green)' }}>{row.sap_doc_no}</strong>
         {row.fiscal_year && <span style={{ ...muted, display: 'block' }}>FY {row.fiscal_year}{row.posted_via === 'MANUAL' ? ' · recorded by hand' : ''}</span>}
+        {row.tds_status === 'PENDING' && <span style={{ display: 'block', color: 'var(--amber-strong)', fontWeight: 600 }}>TDS to record: not payable yet</span>}
+        {row.tds_status === 'RECORDED' && <span style={{ ...muted, display: 'block' }}>TDS {rupeesPaise(row.tds_amount)} · open {rupeesPaise(row.outstanding)}</span>}
       </span>
     );
   }
@@ -343,6 +348,10 @@ function RowActions({ row: r, user, can, onAct }) {
   }
   if (can.check && ['APPROVED', 'FAILED', 'UNKNOWN'].includes(r.status)) {
     out.push(<button key="rec" type="button" className="btn" onClick={() => onAct('record', r)}>Record SAP doc no.</button>);
+  }
+  // SAP's answer names the document, not the TDS it deducted: the checker reads it in FB03.
+  if (can.check && r.status === 'POSTED' && r.tds_status === 'PENDING') {
+    out.push(<button key="tds" type="button" className="btn" onClick={() => onAct('tds', r)}>Record TDS</button>);
   }
   if (can.check && r.status === 'UNKNOWN') {
     out.push(<button key="nis" type="button" className="btn" onClick={() => onAct('notInSap', r)}>Not in SAP</button>);
@@ -995,6 +1004,8 @@ export default function SapDocuments() {
   // Set when the checker opened an adjustment to adjust it, not only to read it.
   const [reviewing, setReviewing] = useState(false);
   const [recording, setRecording] = useState(null);
+  const [tdsFor, setTdsFor] = useState(null);
+  const [tdsAmount, setTdsAmount] = useState('');
   const [rec, setRec] = useState({ sap_doc_no: '', document_date: '', posting_date: '', fiscal_year: '' });
   const [cancelling, setCancelling] = useState(null);
   const [reason, setReason] = useState('');
@@ -1028,7 +1039,10 @@ export default function SapDocuments() {
   // What a checker's step came back with, said plainly: a number only if SAP gave one.
   function tellResult(row, what) {
     if (!row) return;
-    if (row.status === 'POSTED') popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.`, 'success');
+    if (what === 'TDS') popup.info('TDS recorded', `${row.ref_no}: TDS ${rupeesPaise(row.tds_amount)}. Open in SAP now ${rupeesPaise(row.outstanding)}.`, 'success');
+    else if (row.status === 'POSTED') {
+      popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.${row.tds_status === 'PENDING' ? ' SAP deducted TDS on it: record the TDS from FB03 before it is paid or adjusted.' : ''}`, 'success');
+    }
     else if (row.status === 'APPROVED') popup.info(`${what} recorded`, `${row.ref_no} is approved. ${String(row.sap_message || 'SAP BAPI not connected — no document number yet').replace(/\.?\s*$/, '.')} Send it to SAP once the BAPI is connected, or record the number SAP gives.`);
     else if (row.status === 'UNKNOWN') popup.info('No answer from SAP', `${row.ref_no}: SAP may or may not hold it. Look in SAP, then record its document number or mark it "Not in SAP".`, 'warning');
     else if (row.status === 'FAILED') popup.error(`${row.ref_no}: SAP refused it. ${row.sap_message || ''}`);
@@ -1090,6 +1104,22 @@ export default function SapDocuments() {
       setRec({ sap_doc_no: '', document_date: r.document_date || pd, posting_date: pd, fiscal_year: fiscalYearOf(pd) });
     }
     if (action === 'cancel') { setCancelling(r); setReason(''); }
+    if (action === 'tds') { setTdsFor(r); setTdsAmount(''); }
+  }
+
+  const tdsProblems = (v, row) => {
+    const t = String(v).trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(t)) return [{ label: 'TDS', message: 'Type the TDS SAP deducted, in rupees: 0 or more, at most two decimals.' }];
+    if (row && Number(t) >= Number(row.amount)) return [{ label: 'TDS', message: `TDS must be less than the document amount ${fmtCurrency(row.amount)}.` }];
+    return [];
+  };
+
+  async function doTds(e) {
+    e.preventDefault();
+    const p = tdsProblems(tdsAmount, tdsFor);
+    if (p.length) { popup.problems(p); return; }
+    const row = await step(() => api.reiaSapDocs.recordTds(tdsFor.id, tdsAmount.trim()), 'TDS');
+    if (row) setTdsFor(null);
   }
 
   async function onOpen(r, { review = false } = {}) {
@@ -1248,6 +1278,29 @@ export default function SapDocuments() {
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button type="submit" className="btn btn-primary" disabled={busy}>Record it</button>
             <button type="button" className="btn" onClick={() => setRecording(null)}>Close</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!tdsFor} onClose={() => setTdsFor(null)} title={`Record the TDS on ${tdsFor?.ref_no || ''}`}>
+        <form onSubmit={doTds} noValidate>
+          <p style={{ ...muted, marginTop: 0 }}>
+            SAP posted {tdsFor?.sap_doc_no} with a TDS line and worked out the amount itself. Open the document in FB03 and type
+            the TDS it deducted (0 if none). What stays open on it, and what a payment clears, is the amount less this TDS.
+          </p>
+          {tdsFor?.vb_tds_amount != null && (
+            <p style={{ ...muted }}>SAP's bill table worked out {fmtCurrency(tdsFor.vb_tds_amount)} for this bill. Type what FB03 shows, which may differ.</p>
+          )}
+          <Field label="TDS deducted (₹)" htmlFor="sd-tds" required>
+            <input id="sd-tds" type="number" step="0.01" min="0" value={tdsAmount} onChange={(e) => setTdsAmount(e.target.value)}
+              onBlur={() => { if (tdsAmount !== '') { const p = tdsProblems(tdsAmount, tdsFor); if (p.length) popup.problems(p); } }} />
+          </Field>
+          {tdsFor && /^\d+(\.\d{1,2})?$/.test(tdsAmount.trim()) && Number(tdsAmount) < Number(tdsFor.amount) && (
+            <p style={{ ...muted }}>Open after TDS: {rupeesPaise(Math.round((Number(tdsFor.amount) - Number(tdsAmount)) * 100) / 100)}</p>
+          )}
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Record TDS</button>
+            <button type="button" className="btn" onClick={() => setTdsFor(null)}>Close</button>
           </div>
         </form>
       </Modal>

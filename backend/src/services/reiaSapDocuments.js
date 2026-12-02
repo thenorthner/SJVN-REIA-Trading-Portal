@@ -325,6 +325,7 @@ export function lookupDocument({ doc_no, side, fiscal_year }) {
   const doc = getDocument(rows[0].id);
   const inv = doc.invoice_id ? db.prepare('SELECT id, invoice_no, total_amount, rebate, lps, due_date, status FROM invoices WHERE id = ?').get(doc.invoice_id) : null;
   const blockers = ['BILL', 'ADJUSTMENT'].includes(doc.doc_kind) ? unadjustedNotes(doc.invoice_id, side) : [];
+  if (doc.tds_status === 'PENDING') blockers.unshift(`Record the TDS SAP deducted on ${doc.sap_doc_no} first: until then what is open on it in SAP is not known here.`);
   return {
     document: doc,
     outstanding: doc.outstanding,
@@ -510,6 +511,8 @@ export function planDocument(input, { selfId = null } = {}) {
       note = onePosted(input.note_doc_no, side, ['DEBIT_NOTE', 'CREDIT_NOTE'], input.note_doc_fy, 'debit/credit note');
     }
     if (bill.side !== side || note.side !== side) throw bad('The billing doc and the note are on different sides');
+    tdsKnown(bill);
+    tdsKnown(note);
     if (paise(bill.outstanding) <= 0) throw bad(`Billing doc ${bill.sap_doc_no} has nothing outstanding`);
     if (paise(note.outstanding) <= 0) throw bad(`${KIND_LABEL[note.doc_kind]} ${note.sap_doc_no} is already adjusted`);
     if (bill.party_no !== note.party_no) throw bad(`The billing doc is for ${side === 'VENDOR' ? 'vendor' : 'customer'} ${bill.party_no} and the note for ${note.party_no}`);
@@ -544,6 +547,7 @@ export function planDocument(input, { selfId = null } = {}) {
       against = onePosted(input.against_doc_no, side, ['BILL', 'DEBIT_NOTE', 'ADJUSTMENT'], input.against_doc_fy, 'document');
     }
     if (against.side !== side) throw bad(`SAP doc ${against.sap_doc_no} is on the other side`);
+    tdsKnown(against);
     if (paise(against.outstanding) <= 0) throw bad(`SAP doc ${against.sap_doc_no} has nothing outstanding`);
     const typed = partyNo(input.party_no, side, { required: false });
     if (typed && typed !== against.party_no) throw bad(`${side === 'VENDOR' ? 'Vendor' : 'Customer'} No. ${typed} is not the party of SAP doc ${against.sap_doc_no} (${against.party_no})`);
@@ -642,16 +646,16 @@ function notThePreparer(row, user, verb) {
  * moved on (someone else settled it meanwhile) nothing is written and this
  * returns false.
  */
-function applyPosted(row, plan, { sapDocNo, fiscalYear, documentDate, postingDate, via, message, response, from }) {
+function applyPosted(row, plan, { sapDocNo, fiscalYear, documentDate, postingDate, via, message, response, from, tds = false }) {
   let changed;
   try {
     changed = db.prepare(`
       UPDATE reia_sap_documents
       SET status = 'POSTED', sap_doc_no = ?, fiscal_year = ?, document_date = ?, posting_date = ?, posted_via = ?,
-          outstanding = ?, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json),
+          outstanding = ?, tds_status = ?, tds_amount = NULL, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json),
           posted_at = datetime('now'), updated_at = datetime('now')
       WHERE id = ? AND status IN (${from.map(() => '?').join(',')})
-    `).run(sapDocNo, fiscalYear, documentDate, postingDate, via, plan.outstanding, message || null,
+    `).run(sapDocNo, fiscalYear, documentDate, postingDate, via, plan.outstanding, tds ? 'PENDING' : null, message || null,
       response ? JSON.stringify(response) : null, row.id, ...from).changes;
   } catch (err) {
     if (/UNIQUE/.test(err.message)) {
@@ -784,6 +788,7 @@ async function dispatch(id, plan) {
     const posted = db.transaction(() => applyPosted(row, plan, {
       sapDocNo: docNo, fiscalYear, documentDate: row.document_date,
       postingDate: row.posting_date, via: 'BAPI', message: answer.messages || null, response: answer.response, from: ['UNKNOWN'],
+      tds: Boolean(request.ACCOUNTWT),
     }))();
     if (!posted) {
       // The row moved on while SAP was answering (it should not: the steps
@@ -875,11 +880,61 @@ export function recordDocument(id, body, user) {
     applyPosted(fresh, plan, {
       sapDocNo, fiscalYear, documentDate, postingDate, via: 'MANUAL',
       message: `SAP doc no. recorded by ${user?.name || 'the checker'}`, response: null, from: ['APPROVED', 'FAILED', 'UNKNOWN'],
+      tds: takesTds(fresh),
     });
     db.prepare(`
       UPDATE reia_sap_documents SET approved_by = COALESCE(approved_by, ?), approved_by_id = COALESCE(approved_by_id, ?),
              approved_at = COALESCE(approved_at, datetime('now')) WHERE id = ?
     `).run(user?.name || null, user?.id || null, id);
+  })();
+  return getDocument(id);
+}
+
+// ── TDS SAP deducted ──────────────────────────────────────────────────────
+//
+// A vendor's bill or debit note posted with a TDS line (SAP_BAPI_POSTING.TDS)
+// leaves SAP's open item at the document less the TDS SAP worked out. SAP's
+// answer names only the document, so the register cannot know the TDS: the
+// row is posted with tds_status PENDING, its outstanding still the gross, and
+// nothing pays or adjusts it until a checker records the TDS SAP deducted.
+// Then the outstanding is the net, as SAP holds it, and the payment and its
+// clearing go on that.
+
+/** Does SAP take TDS on this row when it posts? A vendor's bill or debit note, with TDS set. */
+export function takesTds(row) {
+  return row.side === 'VENDOR' && ['BILL', 'DEBIT_NOTE'].includes(row.doc_kind) && Boolean(bapiPosting().tds);
+}
+
+function tdsKnown(doc) {
+  if (doc.tds_status === 'PENDING') {
+    throw bad(`Record the TDS SAP deducted on ${KIND_LABEL[doc.doc_kind]} ${doc.sap_doc_no} first: until then what is open on it in SAP is not known here`, 409);
+  }
+}
+
+/** The TDS SAP deducted on a posted vendor bill or debit note, as FB03 shows it. */
+export function recordTds(id, body, user) {
+  const row = rawDoc(id);
+  mustBe(row, ['POSTED'], 'given its TDS');
+  if (row.side !== 'VENDOR' || !['BILL', 'DEBIT_NOTE'].includes(row.doc_kind)) throw bad(`${row.ref_no} is not a vendor bill or debit note; SAP deducts no TDS on it`);
+  if (!['PENDING', 'RECORDED'].includes(row.tds_status)) throw bad(`${row.ref_no} was posted without a TDS line`, 409);
+  notThePreparer(row, user, 'records');
+  const typed = String(body.tds_amount ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(typed)) throw bad('TDS is the amount SAP deducted, in rupees: 0 or more, at most two decimals');
+  const tds = money(typed);
+  if (paise(tds) >= paise(row.amount)) throw bad(`TDS ${tds} is not less than the ${KIND_LABEL[row.doc_kind]} amount ${money(row.amount)}`);
+  db.transaction(() => {
+    const fresh = rawDoc(id);
+    mustBe(fresh, ['POSTED'], 'given its TDS');
+    // A correction only while nothing has used the figure yet.
+    const users = liveUsers(id, null);
+    if (users.length) throw bad(`${fresh.ref_no} is already used by ${users[0].ref_no}; its TDS cannot change now`, 409);
+    const untouched = fresh.tds_status === 'PENDING'
+      ? paise(fresh.outstanding) === paise(fresh.amount)
+      : paise(fresh.outstanding) === paise(fresh.amount) - paise(fresh.tds_amount);
+    if (!untouched) throw bad(`${fresh.ref_no} has been paid or adjusted; its TDS cannot change now`, 409);
+    db.prepare(`
+      UPDATE reia_sap_documents SET tds_status = 'RECORDED', tds_amount = ?, outstanding = ?, updated_at = datetime('now') WHERE id = ?
+    `).run(tds, money(row.amount - tds), id);
   })();
   return getDocument(id);
 }

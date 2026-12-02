@@ -1543,6 +1543,7 @@ export const api = {
     approve: (id) => p(`/reia-sap-docs/${id}/approve`, {}),
     send: (id) => p(`/reia-sap-docs/${id}/send`, {}),
     record: (id, body) => p(`/reia-sap-docs/${id}/record`, body),
+    recordTds: (id, tds_amount) => p(`/reia-sap-docs/${id}/tds`, { tds_amount }),
     notInSap: (id) => p(`/reia-sap-docs/${id}/not-in-sap`, {}),
     cancel: (id, reason) => p(`/reia-sap-docs/${id}/cancel`, { reason }),
     sapParty: (side, no) => g('/reia-sap-docs/sap-party', { side, no }),

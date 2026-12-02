@@ -4403,6 +4403,12 @@ function migrateDecisions20261017() {
     }
   };
   widenCheck('reia_fi_postings', "CHECK (category IN ('SALE','PURCHASE','CREDIT_NOTE'))", "CHECK (category IN ('SALE','PURCHASE','CREDIT_NOTE','POOL'))");
+  // A posted vendor bill's TDS (2-Dec-2026): rows from before have neither column.
+  {
+    const cols = db.prepare('PRAGMA table_info(reia_sap_documents)').all().map((c) => c.name);
+    if (cols.length && !cols.includes('tds_status')) db.exec("ALTER TABLE reia_sap_documents ADD COLUMN tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED'))");
+    if (cols.length && !cols.includes('tds_amount')) db.exec('ALTER TABLE reia_sap_documents ADD COLUMN tds_amount REAL');
+  }
   // Bill-table pushes made before 1-Dec-2026 have neither column.
   {
     const cols = db.prepare('PRAGMA table_info(reia_vend_bill_pushes)').all().map((c) => c.name);

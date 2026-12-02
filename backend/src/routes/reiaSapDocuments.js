@@ -3,7 +3,7 @@ import { requireAuth, requireRole, ROLE_GROUPS, PLATFORM_ADMINS } from '../middl
 import { secureLogAudit } from '../auditEngine.js';
 import {
   KINDS, SIDES, STATUSES, listDocuments, getDocument, lookupDocument, candidates, sapConfigView,
-  createDraft, approveDocument, sendDocument, recordDocument, markNotInSap, cancelDocument, updateGlMap,
+  createDraft, approveDocument, sendDocument, recordDocument, recordTds, markNotInSap, cancelDocument, updateGlMap,
 } from '../services/reiaSapDocuments.js';
 import { pushVendBill, readBackVendBill } from '../services/reiaVendBill.js';
 import { sapParty } from '../services/sapMaster.js';
@@ -154,6 +154,17 @@ router.post('/:id/not-in-sap', requireRole(...DECIDE), (req, res) => {
   try {
     const doc = markNotInSap(req.params.id, req.user);
     audit(req, 'REIA_SAP_DOC_NOT_IN_SAP', doc);
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/tds { tds_amount } — the TDS SAP deducted on a posted vendor bill or debit note.
+router.post('/:id/tds', requireRole(...DECIDE), (req, res) => {
+  try {
+    const doc = recordTds(req.params.id, req.body || {}, req.user);
+    audit(req, 'REIA_SAP_DOC_TDS_RECORDED', doc, { tds_amount: doc.tds_amount });
     res.json(doc);
   } catch (err) {
     fail(res, err);

@@ -536,3 +536,135 @@ describe('the register', () => {
     expect(kept.summary.by_status).toEqual(r.body.summary.by_status);
   });
 });
+
+// SAP posts a vendor bill or debit note with a TDS line and works out the TDS;
+// its answer names only the document. Until a checker records the TDS SAP
+// deducted, what is open on it is not known here, so nothing pays or adjusts
+// it; after, the payment clears the net, as SAP holds it (review, 2-Dec-2026).
+describe('TDS SAP deducted on a vendor bill', () => {
+  const TDS = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
+  let n = 0;
+  const sapPosts = () => {
+    const fetchMock = vi.fn(async () => { n += 1; return answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: `51000009${String(n).padStart(2, '0')}10002026` }); });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  };
+  const sentBody = (fetchMock, i) => JSON.parse(fetchMock.mock.calls[i][1].body);
+  async function postedBill(over = {}) {
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill(over).id, posting_date: PAST });
+    expect(d.status, JSON.stringify(d.body)).toBe(201);
+    const a = await act(d.body.id, 'approve');
+    expect(a.body.status, JSON.stringify(a.body)).toBe('POSTED');
+    return a.body;
+  }
+
+  it('posts the bill with TDS to record, and holds its payment until the TDS is recorded', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    sapPosts();
+    const bill = await postedBill();
+    expect(bill).toMatchObject({ tds_status: 'PENDING', tds_amount: null, outstanding: 100000 });
+    const early = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: bill.sap_doc_no, posting_date: PAST });
+    expect(early.status).toBe(409);
+    expect(early.body.error).toMatch(/Record the TDS SAP deducted on bill 5100000901 first/);
+    const look = await request(app).get(`${API}/lookup`).query({ doc_no: bill.sap_doc_no, side: 'VENDOR' }).set(auth(maker));
+    expect(look.body.blockers[0]).toMatch(/Record the TDS/);
+  });
+
+  it('once recorded, the payment clears the net and the bank pays the net, not the gross', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    const fetchMock = sapPosts();
+    const bill = await postedBill();
+    expect((await act(bill.id, 'tds', { tds_amount: '100' }, maker)).status).toBe(403);
+    const r = await act(bill.id, 'tds', { tds_amount: '100' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ tds_status: 'RECORDED', tds_amount: 100, outstanding: 99900 });
+    expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_DOC_TDS_RECORDED'").get()).toBeTruthy();
+
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: bill.sap_doc_no, rebate: 900, lps: 250, posting_date: PAST });
+    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+    expect(pay.body).toMatchObject({ amount: 99900, bank_amount: 99250 });
+    expect(lines(pay.body)).toEqual([
+      ['DR', 'VENDOR:100234', 99900], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240312', 99250],
+    ]);
+    const paid = await act(pay.body.id, 'approve');
+    expect(paid.body.status).toBe('POSTED');
+    expect(paid.body.tds_status).toBe(null); // a payment carries no TDS
+    expect(sentBody(fetchMock, 1)).not.toHaveProperty('ACCOUNTWT');
+    expect(row(bill.id).outstanding).toBe(0);
+    // Paid: its TDS no longer changes.
+    const late = await act(bill.id, 'tds', { tds_amount: '50' });
+    expect(late.status).toBe(409);
+  });
+
+  it('may be corrected until a payment or adjustment uses it', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    sapPosts();
+    const bill = await postedBill();
+    await act(bill.id, 'tds', { tds_amount: '100' });
+    expect((await act(bill.id, 'tds', { tds_amount: '0' })).body).toMatchObject({ tds_amount: 0, outstanding: 100000 });
+    delete process.env.SAP_BAPI_ENABLED; // the payment waits as a draft
+    expect((await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: bill.sap_doc_no, posting_date: PAST })).status).toBe(201);
+    const r = await act(bill.id, 'tds', { tds_amount: '100' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/already used by SDOC/);
+  });
+
+  it('takes only an amount SAP could have deducted', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    sapPosts();
+    const bill = await postedBill();
+    for (const bad of ['', '-1', 'abc', '1.234', '100000', '150000']) {
+      const r = await act(bill.id, 'tds', { tds_amount: bad });
+      expect([bad, r.status]).toEqual([bad, 400]);
+    }
+    expect(row(bill.id).tds_status).toBe('PENDING');
+  });
+
+  it('is not asked of a customer bill, a credit note, or a bill posted without a TDS line', async () => {
+    bapiOn();
+    sapPosts();
+    const plain = await postedBill(); // no SAP_BAPI_POSTING: no TDS line, nothing to record
+    expect(plain.tds_status).toBe(null);
+    expect((await act(plain.id, 'tds', { tds_amount: '0' })).body.error).toMatch(/without a TDS line/);
+    process.env.SAP_BAPI_POSTING = TDS;
+    const c = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyerBill().id, posting_date: PAST });
+    const cust = await act(c.body.id, 'approve');
+    expect(cust.body.tds_status).toBe(null);
+    expect((await act(cust.body.id, 'tds', { tds_amount: '0' })).body.error).toMatch(/not a vendor bill or debit note/);
+    const inv = vendorBill();
+    const b = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id, posting_date: PAST });
+    await act(b.body.id, 'approve');
+    const cnDraft = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', note_id: makeNote(inv.id, 'CREDIT', 5000).id, posting_date: PAST });
+    expect((await act(cnDraft.body.id, 'approve')).body.tds_status).toBe(null);
+  });
+
+  it('a debit note with TDS to record holds its adjustment', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    sapPosts();
+    const inv = vendorBill();
+    const b = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: inv.id, posting_date: PAST });
+    const bill = (await act(b.body.id, 'approve')).body;
+    await act(bill.id, 'tds', { tds_amount: '100' });
+    const d = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', note_id: makeNote(inv.id, 'DEBIT', 20000).id, posting_date: PAST });
+    const dn = (await act(d.body.id, 'approve')).body;
+    expect(dn.tds_status).toBe('PENDING');
+    const early = await post({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: bill.sap_doc_no, note_doc_no: dn.sap_doc_no, posting_date: PAST });
+    expect(early.status).toBe(409);
+    expect(early.body.error).toMatch(/Record the TDS SAP deducted on Debit note/i);
+    await act(dn.id, 'tds', { tds_amount: '20' });
+    const adj = await post({ doc_kind: 'ADJUSTMENT', side: 'VENDOR', billing_doc_no: bill.sap_doc_no, note_doc_no: dn.sap_doc_no, posting_date: PAST });
+    expect(adj.status, JSON.stringify(adj.body)).toBe(201);
+    expect(adj.body.amount).toBe(99900 + 19980);
+  });
+
+  it('a vendor bill recorded by hand while TDS is set waits for its TDS too', async () => {
+    process.env.SAP_BAPI_POSTING = TDS;
+    const bill = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000099');
+    expect(bill.tds_status).toBe('PENDING');
+  });
+});

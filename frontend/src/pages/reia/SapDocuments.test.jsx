@@ -21,6 +21,10 @@ vi.mock('../../api/client.js', () => {
         return Promise.resolve({ side, party_no: no, name: 'TATA Consultancy', city: 'Shimla', pin: '700091' });
       },
       list: () => Promise.resolve({ documents: state.docs, summary: { by_status: {} } }),
+      recordTds: (id, amt) => {
+        state.calls.push(['recordTds', id, amt]);
+        return Promise.resolve({ ...state.docs[0], tds_status: 'RECORDED', tds_amount: Number(amt), outstanding: 1000 - Number(amt) });
+      },
       candidates: (kind, side) => {
         state.calls.push(['candidates', kind, side]);
         return Promise.resolve({ items: [{ invoice_id: 'INV-1', doc_no: 'PPA/1', entity_name: 'Sunrise', amount: 1000, document_date: '2026-10-31', party_no: '1000234', booked_ref: null }] });
@@ -145,6 +149,24 @@ describe('SapDocuments rows', () => {
       root = createRoot(container);
     }
     state.vbReady = false;
+    state.role = 'REIA_MAKER';
+  });
+
+  it('asks the checker for the TDS SAP deducted on a posted vendor bill, and says it is not payable till then', async () => {
+    state.role = 'REIA_CHECKER';
+    const pending = { ...approvedBill, status: 'POSTED', sap_doc_no: '5100000901', fiscal_year: '2026', tds_status: 'PENDING', outstanding: 1000 };
+    state.docs = [pending, { ...pending, id: 'D4', ref_no: 'SDOC/2026-27/000004', tds_status: 'RECORDED', tds_amount: 10, outstanding: 990 }];
+    await render();
+    expect(container.textContent).toContain('TDS to record: not payable yet');
+    expect(container.textContent).toContain('TDS ₹10.00 · open ₹990.00');
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Record TDS')).toHaveLength(1);
+    await act(async () => { button('Record TDS').click(); });
+    const input = document.querySelector('#sd-tds');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await act(async () => { setter.call(input, '10'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(document.body.textContent).toContain('Open after TDS: ₹990.00');
+    await act(async () => { input.closest('form').requestSubmit(); });
+    expect(state.calls).toContainEqual(['recordTds', 'D1', '10']);
     state.role = 'REIA_MAKER';
   });
 

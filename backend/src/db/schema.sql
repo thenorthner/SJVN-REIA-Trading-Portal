@@ -4171,6 +4171,8 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
   approved_by_id TEXT,
   approved_at TEXT,
   posted_at TEXT,
+  tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED')),  -- vendor bill/DN posted with a TDS line
+  tds_amount REAL,                       -- the TDS SAP deducted, recorded by a checker; outstanding is net of it
   cancel_reason TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
