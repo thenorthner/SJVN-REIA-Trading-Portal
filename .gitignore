@@ -112,3 +112,6 @@ frontend/src/shots/
 frontend/public/images/test-login-*.png
 frontend/public/images/*-reference.*
 
+
+# IEX window captures: raw exchange answers, our bids and trades included.
+iex-capture-*.json

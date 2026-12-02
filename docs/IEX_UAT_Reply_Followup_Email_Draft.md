@@ -1,8 +1,7 @@
 # Email draft — IEX UAT: reply to Sandeep's answers of 25-Sep-2026
 
-> **STATUS: DRAFT — not sent. Dates refreshed 14-Oct-2026** (was 29/30-Sep,
-> which passed unsent). Test window moved to Thu 22 / Fri 23-Oct-2026 — clear of
-> Dussehra (Tue 20-Oct); check the holiday calendar before sending.
+> **STATUS: SENT and ANSWERED.** IEX's point-by-point answer came on 01-12-2026; the
+> reply to it is `docs/IEX_UAT_Reply_2026-12-01_Email_Draft.md`.
 > This answers IEX's point-by-point reply on the thread *RE: IEX FO API
 > (UAT/Alpha) — base URL, token validity and REC/ESCerts documents — SJVN
 > Limited (N2DL0SJV0000)*. Reply **in that thread** so the whole record stays
@@ -25,20 +24,21 @@ the changes at our end. Below is first what we have
 taken as settled, then the four things we still need from you — the first of
 which is the test window you asked us to propose.
 
-## A. Test window on Alpha — our proposal
+## A. Test window on Alpha — at your convenience
 
-Since clearing on Alpha is manual, we would be grateful if you could schedule
-the following. It is two consecutive working days and covers all four segments:
+Since clearing on Alpha is manual, we would be grateful if you could clear a
+session at whatever time suits your team, and we will adjust to your schedule.
+Any two consecutive working days from the first week of December onwards are
+fine for us. It would help if the run covers all four segments:
 
-| Segment | Trading day | Delivery date | What we would like run |
-|---|---|---|---|
-| DAM, GDAM, HPDAM | Thu 22-Oct-2026 | Fri 23-Oct-2026 | Final calculation and publish after the session closes |
-| RTM | Fri 23-Oct-2026 | Fri 23-Oct-2026 | Four consecutive sessions, 31 to 34 (15:00–17:00 IST) |
+| Segment | What we would like run |
+|---|---|
+| DAM, GDAM, HPDAM | Final calculation and publish after the session closes |
+| RTM | Four consecutive sessions |
 
-Please confirm the slot and the session timings you will keep open, and the name
-of the person who will run it, so we can be on the call while it happens. If
-another day suits your team better, any two consecutive working days are fine
-for us — we only ask for a little notice.
+Please let us know the days, the session timings you will keep open, and the
+name of the person who will run it, so we can be on the call while it happens.
+We need no more than a day's notice.
 
 Two points on what that window will and will not prove:
 
@@ -51,7 +51,7 @@ Two points on what that window will and will not prove:
 
   - **(i)** we enable submission for that window only and place a token bid —
     in which case please confirm the acceptable segment, quantum, price band and
-    the exact bid window for 22-Oct, and we will keep it to the minimum
+    the exact bid window on the day you choose, and we will keep it to the minimum
     tradeable quantity on one portfolio; or
   - **(ii)** we place the test bid through the Alpha web terminal instead, if
     our UAT credentials permit that login — please confirm the URL; or

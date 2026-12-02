@@ -357,7 +357,7 @@ describe('Exchange price files', () => {
 });
 
 describe('IEX API prices into forecasting', () => {
-  const IEX_ENV = ['IEX_ENABLED', 'IEX_BASE_URL', 'IEX_LOGIN_USER_ID', 'IEX_PARTICIPANT_ID', 'IEX_BID_AREA_ID', 'IEX_PORTFOLIO_ID', 'IEX_API_TOKEN'];
+  const IEX_ENV = ['IEX_ENABLED', 'IEX_BASE_URL', 'IEX_LOGIN_USER_ID', 'IEX_PARTICIPANT_ID', 'IEX_BID_AREA_ID', 'IEX_PORTFOLIO_ID', 'IEX_API_TOKEN', 'IEX_ENVIRONMENT'];
   const realFetch = global.fetch;
   let asked;
 
@@ -377,6 +377,7 @@ describe('IEX API prices into forecasting', () => {
     Object.assign(process.env, {
       IEX_ENABLED: 'true', IEX_BASE_URL: 'https://iex.example/', IEX_LOGIN_USER_ID: 'SJVA1',
       IEX_PARTICIPANT_ID: 'N2DL0SJV0000', IEX_BID_AREA_ID: 'A1', IEX_PORTFOLIO_ID: 'ALL', IEX_API_TOKEN: 'test-token',
+      IEX_ENVIRONMENT: 'LIVE',
     });
     asked = [];
     global.fetch = vi.fn(async (url) => {
@@ -418,6 +419,19 @@ describe('IEX API prices into forecasting', () => {
     // 24 night blocks at 6000 MW and 3 Rs, 60 more at 3000 MW and 3 Rs, 12 at 3000 MW and 8 Rs.
     const expected = (24 * 6000 * 3 + 60 * 3000 * 3 + 12 * 3000 * 8) / (24 * 6000 + 72 * 3000);
     expect(actuals[0].price).toBeCloseTo(expected, 3);
+  });
+
+  // 04-12-2026 is the first time Alpha clears. Its answers look like real ones.
+  it('keeps no UAT price: not from a sync, not from the afternoon pull, and no loaded file is lost', async () => {
+    goLive();
+    process.env.IEX_ENVIRONMENT = 'UAT';
+    blockRows('2026-09-14', { product: 'DAM', source: 'EXCHANGE_FILE' });
+    const r = await syncMarketRates('DAM', '2026-09-14');
+    expect(r).toMatchObject({ ok: true, mode: 'IEX_UAT', rows_written: 0, periods: 96 });
+    expect(db.prepare("SELECT DISTINCT data_source FROM market_rates WHERE product = 'DAM' AND rate_date = '2026-09-14'").all()).toEqual([{ data_source: 'EXCHANGE_FILE' }]);
+    asked.length = 0;
+    expect(await pullIexPrices({ now: new Date('2026-09-15T09:00:00Z') })).toEqual({ mode: 'UAT', pulled: [] });
+    expect(asked).toEqual([]);
   });
 
   it('files IEX\'s feed under IEX only', async () => {

@@ -20,6 +20,10 @@ import {
   fetchClearedResults,
   fetchMarketPq,
   fetchPublishInfo,
+  fetchMarketTimes,
+  fetchBidBook,
+  fetchTrades,
+  writesMarketFacts,
   getDecimals,
   SUPPORTED_PRODUCTS,
 } from '../services/iexService.js';
@@ -85,7 +89,13 @@ router.get('/status', requireRole(...IEX_READ), (_req, res) => {
     // Per-segment hosts, published by IEX — not a single base URL.
     hosts: cfg.hosts,
     base_url_override: cfg.baseUrlOverride || null,
+    // UAT answers look like real ones; false means nothing read is kept as fact.
+    records_results: writesMarketFacts(cfg),
+    // C&S has its own token and its own environment: IEX issued the LIVE token
+    // while the Front Office is still on UAT.
+    cns_environment: cfg.cnsEnvironment,
     cns_base_url: cfg.cnsBaseUrl || null,
+    cns_token_present: cfg.cnsTokenPresent,
     token_present: !!cfg.token,
     token_expires_at: cfg.tokenExpiresAtIso,
     token_expired: cfg.tokenExpired,
@@ -180,6 +190,24 @@ router.get('/publish-info', requireRole(...IEX_READ), async (req, res, next) => 
     next(err);
   }
 });
+
+/** When each market's bidding opens and closes, as the exchange has it today. */
+router.get('/market-times', requireRole(...IEX_READ), async (req, res, next) => {
+  const { product, error } = readProduct(req);
+  if (error) return res.status(400).json({ error });
+  try {
+    send(res, await fetchMarketTimes(product));
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Our own bids and trades as the exchange holds them. In production IEX keep no
+ * central view of a member's bids, so these are how the desk checks its own.
+ */
+router.get('/bid-book', requireRole(...IEX_READ), dated((product, date) => fetchBidBook(product, date)));
+router.get('/trades', requireRole(...IEX_READ), dated((product, date) => fetchTrades(product, date)));
 
 /* --------------------------------------------------------------- REC / EC */
 

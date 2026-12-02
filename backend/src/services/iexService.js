@@ -78,7 +78,17 @@
  * a final calculation for a window we ask for in advance. Sixteen days of empty
  * results was the environment, not our parsing. Once they do run it, results are
  * published to every member whether or not it bid, and Alpha carries no
- * settlement obligation — so test bids there are safe.
+ * settlement obligation — so test bids there are safe. The first cleared window
+ * is 04-12-2026: RTM delivery 12:00-14:00 (sessions 25 to 28), then the final
+ * calculation for DAM, GDAM and HPDAM around 17:00 (IEX, 01-12-2026).
+ *
+ * UAT RESULTS ARE NOT MARKET FACTS. Once Alpha clears, its answers look exactly
+ * like real ones, so nothing read from UAT is written into market_rates (which
+ * price forecasts and DSM charges read) or onto a bid (which bills read). See
+ * writesMarketFacts().
+ *
+ * BID TICKS (IEX, 01-12-2026): a bid quantity carries at most one decimal and a
+ * bid price none, in Rs/MWh — so at most three decimals in our Rs/kWh.
  *
  * NOT IMPLEMENTED: bid submission stays manual; ESCerts has no client. REC/EC
  * is a separate module, iexRecService.js.
@@ -179,9 +189,16 @@ export const PRODUCT_HOSTS = {
  * Post-trade (Clearing & Settlement back office) — a different system entirely,
  * and IEX mean it (25-09-2026): C&S needs a token of its OWN, the Front Office
  * token does not work there, and it is not IP-whitelisted at all — valid
- * credentials from any host are enough. Neither that token nor the post-trade
- * report document has reached us, so there is no client yet; the hosts are here
- * so that whoever writes one does not have to go back through the mail thread.
+ * credentials from any host are enough. That last part makes the token worth
+ * guarding: whoever holds it can read our settlement from anywhere.
+ *
+ * On 01-12-2026 IEX issued the LIVE C&S token, because UAT holds little data
+ * and the API is GET only. So C&S runs against production while the Front
+ * Office is still on UAT, and its environment is its own setting
+ * (iex_cns_environment, default LIVE), never IEX_ENVIRONMENT's: following the
+ * Front Office would have sent a production credential to the UAT host.
+ * No client yet — the updated document IEX attached that day is the one to
+ * build from, not the v2.0 of December 2024 in docs/.
  */
 export const CNS_HOSTS = {
   UAT: 'https://alphawebportal.iexindia.com/',
@@ -244,6 +261,8 @@ export function getIexConfig() {
   const tokenExpiresAt = readTokenExpiry(token);
   const tokenExpired = tokenExpiresAt != null && tokenExpiresAt * 1000 <= Date.now();
 
+  const cnsEnvironment = envOrParam('IEX_CNS_ENVIRONMENT', 'iex_cns_environment', 'LIVE').toUpperCase();
+
   const hosts = PRODUCT_HOSTS[environment] || {};
   const baseUrlFor = (product) => baseUrlOverride || hosts[product] || '';
 
@@ -254,13 +273,27 @@ export function getIexConfig() {
     live: enabled && !!token && !!loginUserId,
     token, loginUserId, participantId, bidAreaId, portfolioId, environment,
     baseUrlOverride, baseUrlFor, hosts,
-    cnsBaseUrl: CNS_HOSTS[environment] || '',
+    cnsEnvironment,
+    cnsBaseUrl: CNS_HOSTS[cnsEnvironment] || '',
+    // From the environment only. A masters parameter is on a screen, and this
+    // token works from any machine.
+    cnsTokenPresent: !!process.env.IEX_CNS_API_TOKEN,
     enforceTokenExpiry,
     tokenExpiresAt,
     tokenExpiresAtIso: tokenExpiresAt ? new Date(tokenExpiresAt * 1000).toISOString() : null,
     tokenExpired,
   };
 }
+
+/**
+ * Whether what this connection reads may be recorded as fact.
+ *
+ * Only production may. Alpha trades at test prices between test bids, some of
+ * them ours; on 04-12-2026 its first clearing would have been pulled by the
+ * afternoon forecast job and filed as that day's observed price, replacing a
+ * loaded exchange price file and pricing DSM charges.
+ */
+export const writesMarketFacts = (cfg = getIexConfig()) => cfg.environment === 'LIVE';
 
 /**
  * Headers every IEX request carries.
@@ -531,6 +564,7 @@ export async function fetchClearedResults(product, deliveryDate) {
     // are ours, not the whole master.
     const { areas, source: areaSource, note: areaSourceNote } = await scheduleBidAreas(product, cfg);
     const reports = [];
+    const areasRefused = [];
     const areaNotes = areaSourceNote ? [areaSourceNote] : [];
     for (const area of areas) {
       const data = await iexGet(
@@ -540,29 +574,23 @@ export async function fetchClearedResults(product, deliveryDate) {
       // Per area, a refusal is recorded and the rest of the areas still run:
       // one bad area must not cost us the day's other twelve.
       const refused = asRefusal(data);
-      if (refused) { areaNotes.push(`${area}: ${refused}`); continue; }
+      if (refused) { areaNotes.push(`${area}: ${refused}`); areasRefused.push(area); continue; }
       for (const r of data?.ReportDetails || []) reports.push({ ...r, BidAreaId: r?.BidAreaId ?? area });
     }
 
     const blocks = [];
     for (const report of reports) {
       for (const period of report?.PeriodDetails || []) {
-        const schedules = period?.ScheduleDetails || [];
-        const ourQtyRaw = schedules.reduce((sum, s) => sum + Number(s?.Quantity || 0), 0);
+        const portfolios = (period?.ScheduleDetails || []).map((sd) => portfolioSchedule(sd, decimals.tradeQty));
         blocks.push({
           from_period: period.FromPeriodId,
           to_period: period.ToPeriodId,
           bid_area: report.BidAreaId ?? null,
-          cleared_mw: unscale(ourQtyRaw, decimals.tradeQty),
+          cleared_mw: portfolios.reduce((sum, pf) => sum + pf.mw, 0),
           cleared_price_rs_per_kwh: mwhToKwhPrice(unscale(period.AreaPrice, decimals.tradePrice)),
           area_buy_mw: unscale(period.AreaBuyQty, decimals.tradeQty),
           area_sell_mw: unscale(period.AreaSellQty, decimals.tradeQty),
-          portfolios: schedules.map((s) => ({
-            portfolio_id: s.PortfolioId,
-            mw: unscale(s.Quantity, decimals.tradeQty),
-            single_bid_mw: unscale(s.SingleBidQty, decimals.tradeQty),
-            block_bid_mw: unscale(s.BlockBidQty, decimals.tradeQty),
-          })),
+          portfolios,
         });
       }
     }
@@ -573,6 +601,7 @@ export async function fetchClearedResults(product, deliveryDate) {
       bid_areas_queried: areas,
       bid_area_source: areaSource,
       ...(areaNotes.length ? { area_notes: areaNotes } : {}),
+      ...(areasRefused.length ? { areas_refused: areasRefused } : {}),
       delivery_date_epoch: epoch,
       delivery_date_source: source,
       scaling: { qty_factor: decimals.tradeQty, price_factor: decimals.tradePrice, source: decimals.source },
@@ -581,6 +610,30 @@ export async function fetchClearedResults(product, deliveryDate) {
   } catch (err) {
     return { ok: false, mode: 'IEX', error: err.message };
   }
+}
+
+/**
+ * One portfolio's scheduled quantity for a period.
+ *
+ * DAM, RTM and HPDAM put Quantity on the portfolio row. GDAM does not: its row
+ * carries ScheduletypeDetails, one entry per category (Renewable Purchase,
+ * Solar, Non-Solar, Hydro), and the quantities live there (GDAM document 12.22
+ * and 12.23). Read the DAM way, everything we cleared in GDAM would have come
+ * back as 0 MW with nothing to say it was wrong.
+ */
+function portfolioSchedule(row, factor) {
+  const types = Array.isArray(row?.ScheduletypeDetails) ? row.ScheduletypeDetails : null;
+  const sum = (key) => unscale(
+    types ? types.reduce((a, t) => a + Number(t?.[key] || 0), 0) : row?.[key],
+    factor,
+  );
+  return {
+    portfolio_id: row?.PortfolioId,
+    mw: sum('Quantity'),
+    single_bid_mw: sum('SingleBidQty'),
+    block_bid_mw: sum('BlockBidQty'),
+    ...(types ? { types: types.map((t) => ({ type: t?.type ?? t?.Type ?? null, mw: unscale(t?.Quantity, factor) })) } : {}),
+  };
 }
 
 const isAllAreas = (id) => !id || String(id).trim().toUpperCase() === 'ALL';
@@ -803,6 +856,184 @@ export async function fetchPublishInfo(product) {
   }
 }
 
+const MARKET_NAMES = { 1: 'MAIN', 2: 'DAM', 4: 'RTM', 5: 'GDAM', 6: 'HPDAM' };
+const MARKET_STATUS = { S: 'STARTED', E: 'ENDED', N: 'NOT_STARTED' };
+const clockOf = (epoch, offsetSeconds) => {
+  const n = Number(epoch);
+  return Number.isFinite(n) && n > 0 ? new Date((n + offsetSeconds) * 1000).toISOString().slice(0, 16).replace('T', ' ') : null;
+};
+
+/**
+ * When each market's bidding opens and closes.
+ *
+ * A market or status code we do not know is passed through as the exchange sent
+ * it: IEX confirmed the list on 01-12-2026 but said it can change with CERC
+ * guidelines, and a dropped row reads like a market that is not open.
+ *
+ * The documents say only "time in seconds". Delivery dates count from UTC
+ * midnight for an Indian day, so the times may be Indian wall-clock seconds
+ * (read them as they are) or true instants (add 5:30). Both readings are given
+ * until a window we have watched settles which one is right.
+ */
+export async function fetchMarketTimes(product) {
+  const cfg = getIexConfig();
+  if (!PRODUCT_PATH[product]) return { ok: false, error: `IEX has no market timetable for product ${product}` };
+  if (!cfg.live) return { ok: true, mode: 'STUB', entries: null, note: stubNote(cfg) };
+  try {
+    const data = await iexGet(cfg, product, `${productPath(product)}/api/v2/markettimedetails/${cfg.loginUserId},${cfg.participantId}`);
+    const refused = asRefusal(data);
+    if (refused) return { ok: false, mode: 'IEX', error: `IEX refused the market time request: "${refused}"` };
+    const rows = data?.MarketTimeDetails || (Array.isArray(data) ? data : []);
+    const entries = rows.map((r) => ({
+      delivery_date: Number(r?.DeliveryDate) > 0 ? epochToDate(r.DeliveryDate) : null,
+      trading_date: Number(r?.TradingDate) > 0 ? epochToDate(r.TradingDate) : null,
+      market: MARKET_NAMES[r?.Market] ?? r?.Market ?? null,
+      session: r?.Session ?? null,
+      status: MARKET_STATUS[r?.Status] ?? r?.Status ?? null,
+      start_epoch: r?.StartTime ?? null,
+      end_epoch: r?.EndTime ?? null,
+      start_as_sent: clockOf(r?.StartTime, 0),
+      end_as_sent: clockOf(r?.EndTime, 0),
+      start_plus_0530: clockOf(r?.StartTime, 19800),
+      end_plus_0530: clockOf(r?.EndTime, 19800),
+    }));
+    return { ok: true, mode: 'IEX', entries };
+  } catch (err) {
+    return { ok: false, mode: 'IEX', error: err.message };
+  }
+}
+
+/**
+ * Paths of the three view APIs a member verifies its own bids with. The
+ * segments agree on the idea and on nothing else: GDAM adds a Type filter, RTM
+ * a Session, and RTM's block book has its own order, its own names for the
+ * filters and its own response key. Page and size 0,0 asks for everything,
+ * which IEX accepted for production on 01-12-2026.
+ */
+export function bidBookPath(kind, product, { loginUserId, participantId, epoch }) {
+  const seg = productPath(product);
+  const head = [loginUserId, participantId, epoch, 'ALL', 'ALL']; // user, portfolio
+  const rtm = product === 'RTM';
+  const type = product === 'GDAM' ? ['ALL'] : [];
+  const tail = {
+    //       [session] period area status [type] exception order page size
+    singlebid: [...(rtm ? [0] : []), 'ALL', 'ALL', 'ALL', ...type, 0, 0, 0, 0],
+    blockbid: rtm
+      // session period area status order side duplicates page size
+      ? [0, 'ALL', 'ALL', 'ALL', 0, 'ALL', 'N', 0, 0]
+      // from to side area status [type] duplicates order page size
+      : ['ALL', 'ALL', 0, 'ALL', 'ALL', ...type, 'N', 0, 0, 0],
+    //       [session] from to side area [type] trade order page size
+    trades: [...(rtm ? [0] : []), 'ALL', 'ALL', 0, 'ALL', ...type, 0, 0, 0, 0],
+  }[kind];
+  if (!tail) throw new Error(`Unknown IEX book ${kind}`);
+  return `${seg}/api/v2/${kind}/${[...head, ...tail].join(',')}`;
+}
+
+const SIDE = { B: 'BUY', S: 'SELL' };
+
+async function readBook(kind, product, deliveryDate, keys) {
+  const cfg = getIexConfig();
+  const decimals = await getDecimals(product);
+  const { epoch, source, warning } = await resolveDeliveryDate(product, deliveryDate);
+  const data = await iexGet(cfg, product, bidBookPath(kind, product, { ...cfg, epoch }));
+  const refused = asRefusal(data);
+  if (refused) throw new Error(`IEX refused the ${product} ${kind} request: "${refused}"`);
+  const rows = keys.map((k) => data?.[k]).find(Array.isArray) || [];
+  return { rows, decimals, total: Number(data?.TotalRecord ?? rows.length), epoch, source, warning };
+}
+
+/** A page short of the total is a book with a hole in it, so it is said out loud. */
+const shortNote = (label, got, total) => (total > got ? `${label}: the exchange holds ${total} row(s) and sent ${got}.` : null);
+
+/**
+ * Our own bids as the exchange holds them — single and block together.
+ *
+ * Orders are scaled by the ORDER decimals and what was executed by the TRADE
+ * ones; in UAT those are 10 and 100 for quantity, and mixing them is a silent
+ * ten times.
+ */
+export async function fetchBidBook(product, deliveryDate) {
+  const cfg = getIexConfig();
+  if (!PRODUCT_PATH[product]) return { ok: false, error: `IEX has no bid book for product ${product}` };
+  if (!cfg.live) return { ok: true, mode: 'STUB', bids: null, note: stubNote(cfg) };
+  try {
+    const single = await readBook('singlebid', product, deliveryDate, ['SingleBidDetails', 'RTMSingleBidDetails']);
+    const block = await readBook('blockbid', product, deliveryDate, ['BlockBidDetails', 'RTMBlockBidDetails']);
+    const { decimals } = single;
+    const price = (v) => (v == null ? null : mwhToKwhPrice(unscale(v, decimals.orderPrice)));
+    const qty = (v) => (v == null ? null : unscale(v, decimals.orderQty));
+    const common = (r, kind) => ({
+      kind,
+      order_id: r.OrderId ?? null,
+      portfolio_id: r.PortfolioId ?? null,
+      bid_area: r.BidAreaId ?? null,
+      session: r.Session ?? null,
+      from_period: r.FromPeriodId ?? null,
+      to_period: r.ToPeriodId ?? null,
+      side: SIDE[r.BuySell] ?? r.BuySell ?? null,
+      status: r.OrderStatus ?? r.Status ?? null,
+      error: r.Error ? String(r.Error) : null,
+      executed_mw: unscale(r.TotalExecutedQty, decimals.tradeQty),
+      traded_price_rs_per_kwh: r.TradePrice == null ? null : mwhToKwhPrice(unscale(r.TradePrice, decimals.tradePrice)),
+      type: r.Type ?? r.type ?? null,
+      steps: [],
+    });
+    const bids = [
+      ...single.rows.map((r) => ({
+        ...common(r, 'SINGLE'),
+        // A single bid is a price ladder: each step is a price and a quantity,
+        // a sell quantity negative.
+        steps: (r.PQData || []).map((pq) => ({ price_rs_per_kwh: price(pq.Price), mw: qty(pq.Quantity) })),
+      })),
+      ...block.rows.map((r) => ({
+        ...common(r, 'BLOCK'),
+        steps: [{ price_rs_per_kwh: price(r.Price), mw: qty(r.Quantity) }],
+      })),
+    ];
+    const notes = [shortNote('Single bids', single.rows.length, single.total), shortNote('Block bids', block.rows.length, block.total)].filter(Boolean);
+    return {
+      ok: true, mode: 'IEX', bids,
+      ...(notes.length ? { note: notes.join(' ') } : {}),
+      delivery_date_epoch: single.epoch, delivery_date_source: single.source, warning: single.warning,
+    };
+  } catch (err) {
+    return { ok: false, mode: 'IEX', error: err.message };
+  }
+}
+
+/** Our own trades on a delivery date, as the exchange holds them. */
+export async function fetchTrades(product, deliveryDate) {
+  const cfg = getIexConfig();
+  if (!PRODUCT_PATH[product]) return { ok: false, error: `IEX has no trade book for product ${product}` };
+  if (!cfg.live) return { ok: true, mode: 'STUB', trades: null, note: stubNote(cfg) };
+  try {
+    const { rows, decimals, total, epoch, source, warning } = await readBook('trades', product, deliveryDate, ['TradeDetails', 'RTMTradeDetails']);
+    const trades = rows.map((r) => ({
+      trade_id: r.TradeId ?? null,
+      order_id: r.OrderId ?? null,
+      portfolio_id: r.PortfolioId ?? null,
+      bid_area: r.BidAreaId ?? null,
+      session: r.Session ?? null,
+      from_period: r.FromPeriodId ?? null,
+      to_period: r.ToPeriodId ?? null,
+      side: SIDE[r.BuySell] ?? r.BuySell ?? null,
+      kind: { S: 'SINGLE', B: 'BLOCK' }[r.BidType] ?? r.BidType ?? null,
+      type: r.Type ?? r.type ?? null,
+      mw: unscale(r.TradeQuantity ?? r.TradeQty, decimals.tradeQty),
+      price_rs_per_kwh: mwhToKwhPrice(unscale(r.TradePrice, decimals.tradePrice)),
+    }));
+    const note = shortNote('Trades', trades.length, total);
+    return {
+      ok: true, mode: 'IEX', trades, ...(note ? { note } : {}),
+      scaling: { qty_factor: decimals.tradeQty, price_factor: decimals.tradePrice, source: decimals.source },
+      delivery_date_epoch: epoch, delivery_date_source: source, warning,
+    };
+  } catch (err) {
+    return { ok: false, mode: 'IEX', error: err.message };
+  }
+}
+
 /**
  * A cheap round trip that proves credentials, whitelisting and base URL in one
  * call — the thing you run after the exchange says "your IP is whitelisted".
@@ -844,34 +1075,9 @@ export async function checkConnectivity(product = 'DAM') {
  * Prices returned are Rs/kWh, matching bid_blocks.
  */
 export async function getTradeResult(bid) {
-  const product = bid.product;
-  const live = await fetchClearedResults(product, bid.delivery_date);
-
-  if (live.ok && live.blocks) {
-    // The exchange reports by period id; our blocks carry their own labels, so
-    // pair them in order and report any it could not place.
-    const ours = bid.blocks || [];
-    const blocks = [];
-    const unmatched = [];
-    live.blocks.forEach((r, i) => {
-      const target = ours[i];
-      if (!target) { unmatched.push(r); return; }
-      blocks.push({
-        time_block: target.time_block,
-        cleared_mw: r.cleared_mw,
-        cleared_price_rs_per_kwh: r.cleared_price_rs_per_kwh,
-      });
-    });
-    return {
-      success: true,
-      mode: 'IEX',
-      blocks,
-      unmatched,
-      warning: live.warning,
-      message: 'Results pulled from the IEX schedule report.',
-    };
-  }
-  if (!live.ok) return { success: false, mode: live.mode, message: live.error };
+  const cfg = getIexConfig();
+  if (cfg.live) return liveTradeResult(bid, cfg);
+  const note = stubNote(cfg);
 
   // ── Stub ──
   const notionalMcp = 4.10; // Rs/kWh — a plausible clearing price for the day.
@@ -887,7 +1093,145 @@ export async function getTradeResult(bid) {
     success: true,
     mode: 'STUB',
     blocks,
-    message: `Stub clearing at a notional MCP of Rs ${notionalMcp}/kWh — bids at or above it clear. ${live.note}`,
+    message: `Stub clearing at a notional MCP of Rs ${notionalMcp}/kWh — bids at or above it clear. ${note}`,
+  };
+}
+
+const failed = (message) => ({ success: false, mode: 'IEX', message });
+
+/**
+ * Where a delivery date stands in publish info: FINAL, PROVISIONAL, WITHDRAWN,
+ * or NONE when the exchange lists nothing for it. `session` is RTM's. A date is
+ * listed once per run, so the newest run is the one that counts.
+ */
+export function publishState(entries, deliveryDate, session = null) {
+  const rows = (entries || []).filter((e) => e.delivery_date === deliveryDate
+    && (session == null || Number(e.session) === session));
+  if (!rows.length) return 'NONE';
+  const newest = rows.reduce((a, b) => {
+    const t = (e) => [Number(e.last_updated) || 0, Number(e.run_count) || 0];
+    const [at, ar] = t(a); const [bt, br] = t(b);
+    return bt > at || (bt === at && br >= ar) ? b : a;
+  });
+  if (newest.action === 'WITHDRAWN') return 'WITHDRAWN';
+  return newest.stage === 'FINAL' ? 'FINAL' : 'PROVISIONAL';
+}
+
+/**
+ * The 15-minute blocks one of our bid blocks covers. The desk writes them as
+ * "18:00-18:15", or as "Block-73" in the bulk template. A numbered RTM block is
+ * refused: an RTM block here is a half-hour, so the number could mean either.
+ */
+export function bidBlockPeriods(label, product) {
+  const s = String(label ?? '').trim();
+  const span = /^(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})$/.exec(s);
+  if (span) return periodBlocks(span[1], span[2]);
+  const n = /^block[\s-]*(\d{1,2})$/i.exec(s);
+  if (n && product !== 'RTM' && Number(n[1]) >= 1 && Number(n[1]) <= 96) return [Number(n[1])];
+  return [];
+}
+
+/**
+ * Our cleared quantity, matched to the bid by portfolio and by time.
+ *
+ * The report covers every portfolio and area we hold, and this used to pair its
+ * rows with the bid's blocks by position: block 1 of the first area went to the
+ * bid's first block, whatever hour and portfolio that bid was for. It also read
+ * an empty report as "nothing cleared" and rejected the bid, when an empty
+ * report is what the exchange sends before it has published.
+ */
+async function liveTradeResult(bid, cfg) {
+  const { product, delivery_date: date } = bid;
+  if (!PRODUCT_PATH[product]) return failed(`IEX results are not available for product ${product}`);
+  if (!writesMarketFacts(cfg) && String(envOrParam('IEX_RECORD_UAT_RESULTS', 'iex_record_uat_results', 'false')) !== 'true') {
+    return failed('This server is connected to IEX UAT, where clearing is a test. A test result is not recorded on a bid; read it under IEX Integration. (iex_record_uat_results=true allows it on a test database.)');
+  }
+
+  // Every one of our blocks must name its time before the exchange is asked.
+  const ours = (bid.blocks || []).map((b) => ({ block: b, periods: bidBlockPeriods(b.time_block, product) }));
+  const unread = ours.filter((o) => !o.periods.length).map((o) => o.block.time_block);
+  if (unread.length) return failed(`Cannot tell which time ${unread.join(', ')} stands for, so the exchange's result cannot be matched to it. Record the result by hand.`);
+
+  const publish = await fetchPublishInfo(product);
+  if (!publish.ok) return failed(`Cannot tell whether results are published: ${publish.error}`);
+  const sessions = product === 'RTM' ? [...new Set(ours.flatMap((o) => o.periods).map((n) => Math.ceil(n / 2)))] : [null];
+  const state = new Map(sessions.map((sn) => [sn, publishState(publish.entries, date, sn)]));
+  for (const [sn, st] of state) {
+    const where = `${product} ${date}${sn == null ? '' : ` session ${sn}`}`;
+    if (st === 'PROVISIONAL') return failed(`Results for ${where} are still provisional. Sync once the exchange publishes the final run.`);
+    if (st === 'WITHDRAWN') return failed(`The exchange has withdrawn its results for ${where}. Sync once it publishes again.`);
+  }
+
+  const live = await fetchClearedResults(product, date);
+  if (!live.ok) return failed(live.error);
+
+  const contract = bid.contract_id
+    ? db.prepare('SELECT portfolio_id, side FROM exchange_contracts WHERE id = ?').get(bid.contract_id)
+    : null;
+  const seen = [...new Set(live.blocks.flatMap((r) => r.portfolios.map((p) => p.portfolio_id)).filter(Boolean))];
+  let portfolio = contract?.portfolio_id || (cfg.portfolioId !== 'ALL' ? cfg.portfolioId : null);
+  if (!portfolio && seen.length === 1) [portfolio] = seen;
+  if (!portfolio) return failed(`This bid names no portfolio${seen.length ? ` and the exchange reports ${seen.join(', ')}` : ''}. File it under its exchange contract, or record the result by hand.`);
+  const area = portfolio.slice(0, 2).toUpperCase();
+  const refusedAreas = live.areas_refused || [];
+  if (refusedAreas.includes(area) || (refusedAreas.length && refusedAreas.length === live.bid_areas_queried.length)) {
+    return failed(`IEX refused the schedule report: ${(live.area_notes || []).join('; ')}`);
+  }
+  if (!seen.includes(portfolio)) {
+    let known;
+    try { known = await getPortfolioIds(product); } catch (err) { return failed(`Cannot check portfolio ${portfolio}: ${err.message}`); }
+    if (!known.includes(portfolio)) return failed(`Portfolio ${portfolio} is not one of ours at the exchange (${known.join(', ') || 'none listed'}). Correct it on the exchange contract.`);
+  }
+
+  // block number (1-96) -> what this portfolio cleared in it
+  const cleared = new Map();
+  for (const r of live.blocks) {
+    const mine = r.portfolios.filter((p) => p.portfolio_id === portfolio);
+    if (!mine.length) continue;
+    const mw = mine.reduce((sum, p) => sum + p.mw, 0);
+    for (const n of periodBlocks(r.from_period, r.to_period)) {
+      const had = cleared.get(n);
+      cleared.set(n, { mw: (had?.mw || 0) + mw, price: r.cleared_price_rs_per_kwh });
+    }
+  }
+
+  const side = String(bid.bid_type || contract?.side || '').toUpperCase();
+  const blocks = [];
+  for (const { block, periods } of ours) {
+    let mw = 0;
+    let value = 0;
+    for (const n of periods) {
+      const hit = cleared.get(n);
+      // No row is "cleared nothing" only once the final run is out. Without
+      // one, it is a result we have not been given.
+      if (!hit) {
+        if (state.get(product === 'RTM' ? Math.ceil(n / 2) : null) === 'FINAL') continue;
+        return failed(`The exchange has not published ${product} ${date} for ${block.time_block} yet. Publish info lists nothing for it.`);
+      }
+      // The exchange writes a sell quantity as negative on a bid; whether the
+      // schedule report does the same is not documented, so a sell is read by
+      // size. A buy that comes back negative is the portfolio's other side.
+      if (side.startsWith('BUY') && hit.mw < 0) return failed(`Portfolio ${portfolio} sold in ${block.time_block}, but this is a buy bid. Record the result by hand.`);
+      mw += Math.abs(hit.mw);
+      value += Math.abs(hit.mw) * hit.price;
+    }
+    const avg = mw / periods.length;
+    if (avg > Number(block.quantum_mw) + 1e-6) {
+      return failed(`Portfolio ${portfolio} cleared ${avg} MW in ${block.time_block}, more than this bid's ${block.quantum_mw} MW. The portfolio has another bid there, which the report does not separate; record the result by hand.`);
+    }
+    blocks.push({
+      time_block: block.time_block,
+      cleared_mw: avg,
+      cleared_price_rs_per_kwh: mw > 0 ? value / mw : null,
+    });
+  }
+  return {
+    success: true,
+    mode: writesMarketFacts(cfg) ? 'IEX' : 'IEX_UAT',
+    blocks,
+    portfolio_id: portfolio,
+    warning: live.warning,
+    message: 'Results pulled from the IEX schedule report.',
   };
 }
 
@@ -955,6 +1299,12 @@ export async function syncMarketRates(product, deliveryDate) {
   const exchange = 'IEX';
   const res = await fetchMarketPq(product, deliveryDate);
   if (!res.ok) return { ok: false, error: res.error, mode: res.mode };
+  if (res.periods && !writesMarketFacts()) {
+    return {
+      ok: true, mode: 'IEX_UAT', rows_written: 0, periods: res.periods.length,
+      note: `Connected to IEX UAT: ${res.periods.length} period(s) read and none kept. Test prices are not market prices.`,
+    };
+  }
   if (!res.periods) return { ok: true, mode: 'STUB', rows_written: 0, note: res.note };
 
   const blocks = new Map();

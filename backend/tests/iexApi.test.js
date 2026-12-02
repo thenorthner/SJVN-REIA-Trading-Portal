@@ -51,7 +51,10 @@ describe('status', () => {
     const r = await get('/status');
     expect(r.body.hosts.DAM).toBe('https://alphaidamapi.iexindia.com/');
     expect(r.body.hosts.RTM).toBe('https://alphartmapi.iexindia.com/');
-    expect(r.body.cns_base_url).toMatch(/webportal|energx/);
+    // C&S runs on its own LIVE token while the Front Office is on UAT, so its
+    // host must not follow IEX_ENVIRONMENT.
+    expect(r.body.environment).toBe('UAT');
+    expect(r.body).toMatchObject({ records_results: false, cns_environment: 'LIVE', cns_base_url: 'https://energx.iexindia.com/', cns_token_present: false });
   });
 
   it('says plainly what is read-only and what is not implemented at all', async () => {
@@ -133,5 +136,21 @@ describe('report routes', () => {
     const r = await get('/connectivity', { product: 'DAM' });
     expect(r.status).toBe(200);
     expect(r.body.reachable).toBe(false);
+  });
+});
+
+describe('our own bids and trades', () => {
+  it.each(['/bid-book', '/trades'])('%s answers in stub mode and wants a date', async (path) => {
+    expect((await get(path, { product: 'RTM' })).status).toBe(400);
+    const r = await get(path, { product: 'RTM', date: '2026-12-04' });
+    expect(r.status).toBe(200);
+    expect(r.body.mode).toBe('STUB');
+    expect((await get(path, { product: 'RTM', date: '2026-12-04' }, outsider)).status).toBe(403);
+  });
+
+  it('serves the market timetable without a date', async () => {
+    const r = await get('/market-times', { product: 'RTM' });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ mode: 'STUB', entries: null });
   });
 });

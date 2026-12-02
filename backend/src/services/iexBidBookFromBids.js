@@ -126,8 +126,10 @@ function eventTime(bidId, type, fallback) {
 }
 
 function rtmSession(fromPeriod) {
-  const h = String(fromPeriod || '').slice(0, 2);
-  return h && /^\d{2}$/.test(h) ? `RTM-S${h}` : '';
+  // Sessions are half-hours numbered 1 to 48 (IEX, 25-09-2026): 12:00 is session
+  // 25. This used to print the hour, so 12:00 and 12:30 both read RTM-S12.
+  const mins = parseMinutes(fromPeriod);
+  return mins == null ? '' : `RTM-S${Math.floor(mins / 30) + 1}`;
 }
 
 function sideLabel(contract) {

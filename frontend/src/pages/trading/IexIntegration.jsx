@@ -29,6 +29,10 @@ const TABS = [
   // IEX's own answer to "when are results ready?": read this rather than
   // polling PQ results. Empty on UAT, where clearing is run by hand.
   { key: 'publish', label: 'Published yet?' },
+  // In production IEX keep no central view of a member's bids: these two are
+  // how the desk checks that what it placed is what the exchange holds.
+  { key: 'bids', label: 'Our bids at IEX' },
+  { key: 'trades', label: 'Our trades at IEX' },
   // REC/EC is a different market model — an order book and a trade book, with
   // no delivery date and no time blocks — so it gets its own tabs.
   { key: 'rec-orders', label: 'REC/EC order book' },
@@ -114,6 +118,30 @@ const PUBLISH_COLUMNS = [
   { key: 'run_count', header: 'Run', render: (r) => (r.run_count == null ? '—' : r.run_count) },
 ];
 
+const BOOK_COLUMNS = [
+  { key: 'order_id', header: 'Order', render: (r) => r.order_id ?? '—' },
+  { key: 'portfolio_id', header: 'Portfolio', render: (r) => r.portfolio_id || '—' },
+  { key: 'kind', header: 'Bid', render: (r) => ({ SINGLE: 'Single', BLOCK: 'Block' }[r.kind] || r.kind || '—') },
+  { key: 'side', header: 'Side', render: (r) => ({ BUY: 'Buy', SELL: 'Sell' }[r.side] || r.side || '—') },
+  { key: 'session', header: 'Session (RTM)', render: (r) => r.session ?? '—' },
+  { key: 'from_period', header: 'From', render: (r) => r.from_period || '—' },
+  { key: 'to_period', header: 'To', render: (r) => r.to_period || '—' },
+];
+
+const BID_COLUMNS = [
+  ...BOOK_COLUMNS,
+  { key: 'steps', header: 'MW at Rs/kWh', render: (r) => (r.steps || []).map((s) => `${num(s.mw, 1)} at ${num(s.price_rs_per_kwh, 3)}`).join('; ') || '—' },
+  { key: 'executed_mw', header: 'Executed (MW)', render: (r) => cell(r.executed_mw) },
+  { key: 'status', header: 'Status', render: (r) => (r.error ? `${r.status || '—'}: ${r.error}` : r.status || '—') },
+];
+
+const TRADE_COLUMNS = [
+  { key: 'trade_id', header: 'Trade', render: (r) => r.trade_id ?? '—' },
+  ...BOOK_COLUMNS,
+  { key: 'mw', header: 'Traded (MW)', render: (r) => cell(r.mw) },
+  { key: 'price', header: 'Price (Rs/kWh)', render: (r) => cell(r.price_rs_per_kwh, 3) },
+];
+
 const DATE_COLUMNS = [
   { key: 'delivery_date_id', header: 'Label', render: (r) => r.delivery_date_id || '—' },
   { key: 'iso_date', header: 'Delivery date', render: (r) => r.iso_date || '—' },
@@ -152,6 +180,8 @@ export default function IexIntegration() {
       const data = which === 'pq' ? await api.iex.pqResults({ product, date })
         : which === 'schedule' ? await api.iex.scheduleReport({ product, date })
           : which === 'publish' ? await api.iex.publishInfo({ product })
+            : which === 'bids' ? await api.iex.bidBook({ product, date })
+            : which === 'trades' ? await api.iex.trades({ product, date })
             : which === 'rec-orders' ? await api.iex.recOrders()
               : which === 'rec-trades' ? await api.iex.recTrades()
                 : await api.iex.deliveryDates({ product });
@@ -183,12 +213,16 @@ export default function IexIntegration() {
   const rows = tab === 'pq' ? (report?.periods || [])
     : tab === 'schedule' ? (report?.blocks || [])
       : tab === 'publish' ? (report?.entries || [])
+        : tab === 'bids' ? (report?.bids || [])
+        : tab === 'trades' ? (report?.trades || [])
         : tab === 'rec-orders' ? (report?.orders || [])
           : tab === 'rec-trades' ? (report?.trades || [])
             : (report?.dates || []);
   const columns = tab === 'pq' ? PQ_COLUMNS
     : tab === 'schedule' ? SCHEDULE_COLUMNS
       : tab === 'publish' ? PUBLISH_COLUMNS
+        : tab === 'bids' ? BID_COLUMNS
+        : tab === 'trades' ? TRADE_COLUMNS
         : tab === 'rec-orders' ? REC_ORDER_COLUMNS
           : tab === 'rec-trades' ? REC_TRADE_COLUMNS
             : DATE_COLUMNS;
@@ -211,6 +245,13 @@ export default function IexIntegration() {
           <strong>The configured token's own expiry claim passed on {new Date(status.token_expires_at).toLocaleString()}.</strong>{' '}
           Requests are being refused before they are sent (iex_enforce_token_expiry is on), so this is not an exchange outage.
           There is no refresh endpoint; IEX mails a replacement 15 days before a token genuinely lapses.
+        </Caveat>
+      )}
+
+      {status?.mode === 'IEX' && !status.records_results && (
+        <Caveat>
+          <strong>Connected to IEX UAT.</strong> Clearing here is a test run. Prices and results can be read on this
+          screen, and none of them is kept in market rates or on a bid.
         </Caveat>
       )}
 
@@ -335,8 +376,8 @@ export default function IexIntegration() {
         <ul style={{ fontSize: 15, marginTop: 0, lineHeight: 1.7 }}>
           <li><strong>Bid submission</strong> — two-way and money-moving. It stays manual until a controlled test window; the server refuses to place live orders rather than pretending to.</li>
           <li><strong>REC/EC order entry</strong> — read-only for now. The order book, trade book and product master are live; placing and cancelling orders needs the same controlled rollout as FO bid submission.</li>
-          <li><strong>REC on UAT</strong> — the production host is known (recapi.iexindia.com), but on UAT the whitelist is per host and 49.50.97.173 is not yet on the REC one, so every REC call there returns the gateway&apos;s 403 until IEX add it.</li>
-          <li><strong>C&amp;S back office (post-trade reports)</strong> — needs a token of its own, which IEX have not issued, and the report API document has not been shared. No IP whitelisting is required there.</li>
+          <li><strong>REC on UAT</strong> — the production host is known (recapi.iexindia.com), but on UAT the whitelist is per host. IEX added 49.50.97.173 to the REC one on 01-12-2026; the first call from the server is still to be made. Production REC is a separate request.</li>
+          <li><strong>C&amp;S back office (post-trade reports)</strong> — IEX issued the production token and an updated document on 01-12-2026; there is no client yet. No IP whitelisting applies there, so the token is kept on the server only.</li>
           <li><strong>TAM (Term-Ahead Market)</strong> — IEX has not issued a TAM API document or enabled TAM on UAT for SJVN (UAT covers DAM, GDAM, HPDAM, RTM and REC), so there is nothing to call yet. PXIL&apos;s TAM-GTAM report is built under PXIL Reports, and the CERC monthly report&apos;s TAM figures are on the market dashboards.</li>
         </ul>
       </Card>

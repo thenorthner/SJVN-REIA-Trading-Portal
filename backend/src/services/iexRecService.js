@@ -32,10 +32,13 @@
  * they split them. The C&S back office is the one that needs its own token.
  *
  * WHITELISTING IS PER HOST. Our 403 from alpharecapi was not the token and not
- * the headers: IEX confirmed on 25-09-2026 that 49.50.97.173 is whitelisted for
- * the DAM/RTM/HPDAM hosts but not for the REC host on UAT. Until they add it,
- * every call here returns the gateway's HTML 403 — which describeHttpError names
- * as a whitelist problem rather than leaving as a status code.
+ * the headers: 49.50.97.173 was on the DAM/RTM/HPDAM hosts and not on the REC
+ * one. IEX added it on UAT on 01-12-2026. Production REC is a separate request.
+ *
+ * THE USER HEADER IS STILL OPEN. IEX confirmed `UserId` "on every call" on
+ * 01-12-2026, but the REC/EC document says `LoginUserId`, and the 403 meant we
+ * never got far enough to find out. If the first call after whitelisting answers
+ * 401, this is the first thing to try: tools/iex-window tries both.
  */
 import { getParam } from '../mastersService.js';
 import { PRODUCT_HOSTS, readTokenExpiry, unscale, awaitRequestSlot } from './iexService.js';

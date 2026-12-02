@@ -9,7 +9,7 @@ import XLSX from 'xlsx';
 import db from '../db/index.js';
 import { newId } from '../util.js';
 import { getParam } from '../mastersService.js';
-import { getIexConfig, syncMarketRates } from './iexService.js';
+import { getIexConfig, syncMarketRates, writesMarketFacts } from './iexService.js';
 import {
   buildForecast, MODELS, MODEL_LABELS, intradayShape, blockForecast, dailyPrice,
   blockLabel, bucketLabel, scoreErrors, toDay, fromDay,
@@ -531,7 +531,10 @@ export function refreshForecasts({ horizon = 7 } = {}) {
  * where it stays until the whitelisted server has it switched on.
  */
 export async function pullIexPrices({ now = new Date() } = {}) {
-  if (!getIexConfig().live) return { mode: 'STUB', pulled: [] };
+  const cfg = getIexConfig();
+  if (!cfg.live) return { mode: 'STUB', pulled: [] };
+  // UAT prices are a test's. Nothing would be kept, so nothing is asked for.
+  if (!writesMarketFacts(cfg)) return { mode: 'UAT', pulled: [] };
   const today = istToday(now);
   const shift = (n) => fromDay(toDay(today) + n);
   const wanted = [['DAM', shift(1)], ['GDAM', shift(1)], ['DAM', today], ['GDAM', today], ['RTM', shift(-1)], ['RTM', today]];
