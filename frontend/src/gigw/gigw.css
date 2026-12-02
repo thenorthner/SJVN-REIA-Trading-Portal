@@ -2075,7 +2075,12 @@ html[data-contrast="high"] {
   --slate-500: #f2f2f2; --slate-600: #fff; --slate-700: #fff; --slate-800: #fff; --slate-900: #fff;
   --navy: #fff; --navy-900: #000; --navy-800: #000; --navy-700: #000; --navy-600: #000; --navy-tint: #000;
   --t-red-50: #000; --t-green-50: #000; --t-blue-50: #000; --t-amber-50: #000; --t-orange-50: #000;
-  --on-red: #000; --on-amber: #000;
+  --t-red-100: #000; --t-green-100: #000; --t-blue-100: #000; --t-amber-100: #000;
+  --t-red-line: #fff; --t-green-line: #fff; --t-blue-line: #fff; --t-amber-line: #fff;
+  /* Text on the tints above, which are black here. These were #000 too, so
+     every error and warning box went black on black (2-Dec-2026). */
+  --on-red: #ff8a8a; --on-amber: #ffd75e; --on-blue: #8fd3ff; --on-green: #7dff7d; --on-green-2: #7dff7d;
+  --surface-subtle: #000; --calm-accent: #ffff00; --calm-accent-soft: #000;
   --gigw-strip-bg: #000; --gigw-strip-fg: #fff; --gigw-strip-muted: #fff;
   --gigw-footer-bg: #000; --gigw-footer-fg: #fff; --gigw-footer-link: #ffff00;
   --gigw-hero-a: #000; --gigw-hero-b: #000;
@@ -2101,6 +2106,18 @@ html[data-contrast="high"] :is(.gigw-pm-quote-card, .gigw-initiative-card) { bac
 html[data-contrast="high"] .gigw-pm-quote-card blockquote,
 html[data-contrast="high"] .gigw-initiative-title { color: #fff !important; }
 html[data-contrast="high"] :is(.gigw-pm-quote-badge, .gigw-initiatives-eyebrow, .gigw-pm-author-name, .gigw-initiative-domain) { color: #ffff00 !important; }
+/* The top bar and sidebar paint some of their own colours: icon buttons had no
+   colour (the browser's black, on black), the search pill stayed white, and
+   white text sat on the yellow of the open page and the avatar. */
+html[data-contrast="high"] :is(.icon-btn, .view-toggle, .topbar-search-trigger) { background: #000 !important; color: #ffff00 !important; border: 2px solid #ffff00 !important; }
+html[data-contrast="high"] :is(.topbar-search-icon, .topbar-search-text) { color: #ffff00 !important; }
+html[data-contrast="high"] .topbar-search-kbd { background: #000 !important; color: #fff !important; border-color: #fff !important; }
+/* Everything painted in the primary colour with white text (found by a scan of
+   the stylesheets): the primary is yellow here, so its text is black. */
+html[data-contrast="high"] :is(.nav-link.active, .user-avatar, .cycle-step.here .cycle-dot, .search-submit-btn, .mail-nav-badge,
+  .fbx-step, .fbx-tile.is-on .fbx-tile-icon, .fbx-tile.is-on .fbx-tile-tick, .gp-tab.active, .ch-period button.active,
+  .status-stepper .step-active .step-dot, .mail-folder:not(.active) .mail-count) { background: #ffff00 !important; color: #000 !important; }
+html[data-contrast="high"] .badge-dot { background: #ff8a8a !important; color: #000 !important; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
