@@ -9,8 +9,9 @@ export default function ReadOnlyNotice() {
   if (!readOnly) return null;
   return (
     <div className="inline-note admin-readonly-note" role="note" style={{ marginBottom: 12 }}>
-      You are viewing the {NAMES[desk]} desk read-only. Its officers enter, check and approve transactions;
-      administrators keep masters, users, onboarding, project assignments and the audit trail.
+      {/* Each sentence is one text node so the page translator can match it whole. */}
+      <span>{`You are viewing the ${NAMES[desk]} desk read-only.`}</span>{' '}
+      <span>Its officers enter, check and approve transactions; administrators keep masters, users, onboarding, project assignments and the audit trail.</span>
     </div>
   );
 }

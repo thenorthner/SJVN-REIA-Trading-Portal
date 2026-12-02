@@ -97,3 +97,37 @@ describe('domTranslator skips data', () => {
     expect(t('h')).toBe('Dashboard');
   });
 });
+
+// Placeholders, tooltips and screen-reader names stayed English while the
+// text around them changed language.
+describe('domTranslator attributes', () => {
+  beforeEach(() => { domTranslator.setLang('en'); });
+
+  it('translates placeholder, title and aria-label and restores them', () => {
+    document.body.innerHTML = `<div id="root">
+      <input id="in" placeholder="Search" />
+      <button id="b" title="Dashboard" aria-label="Dashboard">x</button>
+      <span id="nt" data-no-translate title="Dashboard">y</span>
+    </div>`;
+    const el = (id) => document.getElementById(id);
+    domTranslator.setLang('hi');
+    expect(el('in').getAttribute('placeholder')).toBe(TRANSLATIONS_HI.Search);
+    expect(el('b').getAttribute('title')).toBe(TRANSLATIONS_HI.Dashboard);
+    expect(el('b').getAttribute('aria-label')).toBe(TRANSLATIONS_HI.Dashboard);
+    expect(el('nt').getAttribute('title')).toBe('Dashboard');
+    domTranslator.setLang('en');
+    expect(el('in').getAttribute('placeholder')).toBe('Search');
+    expect(el('b').getAttribute('title')).toBe('Dashboard');
+  });
+
+  it('takes a value React writes after translation as the new original', () => {
+    document.body.innerHTML = '<div id="root"><button id="b" title="Dashboard">x</button></div>';
+    const b = document.getElementById('b');
+    domTranslator.setLang('hi');
+    b.setAttribute('title', 'Search');
+    domTranslator.setLang('hi');
+    expect(b.getAttribute('title')).toBe(TRANSLATIONS_HI.Search);
+    domTranslator.setLang('en');
+    expect(b.getAttribute('title')).toBe('Search');
+  });
+});

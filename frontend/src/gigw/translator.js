@@ -3,6 +3,7 @@
  * Covers Enterprise Portals, Dashboards, Desks, Navigations, Billing, Trading, and Actions.
  * Supports Hindi (hi), Gujarati (gu), and Marathi (mr) with English fallback.
  */
+import { EXTRA_TRANSLATIONS } from './translations.extra.js';
 
 export const TRANSLATIONS_HI = {
   '(step 1 of the monthly cycle)': '(मासिक चक्र का चरण 1)',
@@ -3236,6 +3237,13 @@ const DICTS = {
   mr: TRANSLATIONS_MR
 };
 
+['hi', 'gu', 'mr'].forEach((lang, i) => {
+  const dict = DICTS[lang];
+  for (const [en, values] of Object.entries(EXTRA_TRANSLATIONS)) {
+    if (!Object.prototype.hasOwnProperty.call(dict, en) && values[i]) dict[en] = values[i];
+  }
+});
+
 /**
  * Translates a single string for direct React code usage.
  */
@@ -3307,6 +3315,18 @@ function isSkippedParent(parent) {
   return true;
 }
 
+// Attributes a reader meets as text: a field's placeholder, a tooltip, the
+// name a screen reader announces, an image's description. They were left in
+// English on every page while the text around them changed language.
+const ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+const ATTR_SELECTOR = ATTRS.map((a) => `[${a}]`).join(',');
+const ATTR_SKIP = '.notranslate, [data-no-translate], [translate="no"]';
+
+function attrSkipped(el) {
+  const holder = el.closest(ATTR_SKIP);
+  return Boolean(holder) && holder.getAttribute('data-no-translate') !== 'false';
+}
+
 /**
  * Singleton DOM Translator that intercepts text nodes in #root and updates their content.
  */
@@ -3331,6 +3351,13 @@ class DomTranslator {
           if (m.type === 'childList' && m.addedNodes.length > 0) {
             shouldSweep = true;
             break;
+          } else if (m.type === 'attributes') {
+            // React writing a new value, not this translator writing its own.
+            const done = m.target.__attrTrans;
+            if (!done || m.target.getAttribute(m.attributeName) !== done[m.attributeName]) {
+              shouldSweep = true;
+              break;
+            }
           } else if (m.type === 'characterData') {
             // Our own writes leave nodeValue equal to __transText; anything else
             // is React putting new text in the node, which needs translating.
@@ -3353,7 +3380,9 @@ class DomTranslator {
       this.observer.observe(document.body, {
         childList: true,
         subtree: true,
-        characterData: true
+        characterData: true,
+        attributes: true,
+        attributeFilter: ATTRS
       });
     }
   }
@@ -3411,9 +3440,38 @@ class DomTranslator {
     }
   }
 
+  translateAttrs(el, lang) {
+    if (attrSkipped(el)) return;
+    const orig = el.__attrOrig || (el.__attrOrig = {});
+    const done = el.__attrTrans || (el.__attrTrans = {});
+    for (const a of ATTRS) {
+      const val = el.getAttribute(a);
+      if (!val || !val.trim()) continue;
+      // Same rule as text nodes: a value other than the one we wrote is React's.
+      if (orig[a] === undefined || val !== done[a]) orig[a] = val;
+      const translated = translateString(orig[a], lang);
+      done[a] = translated;
+      if (translated !== val) el.setAttribute(a, translated);
+    }
+  }
+
+  restoreAttrs(el) {
+    const orig = el.__attrOrig;
+    const done = el.__attrTrans || {};
+    for (const a of Object.keys(orig)) {
+      if (el.getAttribute(a) === done[a]) el.setAttribute(a, orig[a]);
+    }
+    delete el.__attrOrig;
+    delete el.__attrTrans;
+  }
+
   sweep(container, lang) {
     if (!container) return;
     this.init();
+
+    const owners = [...container.querySelectorAll(ATTR_SELECTOR)];
+    if (container.matches && container.matches(ATTR_SELECTOR)) owners.push(container);
+    for (const el of owners) this.translateAttrs(el, lang);
 
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -3440,6 +3498,9 @@ class DomTranslator {
 
   restore(container) {
     if (!container) return;
+    for (const el of container.querySelectorAll(ATTR_SELECTOR)) {
+      if (el.__attrOrig) this.restoreAttrs(el);
+    }
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
     const nodes = [];
     let n;
