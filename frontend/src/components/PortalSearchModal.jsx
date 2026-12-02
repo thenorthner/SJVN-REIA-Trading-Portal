@@ -1321,7 +1321,6 @@ export default function PortalSearchModal({ open: controlledOpen, onClose: contr
           ) : (
             <ul className="portal-search-results-list" role="listbox">
               {results.map((item, idx) => {
-                const Icon = item.icon || FileText;
                 const isSelected = idx === selectedIndex;
                 const titleText = item.title?.[lang] || item.title?.en || item.title;
                 const descText = item.desc?.[lang] || item.desc?.en || item.desc;
@@ -1338,9 +1337,6 @@ export default function PortalSearchModal({ open: controlledOpen, onClose: contr
                     onClick={() => handleSelect(item)}
                     onMouseEnter={() => setSelectedIndex(idx)}
                   >
-                    <div className="portal-search-item-icon">
-                      <Icon size={18} />
-                    </div>
                     <div className="portal-search-item-content">
                       <div className="portal-search-item-top">
                         <span className="portal-search-item-title">{titleText}</span>
