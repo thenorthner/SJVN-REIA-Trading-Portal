@@ -25,14 +25,14 @@ export function openPortalSearch(query) {
 // Category filter tabs definition
 export const SEARCH_CATEGORIES = [
   { id: 'all', label: { en: 'All Items', hi: 'सभी परिणाम' } },
-  { id: 'action', label: { en: '⚡ Actions', hi: '⚡ त्वरित कमांड' } },
-  { id: 'desk', label: { en: '🏢 Desks', hi: '🏢 वाणिज्यिक डेस्क' } },
-  { id: 'station', label: { en: '🌊 Stations', hi: '🌊 विद्युत संयंत्र' } },
-  { id: 'trading', label: { en: '📈 Trading', hi: '📈 ऊर्जा व्यापार' } },
-  { id: 'regulation', label: { en: '📜 CERC Rules', hi: '📜 सीईआरसी नियम' } },
-  { id: 'tender', label: { en: '📑 Tenders', hi: '📑 आरईआईए निविदाएं' } },
-  { id: 'form', label: { en: '📋 Forms', hi: '📋 हितधारक प्रपत्र' } },
-  { id: 'policy', label: { en: '🛡️ Policies', hi: '🛡️ संवैधानिक नीतियां' } },
+  { id: 'action', label: { en: 'Actions', hi: 'त्वरित कमांड' } },
+  { id: 'desk', label: { en: 'Desks', hi: 'वाणिज्यिक डेस्क' } },
+  { id: 'station', label: { en: 'Stations', hi: 'विद्युत संयंत्र' } },
+  { id: 'trading', label: { en: 'Trading', hi: 'ऊर्जा व्यापार' } },
+  { id: 'regulation', label: { en: 'CERC Rules', hi: 'सीईआरसी नियम' } },
+  { id: 'tender', label: { en: 'Tenders', hi: 'आरईआईए निविदाएं' } },
+  { id: 'form', label: { en: 'Forms', hi: 'हितधारक प्रपत्र' } },
+  { id: 'policy', label: { en: 'Policies', hi: 'संवैधानिक नीतियां' } },
 ];
 
 // Comprehensive sovereign portal searchable index
@@ -41,7 +41,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-theme',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'Switch to Night Theme / Light Theme', 
       hi: 'थीम बदलें (डार्क / लाइट मोड)' 
@@ -57,7 +57,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-nathpa-jhakri-gen',
     category: 'action',
-    catLabel: { en: '🌊 Station Action', hi: '🌊 संयंत्र कमांड' },
+    catLabel: { en: 'Station Action', hi: 'संयंत्र कमांड' },
     title: { 
       en: 'Nathpa Jhakri Generation Performance (1,500 MW Hydro)',
       hi: 'नाथपा झाकड़ी उत्पादन प्रदर्शन (1,500 मेगावाट जल विद्युत)'
@@ -74,7 +74,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-cea-excel',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'CEA Excel Uploader (Installed Capacity · Power Supply Position)',
       hi: 'सीईए एक्सेल अपलोडर (स्थापित क्षमता · विद्युत आपूर्ति स्थिति)'
@@ -91,7 +91,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-rtm-session',
     category: 'action',
-    catLabel: { en: '📈 Trading Action', hi: '📈 व्यापार कमांड' },
+    catLabel: { en: 'Trading Action', hi: 'व्यापार कमांड' },
     title: { 
       en: 'RTM Bids & Session Banner (15-min Gate)',
       hi: 'आरटीएम बोलियां एवं सत्र बैनर (15-मिनट गेट)'
@@ -108,7 +108,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-buxar-station',
     category: 'station',
-    catLabel: { en: '🏭 Station', hi: '🏭 ताप संयंत्र' },
+    catLabel: { en: 'Station', hi: 'ताप संयंत्र' },
     title: { 
       en: 'Buxar Thermal Power Station (1,320 MW) · ECR & Tariff', 
       hi: 'बक्सर ताप विद्युत संयंत्र (1,320 मेगावाट) · ईसीआर एवं टैरिफ' 
@@ -125,7 +125,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-rampur-hydro',
     category: 'station',
-    catLabel: { en: '🌊 Station', hi: '🌊 जल संयंत्र' },
+    catLabel: { en: 'Station', hi: 'जल संयंत्र' },
     title: { 
       en: 'Rampur Hydro Station (412 MW) Performance & PAF', 
       hi: 'रामपुर जल विद्युत स्टेशन (412 मेगावाट) प्रदर्शन एवं पीएएफ' 
@@ -142,7 +142,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-dam-desk',
     category: 'trading',
-    catLabel: { en: '📈 Trading Desk', hi: '📈 व्यापार डेस्क' },
+    catLabel: { en: 'Trading Desk', hi: 'व्यापार डेस्क' },
     title: { 
       en: 'Day-Ahead Market (DAM) Bidding Desk', 
       hi: 'डे-अहेड मार्केट (DAM) बोली डेस्क' 
@@ -159,7 +159,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-reia-contracts',
     category: 'desk',
-    catLabel: { en: '🏢 Commercial Desk', hi: '🏢 वाणिज्यिक डेस्क' },
+    catLabel: { en: 'Commercial Desk', hi: 'वाणिज्यिक डेस्क' },
     title: { 
       en: 'REIA ISTS Solar & Wind PPA Register', 
       hi: 'आरईआईए ISTS सौर एवं पवन ऊर्जा पीपीए रजिस्टर' 
@@ -176,7 +176,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-iex-reconciliation',
     category: 'trading',
-    catLabel: { en: '📈 Trading', hi: '📈 ऊर्जा व्यापार' },
+    catLabel: { en: 'Trading', hi: 'ऊर्जा व्यापार' },
     title: { 
       en: 'IEX Integration (Front Office API)',
       hi: 'आईईएक्स एकीकरण (फ्रंट ऑफिस एपीआई)'
@@ -193,7 +193,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-dsm-desk',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'Deviation Settlement (DSM) · Hydro Stations',
       hi: 'विचलन निपटान तंत्र (DSM) · जल विद्युत स्टेशन'
@@ -210,7 +210,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-quick-connect',
     category: 'desk',
-    catLabel: { en: '🏢 Operational Desk', hi: '🏢 परिचालन डेस्क' },
+    catLabel: { en: 'Operational Desk', hi: 'परिचालन डेस्क' },
     title: { 
       en: 'Quick Connect Desk · Operational Messaging', 
       hi: 'त्वरित संपर्क डेस्क · परिचालन संदेश' 
@@ -227,7 +227,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-contrast',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'Toggle High Contrast Mode (GIGW 3.0 Yellow/Black)', 
       hi: 'उच्च कंट्रास्ट मोड बदलें (GIGW 3.0 पीला/काला)' 
@@ -243,7 +243,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-language',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'Switch Portal Language (English ↔ हिन्दी राजभाषा)', 
       hi: 'पोर्टल भाषा बदलें (English ↔ हिन्दी राजभाषा)' 
@@ -259,7 +259,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-audit-logs',
     category: 'desk',
-    catLabel: { en: '🛡️ Audit', hi: '🛡️ ऑडिट' },
+    catLabel: { en: 'Audit', hi: 'ऑडिट' },
     title: { 
       en: 'Sovereign Audit Trail & Security Logs', 
       hi: 'संप्रभु ऑडिट ट्रेल एवं सुरक्षा लॉग्स' 
@@ -276,7 +276,7 @@ export const SEARCH_INDEX = [
   {
     id: 'action-shortcuts-modal',
     category: 'action',
-    catLabel: { en: '⚡ Action', hi: '⚡ त्वरित कमांड' },
+    catLabel: { en: 'Action', hi: 'त्वरित कमांड' },
     title: { 
       en: 'Keyboard Shortcuts Cheat Sheet (Press ?)', 
       hi: 'कीबोर्ड शॉर्टकट सहायता निर्देशिका (? दबाएं)' 
@@ -1226,7 +1226,6 @@ export default function PortalSearchModal({ open: controlledOpen, onClose: contr
 
           {/* Cute Urja Mascot Mini-Badge */}
           <div className="portal-search-urja-badge" title="Powered by Urja AI Companion">
-            <Zap size={11} fill="currentColor" />
             <span>Urja Spotlight</span>
           </div>
 
