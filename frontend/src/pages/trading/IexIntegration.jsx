@@ -372,15 +372,126 @@ export default function IexIntegration() {
         />
       </Card>
 
+      <CnsCard status={status} />
+
       <Card title="Not implemented">
         <ul style={{ fontSize: 15, marginTop: 0, lineHeight: 1.7 }}>
           <li><strong>Bid submission</strong> — two-way and money-moving. It stays manual until a controlled test window; the server refuses to place live orders rather than pretending to.</li>
           <li><strong>REC/EC order entry</strong> — read-only for now. The order book, trade book and product master are live; placing and cancelling orders needs the same controlled rollout as FO bid submission.</li>
           <li><strong>REC on UAT</strong> — the production host is known (recapi.iexindia.com), but on UAT the whitelist is per host. IEX added 49.50.97.173 to the REC one on 01-12-2026; the first call from the server is still to be made. Production REC is a separate request.</li>
-          <li><strong>C&amp;S back office (post-trade reports)</strong> — IEX issued the production token and an updated document on 01-12-2026; there is no client yet. No IP whitelisting applies there, so the token is kept on the server only.</li>
+          <li><strong>Other C&amp;S reports</strong> — TAM/GTAM, buy-sell, MMR, RPO, EC payout and the daily MIS formats in C&amp;S API 4.1 are not wired yet; the five above are the ones settlement checks need.</li>
           <li><strong>TAM (Term-Ahead Market)</strong> — IEX has not issued a TAM API document or enabled TAM on UAT for SJVN (UAT covers DAM, GDAM, HPDAM, RTM and REC), so there is nothing to call yet. PXIL&apos;s TAM-GTAM report is built under PXIL Reports, and the CERC monthly report&apos;s TAM figures are on the market dashboards.</li>
         </ul>
       </Card>
     </div>
+  );
+}
+
+// ------------------------------------------------------------ C&S reports
+
+const CNS_REPORTS = [
+  { key: 'dor', label: 'Daily Obligation (DOR)' },
+  { key: 'schedule', label: 'Portfolio Schedule' },
+  { key: 'margin', label: 'Daily Margin Summary' },
+  { key: 'bank-recon', label: 'RTM Bank Reconciliation', rtmOnly: true },
+  { key: 'rec-obligation', label: 'REC/EC Obligation', noMarket: true },
+];
+
+/** A C&S value as a cell: numbers right-aligned, lists counted, objects named. */
+function cnsCell(v) {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'number') return <span style={NUM}>{fmtNumber(v, 2)}</span>;
+  if (Array.isArray(v)) return `${v.length} item(s)`;
+  if (typeof v === 'object') return 'details';
+  return String(v);
+}
+
+/** Columns from the rows' own keys: C&S nests differently per market. */
+export function cnsColumns(rows) {
+  const keys = [];
+  rows.slice(0, 50).forEach((r) => Object.keys(r || {}).forEach((k) => { if (!keys.includes(k)) keys.push(k); }));
+  return keys.map((k) => ({ key: k, header: k, render: (row) => cnsCell(row?.[k]) }));
+}
+
+function CnsCard({ status }) {
+  const [report, setReport] = useState('dor');
+  const [market, setMarket] = useState('DAM');
+  const [from, setFrom] = useState(today());
+  const [to, setTo] = useState(today());
+  const [withIsts, setWithIsts] = useState('1');
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const spec = CNS_REPORTS.find((r) => r.key === report);
+
+  async function fetchIt() {
+    setLoading(true); setError(''); setData(null);
+    try {
+      const params = { from, to };
+      if (!spec.noMarket) params.market = spec.rtmOnly ? 'RTM' : market;
+      if (report === 'dor') params.withIsts = withIsts;
+      setData(await api.iex.cns(report, params));
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'IEX C&S did not answer.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const rows = data?.rows || [];
+  return (
+    <Card title="Settlement reports (IEX C&S)">
+      <p style={{ marginTop: 0, fontSize: 15, color: 'var(--text-muted)' }}>
+        What IEX cleared and settled for SJVN, read from the Clearing &amp; Settlement API
+        ({status?.cns_environment || 'LIVE'}). Read-only. The C&amp;S token is kept in the server&apos;s .env only.
+      </p>
+      {status && !status.cns_token_present && (
+        <Caveat>The C&amp;S token is not set on the server (IEX_CNS_API_TOKEN in backend/.env), so nothing is asked of IEX.</Caveat>
+      )}
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 14 }}>
+        <Field label="Report">
+          <select className="input" name="cns-report" value={report} onChange={(e) => { setReport(e.target.value); setData(null); }}>
+            {CNS_REPORTS.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+          </select>
+        </Field>
+        {!spec.noMarket && !spec.rtmOnly && (
+          <Field label="Market">
+            <select className="input" name="cns-market" value={market} onChange={(e) => setMarket(e.target.value)}>
+              {PRODUCTS.map((p) => <option key={p} value={p}>{p}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label="From (delivery date)">
+          <input type="date" className="input" name="cns-from" value={from} max={today()} onChange={(e) => setFrom(e.target.value)} />
+        </Field>
+        <Field label="To">
+          <input type="date" className="input" name="cns-to" value={to} max={today()} onChange={(e) => setTo(e.target.value)} />
+        </Field>
+        {report === 'dor' && (
+          <Field label="ISTS charges">
+            <select className="input" name="cns-ists" value={withIsts} onChange={(e) => setWithIsts(e.target.value)}>
+              <option value="1">With ISTS (D+1, from NOAR)</option>
+              <option value="0">Without ISTS (trade date)</option>
+            </select>
+          </Field>
+        )}
+        <button type="button" className="btn btn-primary" onClick={fetchIt} disabled={loading}>
+          {loading ? 'Loading…' : 'Fetch from IEX C&S'}
+        </button>
+      </div>
+      {error && <Caveat>{error}</Caveat>}
+      {data?.note && <Caveat>{data.note}</Caveat>}
+      {data && (
+        <>
+          <Table columns={cnsColumns(rows)} rows={rows} emptyMessage="No rows." caption={`IEX C&S ${spec.label}`} />
+          {data.raw && (
+            <details style={{ marginTop: 10 }}>
+              <summary>Full answer from IEX (nested details)</summary>
+              <pre style={{ fontSize: 13, maxHeight: 400, overflow: 'auto' }}>{JSON.stringify(data.raw, null, 2)}</pre>
+            </details>
+          )}
+        </>
+      )}
+    </Card>
   );
 }

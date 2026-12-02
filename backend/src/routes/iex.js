@@ -12,6 +12,7 @@
  * inferred from configuration.
  */
 import { Router } from 'express';
+import { fetchCnsReport, CNS_REPORTS } from '../services/iexCnsService.js';
 import { requireAuth, requireRole, ROLE_GROUPS } from '../middleware/auth.js';
 import {
   getIexConfig,
@@ -285,6 +286,20 @@ router.get('/rec/trades', requireRole(...IEX_READ), async (req, res, next) => {
     send(res, await fetchTradeBook(filters));
   } catch (err) {
     next(err);
+  }
+});
+
+/* ------------------------------------------------- C&S (clearing & settlement) */
+
+/** Read-only C&S reports. The token lives only in the server .env. */
+router.get('/cns/:report', requireRole(...IEX_READ), async (req, res, next) => {
+  try {
+    if (!CNS_REPORTS[req.params.report]) return res.status(404).json({ error: `Unknown C&S report: ${req.params.report}` });
+    const result = await fetchCnsReport(req.params.report, req.query);
+    if (result.mode === 'INPUT') return res.status(400).json({ error: result.error });
+    return send(res, result);
+  } catch (err) {
+    return next(err);
   }
 });
 

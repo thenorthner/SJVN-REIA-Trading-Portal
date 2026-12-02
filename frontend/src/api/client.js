@@ -1184,6 +1184,7 @@ export const api = {
     marketTimes: (params) => g('/iex/market-times', params),
     bidBook: (params) => g('/iex/bid-book', params),
     trades: (params) => g('/iex/trades', params),
+    cns: (report, params) => g(`/iex/cns/${report}`, params),
     // REC and EC/ESCerts share one API; `product` separates the segments.
     recConnectivity: () => g('/iex/rec/connectivity'),
     recProducts: () => g('/iex/rec/products'),
