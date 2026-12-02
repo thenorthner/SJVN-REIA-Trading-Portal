@@ -88,7 +88,8 @@ const code = (v) => (v == null ? '' : String(v).trim().toUpperCase());
  *
  * BUS_ACT defaults to RFBU (an FI posting). Every other value is sent only
  * when set: SAP's own masters are the place for these, not a guess here.
- * TDS goes on a vendor's bill only; SAP works out the amount from the base.
+ * TDS goes on a vendor's bill and debit note; SAP works out the amount from
+ * the base.
  * A value that does not parse is ignored rather than sent.
  */
 export function bapiPosting() {

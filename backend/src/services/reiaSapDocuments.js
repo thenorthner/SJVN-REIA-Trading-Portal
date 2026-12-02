@@ -727,9 +727,10 @@ export function bapiRequest(row, plan) {
     // The BAPI's sign: a debit is positive, a credit negative.
     CURRENCYAMOUNT: lines.map((l) => ({ ITEMNO_ACC: item(l), CURRENCY: 'INR', AMT_DOCCUR: l.dr_cr === 'DR' ? money(l.amount) : -money(l.amount) })),
   };
-  // TDS on a vendor's bill: the base is the bill, SAP works out the tax.
+  // TDS on a vendor's bill and debit note (SAP team, 2-Dec-2026): the base is
+  // the document, SAP works out the tax. A credit note carries none.
   const vendorLine = lines.find((l) => l.account_type === 'VENDOR');
-  if (posting.tds && row.doc_kind === 'BILL' && row.side === 'VENDOR' && vendorLine) {
+  if (posting.tds && ['BILL', 'DEBIT_NOTE'].includes(row.doc_kind) && row.side === 'VENDOR' && vendorLine) {
     accounts.ACCOUNTWT = [{ ITEMNO_ACC: item(vendorLine), ...posting.tds, BAS_AMT_TC: money(vendorLine.amount) }];
   }
   if (row.doc_kind !== 'ADJUSTMENT') return { DOCUMENTHEADER: header, ...accounts };

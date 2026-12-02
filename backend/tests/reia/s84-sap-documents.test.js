@@ -3,7 +3,7 @@ import request from 'supertest';
 import { app } from '../../src/server.js';
 import db from '../../src/db/index.js';
 import { tokenFor, auth, makeContract, makeInvoice, resetReia } from '../helpers/reia.js';
-import { approveDocument, markNotInSap } from '../../src/services/reiaSapDocuments.js';
+import { approveDocument, markNotInSap, bapiRequest } from '../../src/services/reiaSapDocuments.js';
 import { scrub } from '../../src/services/reiaBeta.js';
 
 // REIA's own SAP documents ("Debit Note, Credit Note, Payment fields at Portal
@@ -334,6 +334,17 @@ describe('through the BAPI', () => {
     const vendorItem = sent.ACCOUNTPAYABLE[0].ITEMNO_ACC;
     expect(sent.CURRENCYAMOUNT.find((c) => c.ITEMNO_ACC === vendorItem).AMT_DOCCUR).toBe(-100000);
     expect(sent.ACCOUNTWT).toEqual([{ ITEMNO_ACC: vendorItem, WT_TYPE: 'CI', WT_CODE: 'CI', BAS_AMT_TC: 100000 }]);
+  });
+
+  it('sends TDS on a vendor\'s debit note, and none on its credit note (SAP team, 2-Dec-2026)', () => {
+    process.env.SAP_BAPI_POSTING = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
+    const row = (kind) => ({ doc_kind: kind, side: 'VENDOR', company_code: '1000', document_date: '2026-11-20', posting_date: '2026-12-02', fiscal_year: '2026', ref_no: 'SDOC/2026-27/000001' });
+    const plan = (vendorDrCr) => ({ gl_lines: [
+      { item_no: 1, dr_cr: vendorDrCr === 'CR' ? 'DR' : 'CR', account_type: 'GL', gl_type: 'PURCHASE', gl_code: '562401', plant: '1040', amount: 20000, text: 'note' },
+      { item_no: 2, dr_cr: vendorDrCr, account_type: 'VENDOR', party_no: '21', amount: 20000, text: 'note' },
+    ] });
+    expect(bapiRequest(row('DEBIT_NOTE'), plan('CR')).ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 20000 }]);
+    expect(bapiRequest(row('CREDIT_NOTE'), plan('DR'))).not.toHaveProperty('ACCOUNTWT');
   });
 
   it('sends no TDS on a customer\'s bill', async () => {
