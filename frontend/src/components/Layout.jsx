@@ -20,7 +20,6 @@ import ProjectScopeNote from './ProjectScopeNote.jsx';
 import ActingSwitch, { ActingBanner } from './ActingSwitch.jsx';
 import ReadOnlyNotice from './ReadOnlyNotice.jsx';
 import ScreenGuide from './ScreenGuide.jsx';
-import SimpleViewToggle from './SimpleViewToggle.jsx';
 import { stepOf } from '../reiaFlow.js';
 import { REIA_BETA, REIA_BETA_HOME } from '../reiaBeta.js';
 import { getNotificationAction, formatTimeAgo } from '../lib/notificationRouting.js';
@@ -791,7 +790,6 @@ export default function Layout() {
               <span>{tUI('Portal Home ↗')}</span>
             </NavLink>
             <ActingSwitch />
-            <SimpleViewToggle />
             <ThemeToggle />
 
             <button

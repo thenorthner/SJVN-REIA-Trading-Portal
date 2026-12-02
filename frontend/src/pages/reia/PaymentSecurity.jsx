@@ -11,7 +11,6 @@ import SecurityInstrumentPanel, { ExpiryTag, changeText, errText, eventLabel } f
 import SjvnLcDesk from '../../components/SjvnLcDesk.jsx';
 import { fmtDate, fmtDateTime } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
-import { useSimpleView } from '../../lib/simpleView.js';
 
 // Who the API lets do what. One list used to stand for all of it, so Finance
 // was offered every button and refused on each, and REIA Admin — who may do
@@ -126,7 +125,6 @@ export default function PaymentSecurity() {
   const [desk, setDesk] = useState(null);
   // The invocation opened from the tracker; read from the list so it stays fresh.
   const [invDetailId, setInvDetailId] = useState(null);
-  const [simple] = useSimpleView();
 
   function load() {
     setLoading(true);
@@ -495,19 +493,13 @@ export default function PaymentSecurity() {
         const invPill = <StatPill label="Invocations" value={stats.invocation_ytd_count} sub={fmtCurrency(stats.invocation_ytd_amount)} />;
         return (
           <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: simple ? 8 : 16 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 16 }}>
               <StatPill label="Total security" value={fmtCurrency(stats.total_security_value)} sub={`${stats.instrument_count} active`} />
               <StatPill label="Avg coverage" value={stats.avg_coverage_ratio?.toFixed(2) ?? '—'} sub="across PSAs" />
               <StatPill label="Shortfalls" value={stats.shortfall_count} sub="coverage < 1" />
               <StatPill label="Expiring 30/60/90" value={`${stats.expiring?.[30] ?? 0} / ${stats.expiring?.[60] ?? 0} / ${stats.expiring?.[90] ?? 0}`} sub="days" />
-              {!simple && invPill}
+              {invPill}
             </div>
-            {simple && (
-              <details className="calm-more">
-                <summary>All figures</summary>
-                <div className="calm-more-body" style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>{invPill}</div>
-              </details>
-            )}
           </>
         );
       })()}

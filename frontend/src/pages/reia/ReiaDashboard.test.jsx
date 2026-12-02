@@ -153,8 +153,8 @@ describe('REIA dashboard — the CP-58-61 figures', () => {
   });
 });
 
-describe('REIA dashboard — the work first, the rest one click away', () => {
-  it('shows four headline figures, then the other figures folded under All figures', async () => {
+describe('REIA dashboard — the work first, then the rest', () => {
+  it('shows four headline figures, then the other figures open under All figures', async () => {
     await render();
     const headline = host.querySelector('.kpi-grid');
     const labels = [...headline.querySelectorAll('.stat-card')].map((c) => c.textContent);
@@ -166,10 +166,10 @@ describe('REIA dashboard — the work first, the rest one click away', () => {
     expect(figures.textContent).toMatch(/Active Contracts/);
     expect(figures.textContent).toMatch(/LPS Recovered/);
     expect(figures.textContent).not.toMatch(/Pending Approvals/);
-    // Simple view is on by default: the figures and charts start folded, the diagram is a button.
-    expect(figures.open).toBe(false);
-    expect(more.some((d) => d.querySelector('summary').textContent.startsWith('Charts'))).toBe(true);
-    expect(host.textContent).toMatch(/Show the contract flow/);
+    // Nothing is hidden behind a view switch: the figures start open, the charts and the flow are on the page.
+    expect(figures.open).toBe(true);
+    expect(more.some((d) => d.querySelector('summary').textContent.startsWith('Charts'))).toBe(false);
+    expect(host.querySelector('.flow-reveal')).not.toBeNull();
   });
 
   it('greets the user under the title and keeps both header buttons secondary', async () => {

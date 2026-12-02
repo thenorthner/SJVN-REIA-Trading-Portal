@@ -2109,7 +2109,7 @@ html[data-contrast="high"] :is(.gigw-pm-quote-badge, .gigw-initiatives-eyebrow, 
 /* The top bar and sidebar paint some of their own colours: icon buttons had no
    colour (the browser's black, on black), the search pill stayed white, and
    white text sat on the yellow of the open page and the avatar. */
-html[data-contrast="high"] :is(.icon-btn, .view-toggle, .topbar-search-trigger) { background: #000 !important; color: #ffff00 !important; border: 2px solid #ffff00 !important; }
+html[data-contrast="high"] :is(.icon-btn, .topbar-search-trigger) { background: #000 !important; color: #ffff00 !important; border: 2px solid #ffff00 !important; }
 html[data-contrast="high"] :is(.topbar-search-icon, .topbar-search-text) { color: #ffff00 !important; }
 html[data-contrast="high"] .topbar-search-kbd { background: #000 !important; color: #fff !important; border-color: #fff !important; }
 /* Everything painted in the primary colour with white text (found by a scan of

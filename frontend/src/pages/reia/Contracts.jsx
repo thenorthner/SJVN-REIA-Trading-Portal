@@ -6,7 +6,6 @@ import { PageHeader, Card, Table, Badge, Modal, Field, AlertPopup, fmtCurrency, 
 import ContractWorkspace from '../../components/ContractWorkspace.jsx';
 import ContractBulkLoad from './ContractBulkLoad.jsx';
 import { PowerRoutingTree3D, routingPosition, shareMwOf } from '../../components/PowerRoutingTree3D.jsx';
-import FlowReveal from '../../components/FlowReveal.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { paymentTermsText, rebateText, lpsText, SECURITY_TYPES, paymentSecurityText } from '../../lib/contractRules.js';
 import { showAlert } from '../../lib/dialogs.js';
@@ -1433,19 +1432,16 @@ export default function Contracts() {
                     )}
                   </div>
                 )}
-                {/* The map of shares (and its "Remove share" buttons) comes last, one click away. */}
+                {/* The map of shares (and its "Remove share" buttons) comes last. */}
                 <div style={{ marginTop: 20 }}>
-                  <FlowReveal
-                    label="Show the PPA → PSA map"
-                    note={live.length ? `${live.length} share${live.length === 1 ? '' : 's'} in force` : 'no share in force'}
-                  >
+                  <div className="flow-reveal">
                     <PowerRoutingTree3D
                       contract={selected}
                       allocations={allocations}
                       onRemoveAllocation={canMap ? handleRemoveAllocation : undefined}
                       canMap={canMap}
                     />
-                  </FlowReveal>
+                  </div>
                 </div>
               </>
             );

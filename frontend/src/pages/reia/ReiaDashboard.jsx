@@ -8,8 +8,6 @@ import MacroEnergyGrid3D from '../../components/MacroEnergyGrid3D.jsx';
 import { PageHeader, StatCard, Card, fmtCurrency, fmtNumber, Modal, Table, Tabs, Tab } from '../../components/ui.jsx';
 import { showAlert } from '../../lib/dialogs.js';
 import ReiaReportsTab from './ReiaReportsTab.jsx';
-import FlowReveal from '../../components/FlowReveal.jsx';
-import { useSimpleView } from '../../lib/simpleView.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 // The line under the title: who is signed in and what the screen is for.
@@ -25,7 +23,6 @@ const COLORS = ['url(#eliteBlue)', 'url(#eliteGreen)', 'url(#eliteOrange)', 'url
 export default function ReiaDashboard() {
   const navigate = useNavigate();
   const auth = useAuth();
-  const [simple] = useSimpleView();
   const [data, setData] = useState(null);
   // The contract flow draws the active PPAs and PSAs on record, not a roster.
   const [flowContracts, setFlowContracts] = useState(null);
@@ -136,8 +133,7 @@ export default function ReiaDashboard() {
         <StatCard onClick={() => navigate('/reia/invoices')} label="Payables (to Sellers)" value={fmtCurrency(kpis.payables)} tone="amber" />
       </div>
 
-      {/* key: a switch of Simple view re-mounts it, so its default follows the view. */}
-      <details className="calm-more" key={`figures-${simple}`} open={!simple}>
+      <details className="calm-more" open>
         <summary>All figures <small>contracts, payments, surcharge, CERC</small></summary>
         <div className="calm-more-body">
           <div className="kpi-grid">
@@ -257,20 +253,14 @@ export default function ReiaDashboard() {
         </Card>
       )}
 
-      {/* The three charts: in Simple view one click away, in Full view as before. */}
-      {simple ? (
-        <details className="calm-more">
-          <summary>Charts <small>billing trend, capacity, invoices by status</small></summary>
-          <div className="calm-more-body">{charts}</div>
-        </details>
-      ) : charts}
+      {charts}
 
-      <FlowReveal label="Show the contract flow">
+      <div className="flow-reveal">
         <MacroEnergyGrid3D
           contracts={flowContracts}
           onOpenSettlementTrail={() => navigate('/reia/invoices')}
         />
-      </FlowReveal>
+      </div>
 
       {showCapacityModal && (
         <Modal open={true} onClose={() => setShowCapacityModal(false)} title="Contracted Capacity Breakdown">

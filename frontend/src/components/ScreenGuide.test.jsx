@@ -4,10 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { act } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import ScreenGuide from './ScreenGuide.jsx';
-import FlowReveal from './FlowReveal.jsx';
 import { CYCLE, SCREENS, screenGuide, stepOf } from '../reiaFlow.js';
 import { OTHER_DESKS_RE } from '../reiaBeta.js';
-import { setSimpleView, setGuideClosed } from '../lib/simpleView.js';
+import { setGuideClosed } from '../lib/simpleView.js';
 
 let host;
 let root;
@@ -21,7 +20,6 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
-  setSimpleView(true);
 });
 
 const at = (path) => act(() => root.render(<MemoryRouter key={path} initialEntries={[path]}><ScreenGuide /></MemoryRouter>));
@@ -56,7 +54,7 @@ describe('ScreenGuide', () => {
     setGuideClosed('/reia/disputes', true);
     expect(JSON.parse(sessionStorage.getItem(GUIDE_KEY))).toContain('/reia/disputes');
     expect(localStorage.getItem(GUIDE_KEY)).toBeNull();
-    expect(FUNCTIONAL_KEYS).toEqual(expect.arrayContaining(['sjvn_simple_view', 'sjvn_guide_closed']));
+    expect(FUNCTIONAL_KEYS).toEqual(expect.arrayContaining(['sjvn_guide_closed']));
     setGuideClosed('/reia/disputes', false);
   });
 
@@ -93,24 +91,5 @@ describe('reiaFlow content', () => {
     expect(stepOf('/reia/payment-security')).toBe(2);
     expect(stepOf('/reia')).toBeNull();
     expect(stepOf('/hydro-thermal')).toBeNull();
-  });
-});
-
-describe('FlowReveal', () => {
-  const show = () => act(() => root.render(<FlowReveal label="Show the flow"><div className="diagram">D</div></FlowReveal>));
-
-  it('waits to be asked in Simple view, and mounts the diagram only then', () => {
-    setSimpleView(true);
-    show();
-    expect(host.querySelector('.diagram')).toBeNull();
-    act(() => host.querySelector('.flow-reveal-btn').click());
-    expect(host.querySelector('.diagram')).not.toBeNull();
-  });
-
-  it('shows the diagram straight away in Full view', () => {
-    setSimpleView(false);
-    show();
-    expect(host.querySelector('.flow-reveal-btn')).toBeNull();
-    expect(host.querySelector('.diagram')).not.toBeNull();
   });
 });

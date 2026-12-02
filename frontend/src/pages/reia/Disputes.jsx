@@ -11,7 +11,6 @@ import {
 } from '../../disputesMeta.js';
 import { ROLE_GROUPS } from '../../roles.js';
 import { actsAs } from '../../lib/rolePages.js';
-import { useSimpleView } from '../../lib/simpleView.js';
 
 // The server's REIA_WRITE group; a shorter copy here hid the buttons from REIA_CHECKER.
 const CAN_WRITE = ROLE_GROUPS.REIA_WRITE;
@@ -48,7 +47,6 @@ function StatPill({ label, value, sub }) {
 
 export default function Disputes() {
   const { user } = useAuth();
-  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState(null);
   const [invoices, setInvoices] = useState([]);
@@ -261,15 +259,13 @@ export default function Disputes() {
     { key: 'ageing_days', header: 'Age', render: (r) => `${r.ageing_days ?? 0}d` },
     { key: 'sla', header: 'Clock', render: (r) => (clock[r.id] ? <SlaTag sla={clock[r.id].sla} sjvn /> : (r.sla_breached || r.status === 'ESCALATED' ? <Badge status="ESCALATED" /> : 'OK')) },
   ];
-  // Simple view keeps the list to what is worked on; the category, charge line,
-  // surcharge at stake and linked group are in the dispute itself (and here in Full view).
   const fullColumns = [
     { key: 'reason_code', header: 'Category', render: (r) => reasonLabel(r.reason_code) },
     { key: 'charge_line', header: 'Line', render: (r) => chargeLabel(r.charge_line) },
     { key: 'lps', header: 'LPS at stake', render: (r) => (clock[r.id]?.lps_estimate?.amount > 0 ? <span style={{ color: clock[r.id].lps_estimate.running ? 'var(--amber-strong)' : 'inherit' }}>{fmtCurrency(clock[r.id].lps_estimate.amount)}</span> : '—') },
     { key: 'group', header: 'Linked', render: (r) => { const g = clock[r.id]?.group || (r.group_ref ? { ref: r.group_ref, title: r.group_title } : null); return g?.ref ? <span title={g.title || ''} style={{ fontSize: 15 }}>{g.ref}</span> : '—'; } },
   ];
-  const shownColumns = simple ? columns : [...columns.slice(0, 3), ...fullColumns.slice(0, 2), ...columns.slice(3), ...fullColumns.slice(2)];
+  const shownColumns = [...columns.slice(0, 3), ...fullColumns.slice(0, 2), ...columns.slice(3), ...fullColumns.slice(2)];
 
   // The four figures the desk works from first; the rest are one click away.
   const waitingPill = desk && (
@@ -351,12 +347,7 @@ export default function Disputes() {
         </div>
       )}
 
-      {simple ? (
-        <details className="calm-more">
-          <summary>All figures <small>ageing, resolved, surcharge running and category patterns</small></summary>
-          <div className="calm-more-body">{moreFigures}</div>
-        </details>
-      ) : moreFigures}
+      {moreFigures}
 
       <div className="filters-bar" style={{ marginTop: 12 }}>
         <select value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>

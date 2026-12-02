@@ -1,17 +1,14 @@
 import { useSyncExternalStore } from 'react';
 import { functionalConsented } from '../gigw/CookieConsent.jsx';
 
-// "Simple view": the screens without their flow diagrams and second-row
-// figures, so a newcomer sees the work first. On unless the user turns it off.
+// Which screens' guides the user has folded away (ScreenGuide).
 //
 // A remembered choice is optional functionality storage under the cookie
 // policy: it is kept in localStorage only when the visitor allowed that, and
 // otherwise lasts for this tab alone.
 
-export const KEY = 'sjvn_simple_view';
 export const GUIDE_KEY = 'sjvn_guide_closed';
 const listeners = new Set();
-let memory = null; // used when storage is not consented
 let guideMemory = null;
 
 // With consent the choice is remembered (localStorage); without it, it lasts
@@ -37,23 +34,6 @@ function writeStore(key, value) {
 
 function emit() { listeners.forEach((l) => l()); }
 function subscribe(l) { listeners.add(l); return () => listeners.delete(l); }
-
-export function getSimpleView() {
-  if (memory != null) return memory;
-  return readStore(KEY, true) !== false;
-}
-
-export function setSimpleView(on) {
-  memory = !!on;
-  writeStore(KEY, !!on);
-  emit();
-}
-
-/** [simple, setSimple] — re-renders every user when it changes. */
-export function useSimpleView() {
-  const simple = useSyncExternalStore(subscribe, getSimpleView, () => true);
-  return [simple, setSimpleView];
-}
 
 // Which screens' guides the user has folded away. A guide starts open on a
 // screen the user has not closed it on, so a first visit always explains.

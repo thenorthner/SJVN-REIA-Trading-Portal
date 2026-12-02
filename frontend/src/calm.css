@@ -126,21 +126,6 @@ h1, h2, .page-title, .modal-header h3, .section-title {
 }
 .nav-link.active .nav-step { background: #fff; color: var(--dbim-key); border-color: #fff; }
 
-/* ── Top bar: Simple / Full view ── */
-.view-toggle {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 34px; padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-muted);
-  font: inherit; font-size: 14px; font-weight: 600;
-  cursor: pointer;
-}
-.view-toggle.is-simple { color: var(--calm-accent); border-color: color-mix(in srgb, var(--calm-accent) 35%, var(--border)); background: var(--calm-accent-soft); }
-.view-toggle:focus-visible { outline: none; box-shadow: var(--ring); }
-@media (max-width: 1100px) { .view-toggle span { display: none; } .view-toggle { padding: 0 9px; } }
-
 /* ── Guide bar (cycle strip + how this screen works) ── */
 .sg { margin: 0 0 18px; }
 .sg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
@@ -205,21 +190,8 @@ h1, h2, .page-title, .modal-header h3, .section-title {
 }
 .sg-hide:hover { color: var(--text); }
 
-/* ── Flow diagrams behind a button ── */
+/* ── Flow diagrams ── */
 .flow-reveal { margin-bottom: 18px; }
-.flow-reveal-btn {
-  width: 100%;
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 16px; border-radius: 12px;
-  border: 1px dashed var(--border); background: transparent;
-  color: var(--text); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; text-align: left;
-}
-.flow-reveal-btn small { font-size: 14px; font-weight: 400; color: var(--calm-ink-soft); }
-.flow-reveal-btn:hover { border-color: var(--primary); border-style: solid; }
-.flow-reveal-btn:focus-visible { outline: none; box-shadow: var(--ring); }
-.flow-reveal-caret { margin-left: auto; transition: transform 0.18s ease; }
-.flow-reveal-btn[aria-expanded="true"] .flow-reveal-caret { transform: rotate(180deg); }
-.flow-reveal.shown .flow-reveal-btn { margin-bottom: 12px; }
 
 /* ── Disclosure for advanced form fields and extra figures ── */
 .calm-more { margin: 6px 0 14px; border: 1px solid var(--calm-line); border-radius: 12px; background: var(--surface); }

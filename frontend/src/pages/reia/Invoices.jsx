@@ -19,7 +19,6 @@ import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { SettlementTrailPanel, BfrChip } from '../../components/SettlementTrail.jsx';
 import VerificationChecklist from '../../components/VerificationChecklist.jsx';
 import DevStageStepper from '../../components/DevStageStepper.jsx';
-import FlowReveal from '../../components/FlowReveal.jsx';
 import {
   InvoiceBreakdown,
   InvoiceFinancialStrip,
@@ -1597,10 +1596,10 @@ export default function Invoices() {
               </>
             )}
 
-            {/* 6. The settlement flow, on request */}
-            <FlowReveal label="Show the settlement flow">
+            {/* 6. The settlement flow */}
+            <div className="flow-reveal">
               <SettlementTrailPanel invoiceId={selected.id} />
-            </FlowReveal>
+            </div>
           </div>
         )}
       </Modal>

@@ -11,7 +11,6 @@ import { getGuide } from '../../content/guides/index.js';
 import { DocumentManager } from '../../components/DocumentManager.jsx';
 import { fmtDateTime } from '../../datetime.js';
 import { actsAs } from '../../lib/rolePages.js';
-import { useSimpleView } from '../../lib/simpleView.js';
 
 // Who the API lets do what. Management was offered Override, Dispute and
 // Sign-off, each of which it is refused; REIA Admin, who may do all of it, was
@@ -75,7 +74,6 @@ function MatchCell({ status }) {
 export default function Reconciliation() {
   const [view, setView] = useState('main');
   const { user } = useAuth();
-  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [stats, setStats] = useState(null);
   const [contracts, setContracts] = useState([]);
@@ -403,23 +401,14 @@ export default function Reconciliation() {
         );
         return (
           <>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: simple ? 8 : 14 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
               <StatPill label="Auto-match avg" value={`${stats.avg_auto_match_pct}%`} />
               <StatPill label="Needs review" value={stats.needs_review} />
               <StatPill label="Pending sign-off" value={stats.pending_signoff} />
               <StatPill label="Disputed" value={stats.disputed} />
-              {!simple && more}
+              {more}
             </div>
-            {/* Simple view: the rest of the figures and the trend, one click away. */}
-            {simple ? (
-              <details className="calm-more">
-                <summary>All figures</summary>
-                <div className="calm-more-body">
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: trend ? 12 : 0 }}>{more}</div>
-                  {trend}
-                </div>
-              </details>
-            ) : trend}
+            {trend}
           </>
         );
       })()}

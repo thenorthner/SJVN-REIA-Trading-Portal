@@ -11,7 +11,6 @@ import EnergyRecordDetail, { ResponseBadge } from '../../components/EnergyRecord
 import DeskTasksPanel from '../../components/DeskTasksPanel.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
 import { actsAs } from '../../lib/rolePages.js';
-import { useSimpleView } from '../../lib/simpleView.js';
 
 // The server's REIA_WRITE group; a shorter copy here hid the buttons from REIA_CHECKER.
 const CAN_WRITE = ROLE_GROUPS.REIA_WRITE;
@@ -30,7 +29,6 @@ const EMPTY_FORM = { contract_id: '', period_month: '', data_type: 'PROVISIONAL'
 export default function EnergyData() {
   const [view, setView] = useState('main');
   const { user } = useAuth();
-  const [simple] = useSimpleView();
   const [rows, setRows] = useState([]);
   const [contracts, setContracts] = useState([]);
   const [filters, setFilters] = useState({ contract_id: '', period_month: '', status: '', source: '' });
@@ -314,16 +312,7 @@ export default function EnergyData() {
         </div>
       )}
 
-      {(() => {
-        const overview = <EnergyOverview contractId={filters.contract_id} period={filters.period_month} status={filters.status} rows={rows} vertical="REIA" />;
-        // Simple view: the list first; the month-on-month figures one click away.
-        return simple ? (
-          <details className="calm-more">
-            <summary>Energy and CUF, month on month <small>totals, trend and what awaits an answer</small></summary>
-            <div className="calm-more-body">{overview}</div>
-          </details>
-        ) : overview;
-      })()}
+      <EnergyOverview contractId={filters.contract_id} period={filters.period_month} status={filters.status} rows={rows} vertical="REIA" />
 
       <div className="filters-bar">
         <select value={filters.contract_id} onChange={(e) => setFilters({ ...filters, contract_id: e.target.value })}>
