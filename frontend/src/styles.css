@@ -1579,9 +1579,33 @@ input[type="file"]::file-selector-button:hover {
   .topbar { padding: 12px 16px; gap: 10px; }
   .topbar-portfolio__select { min-width: 150px; }
 }
+/* The "Welcome, <name>" chip was 280px and ran off the right edge
+   (2-Dec-2026). Below 1400px the name keeps one line with an ellipsis; below
+   900px only the avatar stays, as on a phone. The full name is in the user menu. */
+@media (max-width: 1400px) {
+  .user-meta { max-width: 150px; min-width: 0; }
+  .user-meta strong, .user-meta span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
 @media (max-width: 900px) {
-  .topbar-title { display: none; }
-  .topbar-actions { gap: 10px; }
+  .topbar-title, .user-meta { display: none; }
+  .topbar-actions { gap: 8px; }
+  .topbar-actions > .link-btn { white-space: nowrap; }
+  .user-chip { padding: 2px; }
+}
+/* Measured on the bar, not the window: an open sidebar leaves the bar too
+   narrow for "Desk / Page" (it showed "S…"), and the page heading below and
+   the sidebar already name the page. Below 900px the bar carries less (no
+   name beside the avatar), so the crumb fits in a narrower bar there. */
+.topbar { container: topbar / inline-size; }
+@media (min-width: 901px) {
+  @container topbar (max-width: 900px) {
+    .topbar-breadcrumb { display: none !important; }
+  }
+}
+@media (max-width: 900px) {
+  @container topbar (max-width: 720px) {
+    .topbar-breadcrumb { display: none !important; }
+  }
 }
 /* A phone: the actions ran to 570px on a 375px bar, the search pill sat over
    "Portal Home" and the user chip went off the edge (2-Nov-2026). The bar keeps

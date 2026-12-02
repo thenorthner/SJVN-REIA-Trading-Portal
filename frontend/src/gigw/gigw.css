@@ -2828,9 +2828,11 @@ html[data-contrast="high"] :is(.gigw-pm-quote-badge, .gigw-initiatives-eyebrow, 
   color: #94a3b8;
 }
 @media (max-width: 900px) {
+  /* `flex: 0` made the box 0px wide and the button spilled over "Portal
+     Home" beside it (2-Dec-2026); the box is now as wide as its button. */
   .topbar-search-wrapper {
     max-width: unset;
-    flex: 0;
+    flex: 0 0 auto;
     margin: 0;
   }
   .topbar-search-trigger {

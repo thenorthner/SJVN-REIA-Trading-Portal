@@ -728,6 +728,7 @@ export default function Layout() {
                 color: 'var(--text-muted)', 
                 whiteSpace: 'nowrap',
                 minWidth: 0,
+                flexShrink: 100,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis'
               }} title={tUI(pageCtx.desk)}>
@@ -744,9 +745,12 @@ export default function Layout() {
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
-                flexShrink: 0,
+                // Shrinks only once the desk name is gone, and then shows "…"
+                // rather than being clipped mid-word.
+                flexShrink: 1,
+                minWidth: 0,
                 maxWidth: 220
-              }}>
+              }} title={tUI(pageCtx.page)}>
                 {tUI(pageCtx.page)}
               </span>
             </div>
