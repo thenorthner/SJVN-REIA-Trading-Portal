@@ -17,6 +17,8 @@
  *   SAP_BAPI_URL       the wrapper's root
  *   SAP_USER / SAP_PASSWORD / SAP_CLIENT, shared with services/sapOdata.js
  *   SAP_BAPI_DOC_TYPES optional JSON overriding the SAP document types
+ *   SAP_BAPI_POSTING   optional JSON of the account assignments SAP wants on
+ *                      each line (cost centre, business place, TDS), see bapiPosting()
  *
  * There is no stub mode: without configuration every call fails with
  * `notConfigured`, so a screen never shows a document number SAP did not give.
@@ -71,6 +73,36 @@ export function docTypes() {
 
 export function docTypeFor(kind, side) {
   return docTypes()[kind]?.[side] || null;
+}
+
+const code = (v) => (v == null ? '' : String(v).trim().toUpperCase());
+
+/**
+ * The account assignments the SAP team's FB60 test through the BAPI carried
+ * (QAS, 6-Nov-2026), from SAP_BAPI_POSTING:
+ *
+ *   { "BUS_ACT": "RFBU",
+ *     "COSTCENTER": { "PURCHASE": "1001000000" },   per TMG gl_type
+ *     "VENDOR": { "BUSINESSPLACE": "HP02", "SECTIONCODE": "1001", "PROFIT_CTR": "1001" },
+ *     "TDS": { "WT_TYPE": "CI", "WT_CODE": "CI" } }
+ *
+ * BUS_ACT defaults to RFBU (an FI posting). Every other value is sent only
+ * when set: SAP's own masters are the place for these, not a guess here.
+ * TDS goes on a vendor's bill only; SAP works out the amount from the base.
+ * A value that does not parse is ignored rather than sent.
+ */
+export function bapiPosting() {
+  let raw = null;
+  try { raw = JSON.parse(process.env.SAP_BAPI_POSTING || 'null'); } catch { raw = null; }
+  const cfg = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const costCenters = {};
+  if (cfg.COSTCENTER && typeof cfg.COSTCENTER === 'object') {
+    for (const [type, cc] of Object.entries(cfg.COSTCENTER)) if (code(cc)) costCenters[String(type).toUpperCase()] = code(cc);
+  }
+  const vendor = {};
+  for (const k of ['BUSINESSPLACE', 'SECTIONCODE', 'PROFIT_CTR']) if (code(cfg.VENDOR?.[k])) vendor[k] = code(cfg.VENDOR[k]);
+  const tds = code(cfg.TDS?.WT_TYPE) && code(cfg.TDS?.WT_CODE) ? { WT_TYPE: code(cfg.TDS.WT_TYPE), WT_CODE: code(cfg.TDS.WT_CODE) } : null;
+  return { busAct: code(cfg.BUS_ACT) || 'RFBU', costCenters, vendor, tds };
 }
 
 // What a network error code means, for the person reading the message.

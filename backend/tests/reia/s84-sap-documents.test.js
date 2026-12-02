@@ -14,7 +14,7 @@ import { scrub } from '../../src/services/reiaBeta.js';
 // register keeps what is open on each SAP document.
 
 const API = '/api/reia-sap-docs';
-const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT'];
+const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT', 'SAP_BAPI_POSTING'];
 const PAST = '2026-06-10';
 
 let maker; let checker; let contract;
@@ -306,9 +306,45 @@ describe('through the BAPI', () => {
     expect(sent.ACCOUNTGL).toEqual([expect.objectContaining({ GL_ACCOUNT: '0000562401', PLANT: '1040' })]);
     expect(sent.ACCOUNTPAYABLE).toEqual([expect.objectContaining({ VENDOR_NO: '0000100234' })]);
     expect(sent.CURRENCYAMOUNT.map((c) => c.AMT_DOCCUR)).toEqual([100000, -100000]);
+    // Without SAP_BAPI_POSTING: an FI posting, and no assignment or TDS guessed.
+    expect(sent.DOCUMENTHEADER.BUS_ACT).toBe('RFBU');
+    expect(sent.ACCOUNTGL[0]).not.toHaveProperty('COSTCENTER');
+    expect(sent.ACCOUNTPAYABLE[0]).not.toHaveProperty('BUSINESSPLACE');
+    expect(sent).not.toHaveProperty('ACCOUNTWT');
     const detail = await request(app).get(`${API}/${d.id}`).set(auth(maker));
     expect(detail.body.sap_request.DOCUMENTHEADER.DOC_TYPE).toBe('KR');
     expect(detail.body.sap_response.OBJ_KEY).toBe('510000077710002026');
+  });
+
+  it('carries the cost centre, business place, section code and TDS of SAP_BAPI_POSTING, as the FB60 test did', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = JSON.stringify({
+      COSTCENTER: { PURCHASE: '1001000000', BANK_OUT: '' },
+      VENDOR: { BUSINESSPLACE: 'hp02', SECTIONCODE: '1001', PROFIT_CTR: '1001' },
+      TDS: { WT_TYPE: 'CI', WT_CODE: 'CI' },
+    });
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000332210002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    await act(d.id, 'approve');
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(sent.ACCOUNTGL).toEqual([expect.objectContaining({ GL_ACCOUNT: '0000562401', COSTCENTER: '1001000000' })]);
+    expect(sent.ACCOUNTPAYABLE).toEqual([expect.objectContaining({ VENDOR_NO: '0000100234', BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1001' })]);
+    // The vendor line is a credit, the purchase a debit (keys 31 and 40 in FB03).
+    const vendorItem = sent.ACCOUNTPAYABLE[0].ITEMNO_ACC;
+    expect(sent.CURRENCYAMOUNT.find((c) => c.ITEMNO_ACC === vendorItem).AMT_DOCCUR).toBe(-100000);
+    expect(sent.ACCOUNTWT).toEqual([{ ITEMNO_ACC: vendorItem, WT_TYPE: 'CI', WT_CODE: 'CI', BAS_AMT_TC: 100000 }]);
+  });
+
+  it('sends no TDS on a customer\'s bill', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = JSON.stringify({ TDS: { WT_TYPE: 'CI', WT_CODE: 'CI' } });
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '510000077810002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyerBill().id, posting_date: PAST });
+    expect(d.status, JSON.stringify(d.body)).toBe(201);
+    await act(d.body.id, 'approve');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('ACCOUNTWT');
   });
 
   it('a RETURN of type E fails the row with SAP\'s message, and it may be sent again', async () => {

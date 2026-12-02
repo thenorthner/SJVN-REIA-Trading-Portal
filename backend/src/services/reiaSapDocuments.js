@@ -27,7 +27,7 @@
 import db from '../db/index.js';
 import { newId } from '../util.js';
 import { isRealDay } from './realDay.js';
-import { bapiConfig, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
+import { bapiConfig, bapiPosting, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
 import { sapConfig } from './sapOdata.js';
 import { vendBillConfig, getPush, assertNotInVendBill } from './reiaVendBill.js';
 
@@ -131,7 +131,7 @@ export function sapConfigView() {
     bapi: { ready, missing },
     vend_bill: { ready: vb.ready, missing: vb.missing },
     master: { ready: master.ready, missing: master.missing },
-    gl_map: glMapRows(), doc_types: docTypes(), recon: { ...RECON, ...reconFromMap() },
+    gl_map: glMapRows(), doc_types: docTypes(), posting: bapiPosting(), recon: { ...RECON, ...reconFromMap() },
   };
 }
 
@@ -695,10 +695,12 @@ const pad10 = (n) => String(n).padStart(10, '0');
 // SAP's own form of a document number: digits padded to 10.
 const belnr = (no) => (/^\d+$/.test(String(no)) ? pad10(no) : String(no));
 
-/** The BAPI request for a row (design §6). */
+/** The BAPI request for a row (design §6), with the assignments of SAP_BAPI_POSTING. */
 export function bapiRequest(row, plan) {
   const lines = plan.gl_lines;
+  const posting = bapiPosting();
   const header = {
+    BUS_ACT: posting.busAct,
     COMP_CODE: row.company_code,
     DOC_DATE: ymd(row.document_date),
     PSTNG_DATE: ymd(row.posting_date),
@@ -711,9 +713,13 @@ export function bapiRequest(row, plan) {
   const item = (l) => pad10(l.item_no);
   const text = (l) => String(l.text || '').slice(0, 50);
   const accounts = {
-    ACCOUNTGL: lines.filter((l) => l.account_type === 'GL').map((l) => ({ ITEMNO_ACC: item(l), GL_ACCOUNT: pad10(l.gl_code), PLANT: l.plant, ITEM_TEXT: text(l) })),
+    ACCOUNTGL: lines.filter((l) => l.account_type === 'GL').map((l) => ({
+      ITEMNO_ACC: item(l), GL_ACCOUNT: pad10(l.gl_code), PLANT: l.plant, ITEM_TEXT: text(l),
+      ...(posting.costCenters[l.gl_type] ? { COSTCENTER: posting.costCenters[l.gl_type] } : {}),
+    })),
     ACCOUNTPAYABLE: lines.filter((l) => l.account_type === 'VENDOR').map((l) => ({
       ITEMNO_ACC: item(l), VENDOR_NO: pad10(l.party_no), ITEM_TEXT: text(l), ...(row.against_doc_no ? { ALLOC_NMBR: row.against_doc_no } : {}),
+      ...posting.vendor,
     })),
     ACCOUNTRECEIVABLE: lines.filter((l) => l.account_type === 'CUSTOMER').map((l) => ({
       ITEMNO_ACC: item(l), CUSTOMER: pad10(l.party_no), ITEM_TEXT: text(l), ...(row.against_doc_no ? { ALLOC_NMBR: row.against_doc_no } : {}),
@@ -721,6 +727,11 @@ export function bapiRequest(row, plan) {
     // The BAPI's sign: a debit is positive, a credit negative.
     CURRENCYAMOUNT: lines.map((l) => ({ ITEMNO_ACC: item(l), CURRENCY: 'INR', AMT_DOCCUR: l.dr_cr === 'DR' ? money(l.amount) : -money(l.amount) })),
   };
+  // TDS on a vendor's bill: the base is the bill, SAP works out the tax.
+  const vendorLine = lines.find((l) => l.account_type === 'VENDOR');
+  if (posting.tds && row.doc_kind === 'BILL' && row.side === 'VENDOR' && vendorLine) {
+    accounts.ACCOUNTWT = [{ ITEMNO_ACC: item(vendorLine), ...posting.tds, BAS_AMT_TC: money(vendorLine.amount) }];
+  }
   if (row.doc_kind !== 'ADJUSTMENT') return { DOCUMENTHEADER: header, ...accounts };
   // An adjustment clears the two open items and leaves one for the revised amount.
   const [bill, note] = plan.sources;
