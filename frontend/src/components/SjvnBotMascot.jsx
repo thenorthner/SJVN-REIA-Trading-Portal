@@ -1,17 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 
 /**
  * SJVN Energy Mascot Bot — "Urja" (ऊर्जा)
- * Pixel-perfect vector implementation matching the user's dream design:
- * 1. Head: Big, soft, puffy cloud-like silhouette with gentle curves (no rigid helmet!)
- * 2. Forehead: Spacious, clean cloud forehead with a neat, compact red lightning emblem (⚡)
- * 3. Eyes with Emotion:
- *    - Idle: Sweet curved smiling eyes ("^   ^"), tiny smiling mouth ("◡"), glowing blush cheeks
- *    - Username Typing: Leans forward/downward ("jhuk kar dekhna") with curious downward anime pupils
- *    - Password Typing: Chubby paws smoothly cover eyes on the visor (🙈) with bright blush
- *    - Show Password: Right paw lowers to peek curiously with a shiny anime sparkle eye (👀)
- * 4. Body: Cute, tiny, adorable chibi body with clean "SJVN" insignia on chest
- * 5. Outlines: Soft, clean, minimal borders — no heavy mechanical lines!
+ *
+ * A round, puffy cloud head with a glossy red bolt on the forehead, a soft
+ * visor face and a tiny chibi body with "SJVN" on the belly. It reacts to the
+ * sign-in form:
+ *  - idle: happy "^ ^" eyes, a little open smile, blush, twinkling sparkles
+ *    and a small wave now and then
+ *  - typing the email: leans in and looks down at the field, eyes following
+ *    the text
+ *  - typing the password: both paws cover the eyes
+ *  - password shown: one paw drops and an eye peeks out
+ *  - error: dizzy "x x" eyes; loading: a spinner on the visor
  */
 export default function SjvnBotMascot({
   inputFocus = null, // 'email' | 'password' | null
@@ -23,55 +24,81 @@ export default function SjvnBotMascot({
   className = '',
 }) {
   const [blink, setBlink] = useState(false);
+  // Gradient and filter ids must be unique on the page; useId's colons are
+  // not safe inside url(#…), so they are stripped.
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const id = (name) => `urja-${name}-${uid}`;
+  const url = (name) => `url(#${id(name)})`;
 
-  // Natural periodic blinking every 3.5 - 5.5s
+  // Natural blinking every 3.5–5.5 s
   useEffect(() => {
     let timeoutId;
+    let reopenId;
     const scheduleBlink = () => {
-      const delay = Math.random() * 2000 + 3500;
       timeoutId = setTimeout(() => {
         setBlink(true);
-        setTimeout(() => {
+        reopenId = setTimeout(() => {
           setBlink(false);
           scheduleBlink();
-        }, 160);
-      }, delay);
+        }, 150);
+      }, Math.random() * 2000 + 3500);
     };
     scheduleBlink();
-    return () => clearTimeout(timeoutId);
+    return () => { clearTimeout(timeoutId); clearTimeout(reopenId); };
   }, []);
 
-  // Eye gaze tracking calculations based on email text length
-  const maxChars = 28;
-  const gazeProgress = Math.min(Math.max(textLength / maxChars, 0), 1);
+  // Eyes follow the email text as it grows, looking down at the field
+  const gazeProgress = Math.min(Math.max(textLength / 28, 0), 1);
   const eyeTrackX = inputFocus === 'email' ? (gazeProgress - 0.5) * 8 : 0;
-  // When typing username, eyes look downward towards the keyboard/input
-  const eyeTrackY = inputFocus === 'email' ? 4 : 0;
+  const eyeTrackY = inputFocus === 'email' ? 3.5 : 0;
 
   const isCoveringEyes = inputFocus === 'password' && !showPassword;
   const isPeeking = inputFocus === 'password' && showPassword;
   const isTypingEmail = inputFocus === 'email';
+  const isIdle = !inputFocus && !isError && !isLoading;
 
-  // Leaning calculation: head is scaled to 0.86 to keep it compact and well-proportioned
   const leanTransform = isTypingEmail
-    ? `scale(0.86) translateY(3.5px) rotate(${4 + (textLength % 2 === 0 ? 0.7 : -0.7)}deg)`
+    ? `scale(0.88) translateY(3.5px) rotate(${4 + (textLength % 2 === 0 ? 0.7 : -0.7)}deg)`
     : isCoveringEyes
-    ? 'scale(0.86) translateY(1.5px)'
-    : 'scale(0.86)';
+    ? 'scale(0.88) translateY(1.5px)'
+    : 'scale(0.88)';
+
+  const EYE = '#67e8f9';
+  const OUTLINE = '#5b9cf6';
+  const blushOpacity = inputFocus === 'password' ? 1 : 0.8;
+
+  // A chubby arm: soft blue outline with a white sleeve inside
+  const Arm = ({ d }) => (
+    <>
+      <path d={d} stroke={OUTLINE} strokeWidth="11.5" strokeLinecap="round" fill="none" />
+      <path d={d} stroke="#ffffff" strokeWidth="8.5" strokeLinecap="round" fill="none" />
+    </>
+  );
+  // A round mitten paw with a little shine
+  const Paw = ({ cx, cy, r = 6.5 }) => (
+    <g>
+      <circle cx={cx} cy={cy} r={r} fill={url('glove')} stroke="#2563eb" strokeWidth="1.5" />
+      <ellipse cx={cx - r * 0.32} cy={cy - r * 0.36} rx={r * 0.36} ry={r * 0.24} fill="#ffffff" opacity="0.75" />
+    </g>
+  );
+  // A four-point sparkle
+  const Sparkle = ({ x, y, s = 1, className: cls }) => (
+    <path
+      className={cls}
+      transform={`translate(${x} ${y}) scale(${s})`}
+      d="M 0 -6 C 0.8 -1.6, 1.6 -0.8, 6 0 C 1.6 0.8, 0.8 1.6, 0 6 C -0.8 1.6, -1.6 0.8, -6 0 C -1.6 -0.8, -0.8 -1.6, 0 -6 Z"
+      fill="#fde68a"
+      stroke="#fbbf24"
+      strokeWidth="0.6"
+    />
+  );
 
   return (
-    <div 
+    <div
       className={`sjvn-bot-mascot-wrap ${className}`}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        position: 'relative',
-        userSelect: 'none',
-      }}
+      style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', position: 'relative', userSelect: 'none' }}
       aria-hidden="true"
     >
-      {/* Main Cute Non-Pixelated Vector Mascot */}
       <svg
         width={size}
         height={size * 1.12}
@@ -80,99 +107,85 @@ export default function SjvnBotMascot({
         xmlns="http://www.w3.org/2000/svg"
         style={{
           overflow: 'visible',
-          filter: 'drop-shadow(0 10px 22px rgba(37, 99, 235, 0.18))',
+          filter: 'drop-shadow(0 10px 20px rgba(59, 130, 246, 0.2))',
           transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)',
           transform: isError ? 'rotate(-3deg) scale(0.98)' : 'none',
         }}
       >
         <defs>
-          {/* Neon Cyan Glow */}
-          <filter id="cyanGlow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="1.8" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
+          <filter id={id('eyeGlow')} x="-40%" y="-40%" width="180%" height="180%">
+            <feGaussianBlur stdDeviation="1.4" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+          <filter id={id('boltGlow')} x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation="1.6" result="blur" />
+            <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+          </filter>
+          <filter id={id('soft')} x="-20%" y="-50%" width="140%" height="200%">
+            <feGaussianBlur stdDeviation="2.2" />
           </filter>
 
-          {/* Red Spark Glow */}
-          <filter id="redSparkGlow" x="-30%" y="-30%" width="160%" height="160%">
-            <feGaussianBlur stdDeviation="2" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-
-          {/* Soft Puffy Cloud Head Gradient */}
-          <linearGradient id="cloudSoftGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+          {/* Puffy cloud: bright white on top, melting into sky blue */}
+          <radialGradient id={id('cloud')} cx="50%" cy="28%" r="78%">
             <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="35%" stopColor="#f0f9ff" />
-            <stop offset="70%" stopColor="#bae6fd" />
-            <stop offset="100%" stopColor="#7dd3fc" />
+            <stop offset="45%" stopColor="#f0f8ff" />
+            <stop offset="78%" stopColor="#cfe8ff" />
+            <stop offset="100%" stopColor="#a5d4fb" />
+          </radialGradient>
+          <linearGradient id={id('rim')} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#b4d4ff" />
+            <stop offset="100%" stopColor="#5b9cf6" />
           </linearGradient>
 
-          {/* Subtle Outer Cloud Rim */}
-          <linearGradient id="cloudRimGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#93c5fd" />
-            <stop offset="100%" stopColor="#3b82f6" />
-          </linearGradient>
-
-          {/* White Torso Gradient */}
-          <linearGradient id="bodyWhiteGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+          <linearGradient id={id('body')} x1="0%" y1="0%" x2="0%" y2="100%">
             <stop offset="0%" stopColor="#ffffff" />
-            <stop offset="65%" stopColor="#f8fafc" />
-            <stop offset="100%" stopColor="#e0f2fe" />
+            <stop offset="70%" stopColor="#f5faff" />
+            <stop offset="100%" stopColor="#dcefff" />
+          </linearGradient>
+          <linearGradient id={id('glove')} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#7cc4ff" />
+            <stop offset="55%" stopColor="#3b8df0" />
+            <stop offset="100%" stopColor="#2563eb" />
+          </linearGradient>
+          <linearGradient id={id('letters')} x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stopColor="#0ea5e9" />
+            <stop offset="100%" stopColor="#2563eb" />
           </linearGradient>
 
-          {/* Blue Glove / Boot Gradient */}
-          <linearGradient id="blueGloveGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="50%" stopColor="#0284c7" />
-            <stop offset="100%" stopColor="#0369a1" />
+          {/* Visor: deep navy glass with a faint indigo glow at the bottom */}
+          <linearGradient id={id('glass')} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#111a3a" />
+            <stop offset="100%" stopColor="#202a5c" />
           </linearGradient>
+          <radialGradient id={id('blush')} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#ff8fab" stopOpacity="1" />
+            <stop offset="100%" stopColor="#ff8fab" stopOpacity="0" />
+          </radialGradient>
 
-          {/* Visor Screen Glass */}
-          <linearGradient id="screenGlass" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#141c38" />
-            <stop offset="100%" stopColor="#1d264a" />
+          {/* Glossy bolt: coral to deep red */}
+          <linearGradient id={id('bolt')} x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stopColor="#ff7a7a" />
+            <stop offset="55%" stopColor="#ef4444" />
+            <stop offset="100%" stopColor="#d61f2c" />
           </linearGradient>
         </defs>
 
-        {/* ===================== SOFT GROUND SHADOW ===================== */}
-        <ellipse
-          cx="85"
-          cy="172"
-          rx="36"
-          ry="5.5"
-          fill="rgba(37, 99, 235, 0.2)"
-        />
+        {/* ===== Ground shadow ===== */}
+        <ellipse cx="85" cy="173" rx="34" ry="5" fill="rgba(59, 130, 246, 0.22)" filter={url('soft')} className="urja-shadow" />
 
-        {/* ===================== TINY CHUBBY LEGS ===================== */}
+        {/* ===== Little bean feet ===== */}
         <g id="legs">
-          {/* Left Leg */}
-          <g transform="translate(71, 142)">
-            {/* White upper leg */}
-            <rect x="0" y="0" width="13" height="13" rx="4.5" fill="#ffffff" stroke="#3b82f6" strokeWidth="1.6" />
-            {/* Blue foot cuff */}
-            <rect x="-1" y="9" width="15" height="11" rx="5.5" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.6" />
-            {/* Foot highlight */}
-            <ellipse cx="6.5" cy="16.5" rx="4" ry="1.4" fill="#bae6fd" />
-          </g>
-
-          {/* Right Leg */}
-          <g transform="translate(87, 142)">
-            {/* White upper leg */}
-            <rect x="0" y="0" width="13" height="13" rx="4.5" fill="#ffffff" stroke="#3b82f6" strokeWidth="1.6" />
-            {/* Blue foot cuff */}
-            <rect x="-1" y="9" width="15" height="11" rx="5.5" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.6" />
-            {/* Foot highlight */}
-            <ellipse cx="6.5" cy="16.5" rx="4" ry="1.4" fill="#bae6fd" />
-          </g>
+          {[77, 93].map((cx) => (
+            <g key={cx}>
+              <rect x={cx - 5.5} y="146" width="11" height="12" rx="5" fill="#ffffff" stroke={OUTLINE} strokeWidth="1.5" />
+              <ellipse cx={cx} cy="160" rx="8.5" ry="5.6" fill={url('glove')} stroke="#2563eb" strokeWidth="1.5" />
+              <ellipse cx={cx - 2.2} cy="158.2" rx="3.4" ry="1.5" fill="#ffffff" opacity="0.7" />
+            </g>
+          ))}
         </g>
 
-        {/* ===================== TINY CHUBBY BODY (WITH CLEAN SJVN LOGO) ===================== */}
-        <g 
+        {/* ===== Chubby body with SJVN on the belly ===== */}
+        <g
           id="body"
           style={{
             transformOrigin: '85px 140px',
@@ -180,43 +193,24 @@ export default function SjvnBotMascot({
             transform: isTypingEmail ? 'translateY(2px) rotate(1.5deg)' : 'none',
           }}
         >
-          {/* Small Chubby White Torso */}
-          <rect
-            x="62"
-            y="119"
-            width="46"
-            height="35"
-            rx="17.5"
-            fill="url(#bodyWhiteGrad)"
-            stroke="#2563eb"
-            strokeWidth="2.2"
-          />
-
-          {/* Soft belly curve shadow */}
-          <ellipse
-            cx="85"
-            cy="148"
-            rx="16"
-            ry="3.5"
-            fill="rgba(37, 99, 235, 0.12)"
-          />
-
-          {/* Bold Clean SJVN Emblem on Belly (Comfortable breathing space from head chin) */}
+          <rect x="61" y="117" width="48" height="38" rx="19" fill={url('body')} stroke={OUTLINE} strokeWidth="2" />
+          <ellipse cx="85" cy="139" rx="16" ry="10.5" fill="#e3f2ff" opacity="0.9" />
+          <ellipse cx="70" cy="126" rx="3.2" ry="2" fill="#ffffff" />
           <text
             x="85"
-            y="141"
+            y="142.5"
             textAnchor="middle"
-            fill="#0284c7"
-            fontSize="11"
+            fill={url('letters')}
+            fontSize="10.5"
             fontWeight="900"
             fontFamily="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
-            letterSpacing="0.08em"
+            letterSpacing="0.07em"
           >
             SJVN
           </text>
         </g>
 
-        {/* ===================== PUFFY CLOUD HEAD (BIG, GOL, CLOUD-LIKE WITH SPACIOUS FOREHEAD) ===================== */}
+        {/* ===== Puffy cloud head ===== */}
         <g
           id="cloud-head"
           style={{
@@ -225,310 +219,155 @@ export default function SjvnBotMascot({
             transform: leanTransform,
           }}
         >
-          {/* Puffy Cloud Silhouette — Multi-lobed, organic, plush & soft */}
+          {/* Seven round lobes, a soft flat chin */}
           <path
-            d="M 85 20
-               C 92 18, 102 24, 108 32
-               C 118 30, 130 38, 134 50
-               C 142 54, 148 64, 146 76
-               C 148 88, 142 100, 132 108
-               C 126 118, 112 124, 98 123
-               C 90 125, 80 125, 72 123
-               C 58 124, 44 118, 38 108
-               C 28 100, 22 88, 24 76
-               C 22 64, 28 54, 36 50
-               C 40 38, 52 30, 62 32
-               C 68 24, 78 18, 85 20 Z"
-            fill="url(#cloudSoftGrad)"
-            stroke="url(#cloudRimGrad)"
-            strokeWidth="2.8"
+            d="M 50 118
+               A 22 22 0 0 1 29 92
+               A 22 22 0 0 1 37 55
+               A 25 25 0 0 1 65 30
+               A 24 24 0 0 1 105 30
+               A 25 25 0 0 1 133 55
+               A 22 22 0 0 1 141 92
+               A 22 22 0 0 1 120 118
+               Q 85 127 50 118 Z"
+            fill={url('cloud')}
+            stroke={url('rim')}
+            strokeWidth="2.6"
             strokeLinejoin="round"
           />
 
-          {/* Soft Puffy Highlights on Cloud Lobes */}
-          <path
-            d="M 72 26 C 78 22, 92 22, 98 26"
-            stroke="rgba(255, 255, 255, 0.9)"
-            strokeWidth="3.2"
-            strokeLinecap="round"
-          />
-          <ellipse
-            cx="44"
-            cy="54"
-            rx="5.5"
-            ry="9"
-            fill="rgba(255, 255, 255, 0.65)"
-            transform="rotate(-28 44 54)"
-          />
-          <ellipse
-            cx="126"
-            cy="54"
-            rx="5.5"
-            ry="9"
-            fill="rgba(255, 255, 255, 0.65)"
-            transform="rotate(28 126 54)"
-          />
+          {/* Soft shine on the lobes */}
+          <path d="M 70 27 C 77 21, 93 21, 100 27" stroke="#ffffff" strokeWidth="3.4" strokeLinecap="round" opacity="0.95" />
+          <ellipse cx="43" cy="60" rx="5" ry="8.5" fill="#ffffff" opacity="0.75" transform="rotate(-30 43 60)" />
+          <ellipse cx="127" cy="60" rx="5" ry="8.5" fill="#ffffff" opacity="0.6" transform="rotate(30 127 60)" />
+          <circle cx="52" cy="47" r="1.8" fill="#ffffff" opacity="0.9" />
 
-          {/* SMALL COMPACT RED LIGHTNING BOLT EMBLEM (⚡) ON FOREHEAD */}
-          <polygon
-            points="87,36 78,50 85,50 81,62 94,46 87,46"
-            fill="#ef4444"
-            stroke="#dc2626"
-            strokeWidth="1.2"
-            strokeLinejoin="miter"
-            filter="url(#redSparkGlow)"
-          />
-
-          {/* ===================== CUTE VISOR SCREEN ===================== */}
-          <g id="screen" transform="translate(85, 90)">
-            {/* Screen Outer Bezel */}
-            <rect
-              x="-35"
-              y="-22"
-              width="70"
-              height="44"
-              rx="18"
-              fill="url(#screenGlass)"
-              stroke="#1e294b"
-              strokeWidth="2.4"
-            />
-
-            {/* Inner Neon Cyan Edge */}
-            <rect
-              x="-32.5"
-              y="-19.5"
-              width="65"
-              height="39"
-              rx="15"
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="1"
-              strokeOpacity="0.35"
-            />
-
-            {/* Glossy Top Glass Glare Pill */}
+          {/* Rounded, glossy bolt on the forehead */}
+          <g className="urja-bolt" filter={url('boltGlow')}>
             <path
-              d="M -26 -13 C -13 -19, 13 -19, 26 -13 C 13 -16, -13 -16, -26 -13 Z"
-              fill="rgba(255, 255, 255, 0.28)"
+              d="M 91 30.5 L 77 49.5 L 85.5 49.5 L 80.5 62.5 L 95.5 43 L 87 43 Z"
+              fill={url('bolt')}
+              stroke="#d61f2c"
+              strokeWidth="2.2"
+              strokeLinejoin="round"
             />
-            <ellipse
-              cx="22"
-              cy="-13"
-              rx="2.8"
-              ry="1.4"
-              fill="#ffffff"
-              opacity="0.6"
-            />
+            <path d="M 88.2 35.1 L 82 44.1" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" opacity="0.75" />
+          </g>
 
-            {/* Cheeks: Soft Glowing Blush (Always present, brighter on password) */}
-            <ellipse
-              cx="-22"
-              cy="7"
-              rx="4.5"
-              ry="2.2"
-              fill="#fb7185"
-              opacity={inputFocus === 'password' ? 0.95 : 0.65}
-              style={{ transition: 'opacity 0.25s ease' }}
-            />
-            <ellipse
-              cx="22"
-              cy="7"
-              rx="4.5"
-              ry="2.2"
-              fill="#fb7185"
-              opacity={inputFocus === 'password' ? 0.95 : 0.65}
-              style={{ transition: 'opacity 0.25s ease' }}
-            />
+          {/* ===== Visor face ===== */}
+          <g id="screen" transform="translate(85, 90)">
+            <rect x="-36" y="-23" width="72" height="46" rx="21" fill={url('glass')} stroke="#1b2550" strokeWidth="2.4" />
+            <rect x="-33" y="-20" width="66" height="40" rx="18" fill="none" stroke={EYE} strokeWidth="1" strokeOpacity="0.28" />
+            {/* glass glare */}
+            <path d="M -25 -14 C -12 -20, 12 -20, 25 -14 C 12 -17, -12 -17, -25 -14 Z" fill="#ffffff" opacity="0.26" />
+            <ellipse cx="23" cy="-13" rx="2.6" ry="1.3" fill="#ffffff" opacity="0.7" />
+            <circle cx="27.5" cy="-10.5" r="0.9" fill="#ffffff" opacity="0.55" />
 
-            {/* ===================== EYES & MOUTH WITH REAL EMOTION ===================== */}
-            <g
-              id="cute-eyes-group"
-              transform={`translate(${eyeTrackX}, ${eyeTrackY})`}
-              filter="url(#cyanGlow)"
-            >
-              {/* STATE A: Loading Spinner */}
+            {/* blush */}
+            <ellipse cx="-23" cy="8" rx="7.5" ry="4.2" fill={url('blush')} opacity={blushOpacity} style={{ transition: 'opacity 0.25s ease' }} />
+            <ellipse cx="23" cy="8" rx="7.5" ry="4.2" fill={url('blush')} opacity={blushOpacity} style={{ transition: 'opacity 0.25s ease' }} />
+
+            {/* eyes and mouth */}
+            <g transform={`translate(${eyeTrackX}, ${eyeTrackY})`} filter={url('eyeGlow')}>
               {isLoading && (
                 <g>
-                  <circle cx="0" cy="0" r="9" stroke="#38e1ff" strokeWidth="2.6" strokeDasharray="14 7" className="animate-spin" />
-                  <circle cx="0" cy="0" r="3" fill="#38e1ff" />
+                  <circle cx="0" cy="0" r="9" stroke={EYE} strokeWidth="2.6" strokeDasharray="14 7" className="animate-spin" />
+                  <circle cx="0" cy="0" r="3" fill={EYE} />
                 </g>
               )}
 
-              {/* STATE B: Error (Soft Dizzy x x) */}
               {!isLoading && isError && (
-                <g>
-                  <line x1="-16" y1="-4" x2="-8" y2="4" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" />
-                  <line x1="-8" y1="-4" x2="-16" y2="4" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" />
-                  <line x1="8" y1="-4" x2="16" y2="4" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" />
-                  <line x1="16" y1="-4" x2="8" y2="4" stroke="#ef4444" strokeWidth="2.8" strokeLinecap="round" />
+                <g stroke="#fb7185" strokeWidth="2.8" strokeLinecap="round">
+                  <line x1="-17" y1="-4" x2="-9" y2="4" />
+                  <line x1="-9" y1="-4" x2="-17" y2="4" />
+                  <line x1="9" y1="-4" x2="17" y2="4" />
+                  <line x1="17" y1="-4" x2="9" y2="4" />
+                  <path d="M -4 9 C -2 7, 2 7, 4 9" fill="none" strokeWidth="2.2" />
                 </g>
               )}
 
-              {/* STATE C: Password Peeking (Right Eye Peeks Curious!) */}
               {!isLoading && !isError && isPeeking && (
                 <g>
-                  {/* Left Eye: Happy squinting closed arc under left paw */}
-                  <path d="M -18 0 C -14 -5, -8 -5, -4 0" stroke="#38e1ff" strokeWidth="3.4" strokeLinecap="round" fill="none" />
-                  
-                  {/* Right Eye: Big curious open anime eye peeking out! */}
-                  <circle cx="12" cy="-0.5" r="6" fill="#38e1ff" />
-                  <circle cx="10.5" cy="-2.2" r="2.2" fill="#ffffff" />
-                  <circle cx="14" cy="1.6" r="1" fill="#ffffff" />
-
-                  {/* Playful smiling mouth */}
-                  <path d="M -2 5 C 0 8, 3 8, 5 5" stroke="#38e1ff" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+                  <path d="M -18 0 C -14 -5, -8 -5, -4 0" stroke={EYE} strokeWidth="3.6" strokeLinecap="round" fill="none" />
+                  <circle cx="12" cy="-0.5" r="6.4" fill={EYE} />
+                  <circle cx="10.2" cy="-2.6" r="2.4" fill="#ffffff" />
+                  <circle cx="14.2" cy="1.8" r="1.1" fill="#ffffff" />
+                  <path d="M -3 6 Q 0 9.5, 3 6" stroke={EYE} strokeWidth="2.4" strokeLinecap="round" fill="none" />
                 </g>
               )}
 
-              {/* STATE D: Normal / Blinking / Email Typing */}
               {!isLoading && !isError && !isPeeking && (
-                <>
-                  {blink || isCoveringEyes ? (
-                    // Blinking or Eyes Closed: "^   ^"
-                    <g>
-                      <path d="M -18 1 C -14 -4, -8 -4, -4 1" stroke="#38e1ff" strokeWidth="3.4" strokeLinecap="round" fill="none" />
-                      <path d="M 4 1 C 8 -4, 14 -4, 18 1" stroke="#38e1ff" strokeWidth="3.4" strokeLinecap="round" fill="none" />
-                    </g>
-                  ) : isTypingEmail ? (
-                    // Email typing: Curious shiny anime pupils leaning & looking down at input!
-                    <g>
-                      {/* Left Shiny Pupil looking downward */}
-                      <circle cx="-12" cy="1.5" r="5.5" fill="#38e1ff" />
-                      <circle cx="-13.8" cy="-0.3" r="2" fill="#ffffff" />
-                      <circle cx="-9.8" cy="3.2" r="1" fill="#ffffff" />
-                      {/* Right Shiny Pupil looking downward */}
-                      <circle cx="12" cy="1.5" r="5.5" fill="#38e1ff" />
-                      <circle cx="10.2" cy="-0.3" r="2" fill="#ffffff" />
-                      <circle cx="14.2" cy="3.2" r="1" fill="#ffffff" />
-                      {/* Happy little mouth looking at input */}
-                      <ellipse cx="0" cy="6" rx="2.4" ry="1.8" fill="#38e1ff" />
-                    </g>
-                  ) : (
-                    // Signature Happy Curved Smiling Eyes: "^   ^" with Sweet Smile ("◡") matching dream image!
-                    <g>
-                      {/* Left Happy Curved Eye */}
-                      <path
-                        d="M -18 0 C -14 -6, -8 -6, -4 0"
-                        stroke="#38e1ff"
-                        strokeWidth="3.6"
-                        strokeLinecap="round"
-                        fill="none"
-                      />
-                      {/* Right Happy Curved Eye */}
-                      <path
-                        d="M 4 0 C 8 -6, 14 -6, 18 0"
-                        stroke="#38e1ff"
-                        strokeWidth="3.6"
-                        strokeLinecap="round"
-                        fill="none"
-                      />
-                      {/* Tiny Sweet Smiling Mouth */}
-                      <path
-                        d="M -3 5 C -1 8, 1 8, 3 5"
-                        stroke="#38e1ff"
-                        strokeWidth="2.5"
-                        strokeLinecap="round"
-                        fill="none"
-                      />
-                    </g>
-                  )}
-                </>
+                blink || isCoveringEyes ? (
+                  <g>
+                    <path d="M -18 1 C -14 -3.5, -8 -3.5, -4 1" stroke={EYE} strokeWidth="3.6" strokeLinecap="round" fill="none" />
+                    <path d="M 4 1 C 8 -3.5, 14 -3.5, 18 1" stroke={EYE} strokeWidth="3.6" strokeLinecap="round" fill="none" />
+                  </g>
+                ) : isTypingEmail ? (
+                  <g>
+                    <circle cx="-12" cy="1" r="6" fill={EYE} />
+                    <circle cx="-14" cy="-1.1" r="2.2" fill="#ffffff" />
+                    <circle cx="-9.6" cy="3" r="1" fill="#ffffff" />
+                    <circle cx="12" cy="1" r="6" fill={EYE} />
+                    <circle cx="10" cy="-1.1" r="2.2" fill="#ffffff" />
+                    <circle cx="14.4" cy="3" r="1" fill="#ffffff" />
+                    <ellipse cx="0" cy="7.5" rx="2.3" ry="1.9" fill={EYE} />
+                  </g>
+                ) : (
+                  <g>
+                    {/* happy ^ ^ eyes */}
+                    <path d="M -19 1 C -15 -6.5, -8 -6.5, -4 1" stroke={EYE} strokeWidth="4" strokeLinecap="round" fill="none" />
+                    <path d="M 4 1 C 8 -6.5, 15 -6.5, 19 1" stroke={EYE} strokeWidth="4" strokeLinecap="round" fill="none" />
+                    {/* little open smile with a pink tongue */}
+                    <path d="M -5 5.5 C -5 12, 5 12, 5 5.5 Q 0 6.8, -5 5.5 Z" fill={EYE} stroke={EYE} strokeWidth="1" strokeLinejoin="round" />
+                    <path d="M -2.8 9.8 Q 0 7.9, 2.8 9.8 Q 0 11.9, -2.8 9.8 Z" fill="#ff8fab" />
+                  </g>
+                )
               )}
             </g>
           </g>
         </g>
 
-        {/* ===================== TINY CHUBBY ARMS ===================== */}
-        {/* NORMAL RESTING ARMS (Hanging down naturally at sides) */}
-        {!isCoveringEyes && !isPeeking && (
-          <g 
-            id="normal-cute-arms"
-            style={{
-              transition: 'transform 0.25s ease',
-              transform: isTypingEmail ? 'translateY(2px)' : 'none',
-            }}
-          >
-            {/* Left Arm */}
-            <g>
-              <path
-                d={isTypingEmail ? "M 63 126 Q 52 130 52 140" : "M 64 126 Q 52 130 50 140"}
-                stroke="#2563eb"
-                strokeWidth="11"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <path
-                d={isTypingEmail ? "M 63 126 Q 52 130 52 140" : "M 64 126 Q 52 130 50 140"}
-                stroke="#ffffff"
-                strokeWidth="8"
-                strokeLinecap="round"
-              />
-              {/* Blue Mitten Paw */}
-              <circle cx={isTypingEmail ? "52" : "49"} cy={isTypingEmail ? "141" : "141"} r="6" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.6" />
-            </g>
+        {/* ===== Sparkles around the head (idle only) ===== */}
+        {isIdle && (
+          <g>
+            <Sparkle x={26} y={40} s={0.8} className="urja-twinkle" />
+            <Sparkle x={147} y={34} s={0.62} className="urja-twinkle urja-twinkle-late" />
+            <Sparkle x={150} y={104} s={0.48} className="urja-twinkle urja-twinkle-later" />
+          </g>
+        )}
 
-            {/* Right Arm */}
+        {/* ===== Arms at the sides ===== */}
+        {!isCoveringEyes && !isPeeking && (
+          <g
+            id="normal-cute-arms"
+            style={{ transition: 'transform 0.25s ease', transform: isTypingEmail ? 'translateY(2px)' : 'none' }}
+          >
             <g>
-              <path
-                d={isTypingEmail ? "M 107 126 Q 118 130 118 140" : "M 106 126 Q 118 130 120 140"}
-                stroke="#2563eb"
-                strokeWidth="11"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <path
-                d={isTypingEmail ? "M 107 126 Q 118 130 118 140" : "M 106 126 Q 118 130 120 140"}
-                stroke="#ffffff"
-                strokeWidth="8"
-                strokeLinecap="round"
-              />
-              {/* Blue Mitten Paw */}
-              <circle cx={isTypingEmail ? "118" : "121"} cy={isTypingEmail ? "141" : "141"} r="6" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.6" />
+              <Arm d={isTypingEmail ? 'M 64 126 Q 53 130 53 140' : 'M 65 126 Q 53 130 51 140'} />
+              <Paw cx={isTypingEmail ? 53 : 50.5} cy={141} />
+            </g>
+            {/* the right arm waves now and then while idle */}
+            <g className={isIdle ? 'urja-wave' : undefined} style={{ transformOrigin: '106px 126px' }}>
+              <Arm d={isTypingEmail ? 'M 106 126 Q 117 130 117 140' : 'M 105 126 Q 117 130 119 140'} />
+              <Paw cx={isTypingEmail ? 117 : 119.5} cy={141} />
             </g>
           </g>
         )}
 
-        {/* COVERING EYES ARMS (Chubby paws fold up over the screen!) */}
+        {/* ===== Paws over the eyes (password) ===== */}
         {(isCoveringEyes || isPeeking) && (
           <g id="covering-cute-arms" style={{ animation: 'armsSpringUp 0.32s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
-            {/* Left Arm Covering Left Eye */}
-            <path
-              d="M 62 130 C 48 116, 56 96, 73 92"
-              stroke="#3b82f6"
-              strokeWidth="9"
-              strokeLinecap="round"
-              fill="none"
-            />
-            {/* Left Paw Mitten */}
-            <circle cx="74" cy="92" r="8.5" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.8" />
-            <circle cx="71" cy="89" r="2.8" fill="#93c5fd" />
-
-            {/* RIGHT ARM */}
+            <Arm d="M 66 125 C 56 116, 60 101, 72 95" />
+            <Paw cx={74} cy={92} r={8.6} />
             {isCoveringEyes ? (
-              // Both paws covering eyes
-              <g id="right-arm-covering">
-                <path
-                  d="M 108 130 C 122 116, 114 96, 97 92"
-                  stroke="#3b82f6"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <circle cx="96" cy="92" r="8.5" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.8" />
-                <circle cx="99" cy="89" r="2.8" fill="#93c5fd" />
+              <g>
+                <Arm d="M 104 125 C 114 116, 110 101, 98 95" />
+                <Paw cx={96} cy={92} r={8.6} />
               </g>
             ) : (
-              // PEEKING: Right paw drops down to cheek so right eye is wide open & peeking!
-              <g id="right-arm-peeking">
-                <path
-                  d="M 108 130 C 122 120, 115 106, 98 104"
-                  stroke="#3b82f6"
-                  strokeWidth="9"
-                  strokeLinecap="round"
-                  fill="none"
-                />
-                <circle cx="97" cy="104" r="8" fill="url(#blueGloveGrad)" stroke="#1e40af" strokeWidth="1.8" />
-                <circle cx="100" cy="101" r="2.5" fill="#93c5fd" />
+              <g>
+                <Arm d="M 104 125 C 113 119, 110 109, 99 106" />
+                <Paw cx={97} cy={104} r={8} />
               </g>
             )}
           </g>

@@ -4866,6 +4866,51 @@ html[data-contrast="high"] .badge-dot { background: #ff8a8a !important; color: #
 }
 
 
+/* Urja's bolt glows softly, sparkles twinkle, and the right paw waves hello
+   for a moment every few seconds while the form is untouched. */
+.sjvn-bot-mascot-wrap .urja-bolt {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: urjaBoltBreath 2.6s ease-in-out infinite;
+}
+@keyframes urjaBoltBreath {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+.sjvn-bot-mascot-wrap .urja-twinkle {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: urjaTwinkle 2.4s ease-in-out infinite;
+}
+.sjvn-bot-mascot-wrap .urja-twinkle-late { animation-delay: 0.8s; }
+.sjvn-bot-mascot-wrap .urja-twinkle-later { animation-delay: 1.6s; }
+@keyframes urjaTwinkle {
+  0%, 100% { opacity: 0.25; scale: 0.6; }
+  50% { opacity: 1; scale: 1; }
+}
+
+.sjvn-bot-mascot-wrap .urja-wave {
+  animation: urjaWave 6s ease-in-out 1.5s infinite;
+}
+@keyframes urjaWave {
+  0%, 76%, 100% { transform: rotate(0deg); }
+  80% { transform: rotate(-38deg); }
+  84% { transform: rotate(-18deg); }
+  88% { transform: rotate(-38deg); }
+  92% { transform: rotate(-18deg); }
+  96% { transform: rotate(-30deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sjvn-bot-mascot-wrap,
+  .sjvn-bot-mascot-wrap .urja-bolt,
+  .sjvn-bot-mascot-wrap .urja-twinkle,
+  .sjvn-bot-mascot-wrap .urja-wave {
+    animation: none !important;
+  }
+}
+
 @keyframes armsSpringUp {
   0% {
     transform: translateY(14px) scale(0.92);
