@@ -1,0 +1,52 @@
+{
+  "DOCUMENTHEADER": {
+    "BUS_ACT": "RFBU",
+    "COMP_CODE": "1000",
+    "DOC_DATE": "20261207",
+    "PSTNG_DATE": "20261207",
+    "FISC_YEAR": "2026",
+    "DOC_TYPE": "KR",
+    "REF_DOC_NO": "ZRBTEST000004",
+    "HEADER_TXT": "REIA BAPI test TDS bill",
+    "USERNAME": "30609"
+  },
+  "ACCOUNTGL": [
+    {
+      "ITEMNO_ACC": "0000000001",
+      "GL_ACCOUNT": "0000761001",
+      "PLANT": "1040",
+      "ITEM_TEXT": "REIA BAPI test TDS bill",
+      "COSTCENTER": "1001000000"
+    }
+  ],
+  "ACCOUNTPAYABLE": [
+    {
+      "ITEMNO_ACC": "0000000002",
+      "VENDOR_NO": "0001008239",
+      "ITEM_TEXT": "REIA BAPI test TDS bill",
+      "BUSINESSPLACE": "HP02",
+      "SECTIONCODE": "1001",
+      "PROFIT_CTR": "1040"
+    }
+  ],
+  "CURRENCYAMOUNT": [
+    {
+      "ITEMNO_ACC": "0000000001",
+      "CURRENCY": "INR",
+      "AMT_DOCCUR": 1000
+    },
+    {
+      "ITEMNO_ACC": "0000000002",
+      "CURRENCY": "INR",
+      "AMT_DOCCUR": -1000
+    }
+  ],
+  "ACCOUNTWT": [
+    {
+      "ITEMNO_ACC": "0000000002",
+      "WT_TYPE": "Q4",
+      "WT_CODE": "Q4",
+      "BAS_AMT_TC": 1000
+    }
+  ]
+}
