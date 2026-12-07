@@ -18,6 +18,7 @@ vi.mock('../../api/client.js', () => {
       }),
       sapParty: (side, no) => {
         state.calls.push(['sapParty', side, no]);
+        if (no === '1008239') return Promise.resolve({ side, party_no: no, name: null, found: false, checked_in: 'eds client 300', note: 'Vendor 1008239 is not in the master of eds client 300, which is not where documents post (edq client 900); SAP checks the number when it posts' });
         return Promise.resolve({ side, party_no: no, name: 'TATA Consultancy', city: 'Shimla', pin: '700091' });
       },
       list: () => Promise.resolve({ documents: state.docs, summary: { by_status: {} } }),
@@ -205,6 +206,25 @@ describe('SapDocuments rows', () => {
       await act(async () => { await Promise.resolve(); });
       expect(state.calls).toContainEqual(['sapParty', 'VENDOR', '21']);
       expect(container.querySelector('#sd-party-sap').textContent).toBe('SAP: TATA Consultancy, Shimla 700091');
+    } finally {
+      vi.useRealTimers();
+      state.vbReady = false;
+    }
+  });
+
+  it('shows a miss in a master that is not the posting system as a caution, not an error', async () => {
+    state.vbReady = true;
+    vi.useFakeTimers();
+    try {
+      await render();
+      const input = container.querySelector('#sd-party');
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+      await act(async () => { setter.call(input, '1008239'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+      await act(async () => { vi.advanceTimersByTime(500); });
+      await act(async () => { await Promise.resolve(); });
+      const line = container.querySelector('#sd-party-sap');
+      expect(line.textContent).toMatch(/SAP checks the number when it posts/);
+      expect(line.style.color).toBe('var(--amber-strong)');
     } finally {
       vi.useRealTimers();
       state.vbReady = false;

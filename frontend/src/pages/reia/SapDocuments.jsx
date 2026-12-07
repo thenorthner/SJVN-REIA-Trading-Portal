@@ -461,7 +461,7 @@ function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSub
     const t = setTimeout(() => {
       setSapName({ text: 'Asking SAP…' });
       api.reiaSapDocs.sapParty(side, partyNo)
-        .then((r) => { if (!gone) setSapName({ ok: true, text: `SAP: ${r.name}${r.city ? `, ${r.city}` : ''}${r.pin ? ` ${r.pin}` : ''}${r.note ? ` (read from ${r.checked_in}, not the system documents post to)` : ''}` }); })
+        .then((r) => { if (!gone) setSapName(r.found === false ? { ok: 'unsure', text: r.note } : { ok: true, text: `SAP: ${r.name}${r.city ? `, ${r.city}` : ''}${r.pin ? ` ${r.pin}` : ''}${r.note ? ` (read from ${r.checked_in}, not the system documents post to)` : ''}` }); })
         .catch((e) => { if (!gone) setSapName({ ok: false, text: errText(e) }); });
     }, 400);
     return () => { gone = true; clearTimeout(t); };
@@ -530,7 +530,7 @@ function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSub
               <Field label={words.party} htmlFor="sd-party" required>
                 <input id="sd-party" inputMode="numeric" maxLength={10} value={form.party_no} onChange={set('party_no')} onBlur={blur('party_no')} placeholder="e.g. 1000234" aria-describedby="sd-party-sap" />
                 {sapName && (
-                  <span id="sd-party-sap" role="status" style={{ ...muted, display: 'block', color: sapName.ok === false ? 'var(--red)' : undefined }}>{sapName.text}</span>
+                  <span id="sd-party-sap" role="status" style={{ ...muted, display: 'block', color: sapName.ok === false ? 'var(--red)' : (sapName.ok === 'unsure' ? 'var(--amber-strong)' : undefined) }}>{sapName.text}</span>
                 )}
               </Field>
               <Field label={`${words.amount} (₹)`} htmlFor="sd-amount" required>

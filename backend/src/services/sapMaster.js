@@ -77,6 +77,12 @@ export async function sapParty(side, no) {
     return named(side, n, e);
   }
   const note = `checked in ${where(master)}; documents post to ${where(posting)}, whose master could not be read (${postingTrouble})`;
-  if (!e) throw bad(`${who} ${n} is not in the master of ${where(master)}, which is not where documents post (${where(posting)}); SAP checks the number when it posts`, 404);
+  // Not a refusal: only the system documents post to can say a number is not there.
+  if (!e) {
+    return {
+      side, party_no: n.replace(/^0+/, '') || '0', name: null, found: false, checked_in: where(master),
+      note: `${who} ${n} is not in the master of ${where(master)}, which is not where documents post (${where(posting)}); SAP checks the number when it posts`,
+    };
+  }
   return named(side, n, e, { checked_in: where(master), note });
 }

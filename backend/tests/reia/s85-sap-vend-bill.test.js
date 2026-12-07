@@ -199,9 +199,11 @@ describe('the vendor master', () => {
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
     expect(ok.body.checked_in).toBe('sap.test:53000 client 300');
     expect(ok.body.note).toMatch(/documents post to edq.test:53000 client 900, whose master could not be read/);
+    // Only the posting system's word is a refusal: from the other one it is a caution.
     const miss = await party('1008239');
-    expect(miss.status).toBe(404);
-    expect(miss.body.error).toMatch(/^Vendor 1008239 is not in the master of sap.test:53000 client 300, which is not where documents post \(edq.test:53000 client 900\); SAP checks the number when it posts$/);
+    expect(miss.status).toBe(200);
+    expect(miss.body).toMatchObject({ party_no: '1008239', name: null, found: false, checked_in: 'sap.test:53000 client 300' });
+    expect(miss.body.note).toBe('Vendor 1008239 is not in the master of sap.test:53000 client 300, which is not where documents post (edq.test:53000 client 900); SAP checks the number when it posts');
   });
 
   it('asks once when the master and the postings are on one system', async () => {
