@@ -672,9 +672,7 @@ CLASS zreia_bapi_http IMPLEMENTATION.
         IF ls_ap-sectioncode IS NOT INITIAL.
           add_ft 'P' 1 'BSEG-SECCO' ls_ap-sectioncode.
         ENDIF.
-        IF ls_ap-profit_ctr IS NOT INITIAL.
-          add_ft 'P' 1 'BSEG-PRCTR' ls_ap-profit_ctr.
-        ENDIF.
+        " No BSEG-PRCTR: FB05's vendor line screen (SAPMF05A 0302) has no such field.
       ELSEIF ls_ar-alloc_nmbr IS NOT INITIAL.
         add_ft 'P' 1 'BSEG-ZUONR' ls_ar-alloc_nmbr.
       ENDIF.
@@ -745,6 +743,9 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
     ENDIF.
 
+    " Only SAP's own answer names the new document: the loop above left the last
+    " cleared document in these variables.
+    CLEAR: lv_belnr, lv_bukrs, lv_gjahr.
     READ TABLE lt_blntab INTO ls_blntab INDEX 1.
     IF sy-subrc = 0 AND ls_blntab-belnr IS NOT INITIAL.
       lv_belnr = ls_blntab-belnr.
@@ -764,8 +765,18 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       RETURN.
     ENDIF.
 
+    IF lv_bukrs IS INITIAL.
+      lv_bukrs = ls_hdr-comp_code.
+    ENDIF.
     IF lv_gjahr IS INITIAL.
       SELECT SINGLE gjahr FROM bkpf INTO lv_gjahr WHERE bukrs = lv_bukrs AND belnr = lv_belnr AND xblnr = ls_hdr-ref_doc_no.
+    ENDIF.
+    IF lv_gjahr IS INITIAL.
+      " A document SAP did not number in BKPF under this reference is not taken as posted.
+      CONCATENATE 'FB05 answered' lv_text 'but no document' lv_belnr 'with reference' ls_hdr-ref_doc_no
+                  'is in BKPF; check FB03 before sending again' INTO lv_text SEPARATED BY space.
+      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
     ENDIF.
     rs_answer-obj_type = 'BKPF'.
     rs_answer-obj_key  = obj_key( iv_belnr = lv_belnr iv_bukrs = lv_bukrs iv_gjahr = lv_gjahr ).

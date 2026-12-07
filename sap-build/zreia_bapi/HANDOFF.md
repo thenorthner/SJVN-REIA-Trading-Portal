@@ -33,6 +33,7 @@ posted through it yet: the test calls came from `call.mjs` on the SAP PC.
 | Class `ZREIA_BAPI_HTTP` | package ZSJVN_OWN | `IF_HTTP_EXTENSION`; holds all the logic. Source: `ZREIA_BAPI_HTTP.abap` |
 | ICF node `/default_host/sap/bc/zreia_bapi` | SICF | Standard logon (Basic auth), no stored user, client taken from `?sap-client=` |
 | TR **EDSK936182** (task EDSK936183) | EDS | Holds only the 2 objects above. Released 7-Dec, export RC 0, imported to EDQ by Basis |
+| TR **EDSK936196** (task EDSK936197) | EDS | Fix of method DO_CLEAR (case 7 bug, see RESULTS.md). Released 7-Dec 14:40, RC 0. **Basis must import it into EDQ** before case 7 is retested. Production needs both TRs, in this order |
 
 - **Do not confuse it with EDSK936162**, the user's own Medical Card
   customizing request. It was misread once and caught in SE09.
@@ -82,15 +83,15 @@ How the wrapper behaves (matches the contract in `sapBapi.js`):
 | 4 | KR bill ₹1,000 with ACCOUNTWT Q4/Q4, ref ZRBTEST000004 | **1900003332/1000/2026**. FB03: 40 GL 761001 Dr 1,000; 31 vendor Cr **999**; 50 GL **462151** "393(8)(ii) TDS POG" Cr **1.00** (0.1%). Q4 works, CI not needed |
 | 10 | DocByRef ZRBTEST000002B | finds 1900003331, not reversed |
 
-Still to do, one at a time, each posting only with the user's OK:
+| 5 | Debit note KG ₹500 with Q4 TDS | **1700000708**: vendor Cr 499, TDS 1.00 (0.50 rounded **up**) |
+| 6 | Credit note KG ₹200 | **1700000709**: GL Cr 200 (50), vendor Dr 200 (21) |
+| 7 | Clearing AB (FB05) | **Wrapper bug**: FB05 refused (BSEG-PRCTR not on screen 0302) but the wrapper answered S with a stale number and year 0000. Nothing posted. Fixed on TR **EDSK936196**, released; retest after Basis imports it into EDQ. **Do not send an adjustment from the portal until then** |
+| 8 | Payment KZ ₹999, bank GL 240312 | **1500005282**. FBL1N: invoice 1900003332 and the payment **both stay open** (BAPI payment does not clear) |
+| 9 | Bad GL 999999 | E, rollback, nothing posted |
 
-- **5:** debit note KG with TDS
-- **6:** credit note KG (vendor Dr, GL Cr)
-- **7:** Clearing (adjustment AB, the FB05 path is untested until now)
-- **8:** payment KZ. Check in FBL1N whether the invoice stays open.
-- **9:** bad GL. Expect E and a rollback.
-- **Then:** the same flows from the portal screen (REIA → SAP Documents, maker
-  prepares, checker approves).
+Next: retest case 7 after the EDSK936196 import, then the same flows from the
+portal screen (REIA → SAP Documents, maker prepares, checker approves), with
+the local DB GL map PURCHASE→761001 until FICO creates the 562401 cost element.
 
 ## Findings that matter for the portal
 
@@ -111,6 +112,9 @@ Still to do, one at a time, each posting only with the user's OK:
    commit ad99dff (pay what SAP holds open).
 5. `CLEARING[].AMT_DOCCUR` must equal what SAP holds open. For a bill with
    TDS that is the net amount, or the wrapper refuses.
+
+6. **TDS is rounded up to the whole rupee** by SAP; take the TDS amount from SAP, don't compute it.
+7. **A KZ payment leaves invoice and payment open**; clearing them needs a separate clearing step.
 
 ## Portal config on the SAP PC
 
@@ -136,7 +140,7 @@ Still to do, one at a time, each posting only with the user's OK:
   it after testing. **Never write, print or reuse a password anywhere but
   `backend/.env`.**
 
-## Files in `sap-build/zreia_bapi/` (untracked on the SAP PC, not committed)
+## Files in `sap-build/zreia_bapi/`
 
 | File | What |
 |---|---|
@@ -144,7 +148,7 @@ Still to do, one at a time, each posting only with the user's OK:
 | `README.md` | Endpoints, SICF settings, how to move or remove it |
 | `RESULTS.md` | The case-by-case results table |
 | `call.mjs` | Test runner that reads user and password from `backend/.env`; never prints the password |
-| `tests/*.json` | Payloads: 02 (GL 562401), 02b (GL 761001), 04 (Q4 TDS), 04c (CI TDS, unused), 07 (clearing dry run against fake documents) |
+| `tests/*.json` | Payloads: 02 (GL 562401), 02b (GL 761001), 04 (Q4 TDS), 04c (CI TDS, unused), 05 (debit note), 06 (credit note), 07 (real clearing), 07-dryrun (fake documents), 08 (payment), 09 (bad GL) |
 | `HANDOFF.md` | This file |
 
 Run a test like this:
