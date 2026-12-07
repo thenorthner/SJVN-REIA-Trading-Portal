@@ -29,6 +29,9 @@ inactive in EDQ and was activated by user 30609 on 7-Dec.
 | 7 | Clearing AB: bill 1900003331 (1,000) + credit note 1700000709 (200), new item −800, ref ZRBTEST000007 | **FAILED, wrapper bug.** FB05 refused with 00 349 "Field BSEG-PRCTR does not exist in dynpro SAPMF05A 0302", but the wrapper answered S with OBJ_KEY 170000070910000000 (the credit note's number, year 0000) | none (DocByRef ZRBTEST000007 empty) | Fixed on TR EDSK936196, see below. Retest after Basis imports it into EDQ |
 | 7 (retest, after EDSK936196 import) | Same JSON | RETURN S F5 312 "Document 100022030 was posted in company code 1000", OBJ_KEY 010002203010002026; DocByRef finds it (AB, not reversed) | 0100022030 / 1000 / 2026 | 31 vendor 1008239 Cr 800 "Revised outstanding" (**profit centre empty**); 27 vendor Dr 800 PC 1040 (clearing line). FBL1N: 1900003331 (1,000) and 1700000709 (200) **cleared by 100022030**; new item 100022030 −800 open |
 | 8 | Payment KZ ₹999 against TDS bill 1900003332 (ALLOC_NMBR 1900003332), bank GL 240312, ref ZRBTEST000008 | Simulate S, post S RW 605 | 1500005282 / 1000 / 2026 | 21 vendor Dr 999 PC 1040 (assignment 1900003332); 50 GL 240312 "AXIS_1001_O_CA_02998" Cr 999 PC 1001. **FBL1N: bill 1900003332 (−999) and payment 1500005282 (+999) both stay open**, so the BAPI payment does not clear the invoice |
+| 7 (re-send) | Same JSON as the 7 retest | RETURN W "Already posted as 0100022030 / 1000 / 2026 for reference ZRBTEST000007", same OBJ_KEY (OBJ_TYPE here is BKPFF, the fresh answer said BKPF; the portal does not read OBJ_TYPE) | no second document | |
+| 8b | Payment KZ ₹800 against the adjustment item 0100022030 (ALLOC_NMBR 0100022030), bank GL 240312, ref ZRBTEST000008B | Simulate S RW 614, post S RW 605, OBJ_KEY 150000528510002026 | 1500005285 / 1000 / 2026 | Payment stays open next to the −800 item (as in case 8) |
+| 7b | Clearing AB, net zero: 0100022030 (800) + payment 1500005285 (800), NEW_ITEM 0, ref ZRBTEST000007B | RETURN S F5 312, OBJ_KEY 010002203110002026; DocByRef finds it | 0100022031 / 1000 / 2026 | FBL1N: 0100022030 −800 and 1500005285 +800 **both cleared by 100022031**; 100022031 itself has a +800 / −800 pair, both cleared. Vendor open total 186,280− → 185,480−. **So BAPI payment + net-zero Clearing call clears the invoice, with today's wrapper code** |
 | 9 | Bad GL 999999, ref ZRBTEST000009 | RETURN E ×4 "G/L account 999999 is not defined in chart of accounts 1000", OBJ_KEY empty, rollback | none (DocByRef empty) | |
 | 10 | DocByRef ZRBTEST000002B / 2026 | finds 1900003331, KR, not reversed | | |
 
@@ -68,3 +71,75 @@ After the case 7 retest, open: 100022030 −800, 1700000708 −499,
 - The open vendor item is net of TDS (999 here), which matches the portal's ad99dff fix (pay what SAP holds open).
 - In the FB05 clearing document the new open vendor item has **no profit centre** (FB05's screen has no PRCTR field, so the wrapper no longer sends it), while the clearing line got 1040. If FICO needs PC 1040 on that open item, it must come from SAP derivation (substitution / document splitting), not from the portal: SAP team to confirm.
 - The GL line's profit centre comes from the cost centre (1001), not from the vendor's 1040. That is SAP's derivation, not something the portal sends.
+
+## Portal screen flow, EDQ 900 (7-Dec-2026)
+
+The SAP PC's own portal (backend :4000, frontend :5173, test DB
+`backend/src/db/reia-test.db`, `SAP_BAPI_*` from `backend/.env`). For the
+test, the platform admin set the TMG PURCHASE GL to 761001 (GL 562401 has no
+cost element in EDQ) and put it back to 562401 afterwards. Maker = Rahul
+(REIA Maker), checker = Meera (REIA Checker), demo logins. Before each
+Approve, the JSON the portal would send was printed from the register row
+(`planDocument` + `bapiRequest`) and simulated in EDQ.
+
+| Step | Portal row | SAP doc | Portal | SAP (FB03 / FBL1N) |
+|---|---|---|---|---|
+| 1. Vendor bill, portal bill SELLER-INV/2026/000001, ₹1,500, vendor 1008239 | SDOC/2026-27/000003 | **1900003333** (KR) | Approve → POSTED at once, TDS PENDING. Checker "Record TDS" 2 → "Open in SAP now ₹1,498.00" | 40 GL 761001 Dr 1,500 PC 1001; 31 vendor Cr **1,498** PC 1040; 50 GL 462151 TDS Cr **2.00** (0.1% of 1,500 = 1.50, rounded up) |
+| 2. Credit note, by hand, ₹200 | SDOC/2026-27/000004 | **1700000712** (KG) | POSTED, "SAP document 1700000712 (FY 2026)" | open +200 |
+| 3. Adjustment, bill 1900003333 + CN 1700000712 | SDOC/2026-27/000005 | **100022032** (AB) | Form showed 1,498 − 200 = **1,298**; Adjust → POSTED | FBL1N: 1900003333 and 1700000712 **cleared by 100022032**; only 100022032 −1,298 open. **Match** |
+| 4. Payment against 100022032, bank ₹1,298, GL 240312 | SDOC/2026-27/000006 | **1500005286** (KZ) | POSTED; the portal sets the adjustment's outstanding to **0** | FBL1N: 100022032 −1,298 and 1500005286 +1,298 **both still open** (vendor balance is right, the items are not cleared). **Mismatch** |
+
+Screen findings:
+
+- Vendor No. 1008239 shows "Vendor 1008239 is not in SAP" on every form.
+  The name check (`/reia-sap-docs/sap-party`) reads ZCB_MASTER_SRV on EDS
+  client 300 (`SAP_MASTER_CLIENT`), while the posting goes to EDQ 900. Only a
+  warning; it does not stop the draft. The check should ask the system that
+  posts.
+- The bill form pre-filled Vendor No. 21 (remembered for Sunrise Solar). It
+  was changed to 1008239 by hand; after posting the entity remembers 1008239.
+- Test DB row SDOC/2026-27/000002 (BILL, vendor 21, APPROVED, not in SAP) is
+  from before the BAPI was on. It was not touched. Pressing "Send to SAP" on
+  it would now post it in EDQ under vendor 21.
+- The credit note form left Document date empty; the portal took the posting
+  date. Fine.
+
+## Payment and invoice clearing (STEP 4)
+
+A BAPI payment (KZ) never clears what it pays: cases 8, 8b and the portal's
+SDOC/000006 all left the invoice/adjustment item and the payment open.
+
+Two ways were looked at:
+
+- (a) Payment through the wrapper's Clearing (an F-53 style posting: bank line
+  + clear the invoice in one FB05 document, AUGLV `AUSGZAHL`). One document,
+  but the wrapper would need a new mode (bank GL line in FTPOST) and a new TR.
+- (b) **BAPI payment, then a second Clearing call** with the invoice item and
+  the payment, `NEW_ITEM` 0. **Tested and works with today's wrapper**: 7b
+  cleared 0100022030 and payment 1500005285 as 0100022031.
+
+Recommendation: (b). Portal change (Mac): after a PAYMENT row is POSTED, send
+`POST Clearing` with
+`CLEARING: [{against doc, its outstanding}, {payment doc, bank amount}]`,
+`NEW_ITEM: { AMT_DOCCUR: 0 }`, ref e.g. the payment's ref + "C", and keep the
+row "posted, not cleared" until that answers S (or W "Already posted").
+With rebate or LPS the two items do not net to zero: then `NEW_ITEM` is the
+difference, or the rebate/LPS lines must be on the payment document so that
+it nets.
+
+SDOC/000006 (1500005286) and 100022032 are still open in EDQ; they can be
+cleared the same way (needs the user's OK).
+
+## Idea: TDS amount in the wrapper's answer (not built)
+
+Today the checker reads the TDS from FB03 and types it ("Record TDS").
+The wrapper could return it:
+
+- After `BAPI_TRANSACTION_COMMIT`, read `WITH_ITEM` for the new document
+  (`BUKRS`, `BELNR`, `GJAHR` from OBJ_KEY): sum `WT_QBSHB` (tax in document
+  currency) per `WITHT`; or read the BSEG line with `QSSKZ`/`KTOSL = 'WIT'`.
+- Add `WT_AMOUNT` (and maybe `WT_BASE` = `WT_QSSHB`) to the answer JSON;
+  also on the "Already posted" path, so a re-send gets it too.
+- Size: one small private method (~30 lines) + one field in `ty_answer`, in
+  `do_post` only. New EDS TR and import. On the portal (Mac): when
+  `WT_AMOUNT` is present, record the TDS at once instead of PENDING.

@@ -89,9 +89,15 @@ How the wrapper behaves (matches the contract in `sapBapi.js`):
 | 8 | Payment KZ ₹999, bank GL 240312 | **1500005282**. FBL1N: invoice 1900003332 and the payment **both stay open** (BAPI payment does not clear) |
 | 9 | Bad GL 999999 | E, rollback, nothing posted |
 
-Next: the same flows from the
-portal screen (REIA → SAP Documents, maker prepares, checker approves), with
-the local DB GL map PURCHASE→761001 until FICO creates the 562401 cost element.
+| 7 re-send | Same JSON | W "Already posted as 0100022030", no second document |
+| 8b + 7b | Payment 1500005285 (₹800) against 0100022030, then net-zero Clearing | **0100022031** cleared both: BAPI payment + Clearing call clears the invoice |
+
+Portal screen flow, done 7-Dec (details in RESULTS.md, "Portal screen flow"),
+with the local test DB GL map PURCHASE→761001 (put back to 562401 after):
+bill SDOC/000003 → 1900003333 (TDS 2.00 recorded, open 1,498), CN SDOC/000004
+→ 1700000712, adjustment SDOC/000005 → 100022032 (open 1,298, matches SAP),
+payment SDOC/000006 → 1500005286. **The payment leaves 100022032 and
+1500005286 open in SAP while the portal shows 0.**
 
 ## Findings that matter for the portal
 
@@ -115,6 +121,15 @@ the local DB GL map PURCHASE→761001 until FICO creates the 562401 cost element
 
 6. **TDS is rounded up to the whole rupee** by SAP; take the TDS amount from SAP, don't compute it.
 7. **A KZ payment leaves invoice and payment open**; clearing them needs a separate clearing step.
+
+## What the Mac must change in the portal (from the 7-Dec tests)
+
+1. After a PAYMENT posts, send a second `Clearing` call (against doc +
+   payment, `NEW_ITEM` 0) so SAP clears the invoice; tested in 7b. Until then
+   the portal says outstanding 0 while SAP holds both items open.
+2. The vendor/customer name check (`sap-party`) reads EDS 300 while postings
+   go to EDQ 900: point it at the posting system (or a client setting of its own).
+3. Optional: use `WT_AMOUNT` from the wrapper if it is built (RESULTS.md, idea).
 
 ## Portal config on the SAP PC
 
