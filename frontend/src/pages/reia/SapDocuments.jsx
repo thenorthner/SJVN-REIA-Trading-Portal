@@ -461,7 +461,7 @@ function BookingTab({ kind, side, setSide, rows, user, can, onAct, onOpen, onSub
     const t = setTimeout(() => {
       setSapName({ text: 'Asking SAP…' });
       api.reiaSapDocs.sapParty(side, partyNo)
-        .then((r) => { if (!gone) setSapName({ ok: true, text: `SAP: ${r.name}${r.city ? `, ${r.city}` : ''}${r.pin ? ` ${r.pin}` : ''}` }); })
+        .then((r) => { if (!gone) setSapName({ ok: true, text: `SAP: ${r.name}${r.city ? `, ${r.city}` : ''}${r.pin ? ` ${r.pin}` : ''}${r.note ? ` (read from ${r.checked_in}, not the system documents post to)` : ''}` }); })
         .catch((e) => { if (!gone) setSapName({ ok: false, text: errText(e) }); });
     }, 400);
     return () => { gone = true; clearTimeout(t); };

@@ -276,8 +276,9 @@ function saysNoSuchRow(service, body) {
 }
 
 /** One entity by its key, or null when SAP says it holds no such row. */
-export async function readEntity(service, entitySet, key) {
-  const cfg = requireConfig(service);
+export async function readEntity(service, entitySet, key, cfgIn = null) {
+  // `cfgIn`: the same service on another system (the master on the BAPI's system).
+  const cfg = cfgIn || requireConfig(service);
   const res = await call(cfg, urlFor(cfg, keyPath(entitySet, key), { $format: 'json' }), {
     headers: { Authorization: authHeader(cfg), Accept: 'application/json' },
   });

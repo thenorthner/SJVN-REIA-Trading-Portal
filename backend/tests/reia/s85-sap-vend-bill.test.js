@@ -23,7 +23,7 @@ const ENV = {
   SAP_PASSWORD: 'test-only',
   SAP_PORTAL_REF_CODE: 'TST1',
 };
-const KEYS = [...Object.keys(ENV), 'SAP_VEND_BILL_URL', 'SAP_MASTER_URL', 'SAP_BAPI_ENABLED'];
+const KEYS = [...Object.keys(ENV), 'SAP_VEND_BILL_URL', 'SAP_MASTER_URL', 'SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_BAPI_CLIENT', 'SAP_BAPI_USER', 'SAP_BAPI_PASSWORD'];
 const PAST = '2026-06-10';
 
 let maker; let checker; let contract; let table; let calls;
@@ -153,6 +153,64 @@ describe('the vendor master', () => {
     expect(r.status).toBe(404);
     expect(r.body.error).toBe('Vendor 999999 is not in SAP');
     expect((await request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no: '21x' }).set(auth(maker))).status).toBe(400);
+  });
+
+  // EDQ 900, 7-Dec-2026: the check read EDS 300 and said "Vendor 1008239 is
+  // not in SAP" of a vendor EDQ posted to. With the BAPI set, the posting
+  // system's master is read first.
+  const bapiOnEdq = () => Object.assign(process.env, {
+    SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://edq.test:53000/sap/bc/zreia_bapi', SAP_BAPI_CLIENT: '900', SAP_BAPI_USER: 'EDQUSER', SAP_BAPI_PASSWORD: 'edq-test',
+  });
+  const vendor = { d: { Lifnr: '0001008239', Name1: 'Test Vendor', FullName: 'Test Vendor', Ort01: 'Shimla', Pstlz: '171001' } };
+  const party = (no) => request(app).get(`${API}/sap-party`).query({ side: 'VENDOR', no }).set(auth(maker));
+
+  it('reads the master of the system documents post to, with that system\'s login', async () => {
+    bapiOnEdq();
+    const fetchMock = vi.fn(async () => json(vendor));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await party('1008239');
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ party_no: '1008239', name: 'Test Vendor', checked_in: 'edq.test:53000 client 900' });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toContain("http://edq.test:53000/sap/opu/odata/sap/ZCB_MASTER_SRV/VendorSet('1008239')?sap-client=900");
+    expect(init.headers.Authorization).toBe(`Basic ${Buffer.from('EDQUSER:edq-test').toString('base64')}`);
+    const cfg = await request(app).get(`${API}/config`).set(auth(maker));
+    expect(cfg.body.master.ready).toBe(true);
+  });
+
+  it('says the number is not there when the posting system says so, without asking the other', async () => {
+    bapiOnEdq();
+    const fetchMock = vi.fn(async () => sapError('Vendor not found', 404, { service: 'ZCB_MASTER_SRV' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await party('999999');
+    expect(r.status).toBe(404);
+    expect(r.body.error).toBe('Vendor 999999 is not in SAP (edq.test:53000 client 900, where documents post)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the OData system when the posting system does not serve the master, and says which it read', async () => {
+    bapiOnEdq();
+    const fetchMock = vi.fn(async (url) => (String(url).includes('edq.test')
+      ? sapError('Service not found', 404, { code: '/IWFND/MED/170', service: '' })
+      : (String(url).includes("VendorSet('21')") ? json(vendor) : sapError('Vendor not found', 404, { service: 'ZCB_MASTER_SRV' }))));
+    vi.stubGlobal('fetch', fetchMock);
+    const ok = await party('21');
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect(ok.body.checked_in).toBe('sap.test:53000 client 300');
+    expect(ok.body.note).toMatch(/documents post to edq.test:53000 client 900, whose master could not be read/);
+    const miss = await party('1008239');
+    expect(miss.status).toBe(404);
+    expect(miss.body.error).toMatch(/^Vendor 1008239 is not in the master of sap.test:53000 client 300, which is not where documents post \(edq.test:53000 client 900\); SAP checks the number when it posts$/);
+  });
+
+  it('asks once when the master and the postings are on one system', async () => {
+    Object.assign(process.env, { SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://sap.test:53000/sap/bc/zreia_bapi', SAP_BAPI_CLIENT: '300' });
+    fakeSap();
+    const r = await party('21');
+    expect(r.status).toBe(200);
+    expect(r.body).not.toHaveProperty('checked_in');
+    expect(calls).toHaveLength(1);
   });
 
   it('says what is missing when SAP is not configured', async () => {

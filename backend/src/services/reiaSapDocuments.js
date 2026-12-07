@@ -140,7 +140,8 @@ export function sapConfigView() {
   return {
     bapi: { ready, missing, customer: customerOpen() },
     vend_bill: { ready: vb.ready, missing: vb.missing },
-    master: { ready: master.ready, missing: master.missing },
+    // The name check reads the posting system's master when the BAPI is set (services/sapMaster.js).
+    master: { ready: master.ready || ready, missing: master.ready || ready ? [] : master.missing },
     gl_map: glMapRows(), doc_types: docTypes(), posting: bapiPosting(), recon: { ...RECON, ...reconFromMap() },
   };
 }
