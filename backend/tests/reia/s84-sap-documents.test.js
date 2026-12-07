@@ -731,3 +731,105 @@ describe('TDS SAP deducted on a vendor bill', () => {
     expect(bill.tds_status).toBe('PENDING');
   });
 });
+
+// A BAPI payment clears nothing in SAP (EDQ 900, 7-Dec-2026: cases 8, 8b and
+// the portal's SDOC/000006 left invoice and payment open in FBL1N). A second,
+// net-zero call to the wrapper's Clearing pairs them (7b, 7c).
+describe('a payment cleared in SAP against what it paid', () => {
+  const okKey = (key) => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: key });
+  async function billAndPayment(fetchMock) {
+    const inv = vendorBill();
+    await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1008239', invoice_id: inv.id }, '1900003333');
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = JSON.stringify({ VENDOR: { BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '1900003333', rebate: 900, lps: 250, posting_date: PAST });
+    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+    return pay.body;
+  }
+
+  it('sends the clearing at once after the payment posts: the paid item and the payment, netting to zero', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(okKey('150000528610002026'))
+      .mockResolvedValueOnce(okKey('010002203310002026'));
+    const pay = await billAndPayment(fetchMock);
+    const a = await act(pay.id, 'approve');
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    expect(a.body).toMatchObject({ status: 'POSTED', sap_doc_no: '1500005286', clear_status: 'CLEARED', clear_doc_no: '100022033', clear_fiscal_year: '2026', clear_via: 'BAPI' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toMatch(/\/Clearing\?sap-client=200$/);
+    const sent = JSON.parse(init.body);
+    expect(sent).toMatchObject({
+      ACCOUNT_TYPE: 'K',
+      ACCOUNT: '0001008239',
+      CLEARING: [
+        { COMP_CODE: '1000', DOC_NO: '1900003333', FISC_YEAR: '2026', AMT_DOCCUR: 100000 },
+        { COMP_CODE: '1000', DOC_NO: '1500005286', FISC_YEAR: '2026', AMT_DOCCUR: 100000 },
+      ],
+      NEW_ITEM: { AMT_DOCCUR: 0, CURRENCY: 'INR' },
+      ACCOUNTPAYABLE: [{ VENDOR_NO: '0001008239', BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' }],
+    });
+    // Its own reference (XBLNR holds 16), document type AB.
+    expect(sent.DOCUMENTHEADER).toMatchObject({ DOC_TYPE: 'AB', REF_DOC_NO: pay.ref_no.replace(/[^A-Za-z0-9]/g, '').replace(/^SDOC/, 'SDCL') });
+    expect(sent.DOCUMENTHEADER.REF_DOC_NO).toHaveLength(16);
+    expect(sent).not.toHaveProperty('ACCOUNTGL');
+    const list = await request(app).get(API).set(auth(maker));
+    expect(list.body.summary.payments_not_cleared).toBe(0);
+    // Cleared once is cleared.
+    expect((await act(pay.id, 'clear')).status).toBe(409);
+  });
+
+  it('a refused clearing leaves the payment posted and the clearing to send again; the preparer does not send it', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(okKey('150000528610002026'))
+      .mockResolvedValueOnce(answer({ RETURN: [{ TYPE: 'E', MESSAGE: 'Document 1900003333 is open for 99,900.00 in SAP, not 100,000.00; nothing posted' }], OBJ_KEY: '' }))
+      .mockResolvedValueOnce(answer({ RETURN: [{ TYPE: 'W', MESSAGE: 'Already posted as 0100022033 / 1000 / 2026' }], OBJ_KEY: '010002203310002026' }));
+    const pay = await billAndPayment(fetchMock);
+    const a = await act(pay.id, 'approve');
+    expect(a.body).toMatchObject({ status: 'POSTED', clear_status: 'FAILED' });
+    expect(a.body.clear_message).toMatch(/SAP refused the clearing: Document 1900003333 is open for 99,900.00/);
+    expect(row(a.body.source_doc_ids[0]).outstanding).toBe(0);
+    const list = await request(app).get(API).set(auth(maker));
+    expect(list.body.summary.payments_not_cleared).toBe(1);
+
+    expect((await act(pay.id, 'clear', {}, maker)).status).toBe(403);
+    const again = await act(pay.id, 'clear');
+    expect(again.status, JSON.stringify(again.body)).toBe(200);
+    expect(again.body).toMatchObject({ clear_status: 'CLEARED', clear_doc_no: '100022033' });
+    expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_PAYMENT_CLEARING_SENT'").get()).toBeTruthy();
+  });
+
+  it('no answer leaves it UNKNOWN, and it may be sent again (SAP answers with the clearing it holds)', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(okKey('150000528610002026'))
+      .mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }));
+    const pay = await billAndPayment(fetchMock);
+    const a = await act(pay.id, 'approve');
+    expect(a.body).toMatchObject({ status: 'POSTED', clear_status: 'UNKNOWN' });
+    expect(a.body.clear_message).toMatch(/SAP may have cleared it/);
+    expect(a.body.clear_request.DOCUMENTHEADER.REF_DOC_NO).toMatch(/^SDCL/);
+  });
+
+  it('a clearing done in SAP by hand is recorded by the checker', async () => {
+    const pay = await posted({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: (await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000050')).sap_doc_no }, '1500000050');
+    expect(pay).toMatchObject({ status: 'POSTED', posted_via: 'MANUAL', clear_status: 'PENDING' });
+    // Without the BAPI, the clearing cannot be sent from here.
+    const send = await act(pay.id, 'clear');
+    expect(send.status).toBe(400);
+    expect(send.body.error).toMatch(/record the clearing doc no/);
+    expect((await act(pay.id, 'clear/record', { clear_doc_no: '0100022040' }, maker)).status).toBe(403);
+    expect((await act(pay.id, 'clear/record', { clear_doc_no: '01-0002' })).status).toBe(400);
+    const r = await act(pay.id, 'clear/record', { clear_doc_no: '0100022040', clear_fiscal_year: '2026' });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({ clear_status: 'CLEARED', clear_doc_no: '100022040', clear_via: 'MANUAL' });
+  });
+
+  it('is only for a posted payment', async () => {
+    const bill = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000060');
+    expect(bill.clear_status).toBe(null);
+    const r = await act(bill.id, 'clear/record', { clear_doc_no: '100022041' });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toMatch(/not a posted payment/);
+  });
+});

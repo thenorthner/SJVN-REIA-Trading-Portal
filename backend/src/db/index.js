@@ -4408,6 +4408,16 @@ function migrateDecisions20261017() {
     const cols = db.prepare('PRAGMA table_info(reia_sap_documents)').all().map((c) => c.name);
     if (cols.length && !cols.includes('tds_status')) db.exec("ALTER TABLE reia_sap_documents ADD COLUMN tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED'))");
     if (cols.length && !cols.includes('tds_amount')) db.exec('ALTER TABLE reia_sap_documents ADD COLUMN tds_amount REAL');
+    // A payment's clearing in SAP (7-Dec-2026).
+    if (cols.length && !cols.includes('clear_status')) {
+      db.exec("ALTER TABLE reia_sap_documents ADD COLUMN clear_status TEXT CHECK (clear_status IN ('PENDING','SENDING','UNKNOWN','CLEARED','FAILED'))");
+      db.exec("ALTER TABLE reia_sap_documents ADD COLUMN clear_via TEXT CHECK (clear_via IN ('BAPI','MANUAL'))");
+      for (const c of ['clear_doc_no', 'clear_fiscal_year', 'clear_message', 'clear_request_json', 'clear_response_json', 'clear_sent_at', 'cleared_at']) {
+        db.exec(`ALTER TABLE reia_sap_documents ADD COLUMN ${c} TEXT`);
+      }
+      // Payments posted before this have their clearing still to do.
+      db.exec("UPDATE reia_sap_documents SET clear_status = 'PENDING' WHERE doc_kind = 'PAYMENT' AND status = 'POSTED'");
+    }
   }
   // Bill-table pushes made before 1-Dec-2026 have neither column.
   {

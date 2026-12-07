@@ -186,10 +186,28 @@ function SapNo({ row }) {
         {row.fiscal_year && <span style={{ ...muted, display: 'block' }}>FY {row.fiscal_year}{row.posted_via === 'MANUAL' ? ' · recorded by hand' : ''}</span>}
         {row.tds_status === 'PENDING' && <span style={{ display: 'block', color: 'var(--amber-strong)', fontWeight: 600 }}>TDS to record: not payable yet</span>}
         {row.tds_status === 'RECORDED' && <span style={{ ...muted, display: 'block' }}>TDS {rupeesPaise(row.tds_amount)} · open {rupeesPaise(row.outstanding)}</span>}
+        <ClearingNote row={row} />
       </span>
     );
   }
   return <span style={muted}>—</span>;
+}
+
+// A BAPI payment clears nothing in SAP by itself: a second call pairs it with what it paid.
+const CLEAR_WORDS = {
+  PENDING: 'Not cleared in SAP yet',
+  SENDING: 'Clearing in SAP…',
+  UNKNOWN: 'Clearing: no answer from SAP',
+  FAILED: 'SAP refused the clearing',
+};
+export const clearable = (r) => r.doc_kind === 'PAYMENT' && r.status === 'POSTED' && ['PENDING', 'UNKNOWN', 'FAILED'].includes(r.clear_status);
+
+function ClearingNote({ row }) {
+  if (row.doc_kind !== 'PAYMENT' || !row.clear_status) return null;
+  if (row.clear_status === 'CLEARED') {
+    return <span style={{ ...muted, display: 'block' }}>Cleared in SAP: <span style={mono}>{row.clear_doc_no}</span>{row.clear_via === 'MANUAL' ? ' · recorded by hand' : ''}</span>;
+  }
+  return <span style={{ display: 'block', color: 'var(--amber-strong)', fontWeight: 600 }}>{CLEAR_WORDS[row.clear_status] || row.clear_status}</span>;
 }
 
 // SAP's bill table (ZREIA_VEND_BILL): vendor bills, notes and payments, with the TDS SAP works out.
@@ -357,6 +375,11 @@ function RowActions({ row: r, user, can, onAct }) {
   }
   if (can.check && r.status === 'UNKNOWN') {
     out.push(<button key="nis" type="button" className="btn" onClick={() => onAct('notInSap', r)}>Not in SAP</button>);
+  }
+  // The payment and what it paid stay open in SAP until they are cleared together.
+  if (can.check && !mine && clearable(r)) {
+    if (can.sapReady && sideOpen) out.push(<button key="clr" type="button" className="btn" onClick={() => onAct('clear', r)}>Clear in SAP</button>);
+    out.push(<button key="clrr" type="button" className="btn" onClick={() => onAct('recordClearing', r)}>Record clearing doc no.</button>);
   }
   // SAP's bill table takes an approved vendor bill, note or payment, and gives its TDS.
   if (can.check && can.vendBillReady && takesVendBill(r) && ['APPROVED', 'UNKNOWN', 'POSTED'].includes(r.status)) {
@@ -884,7 +907,10 @@ function RegisterTab({ user, can, onAct, onOpen, version }) {
         </Field>
       </form>
       {summary?.by_status && (
-        <p style={muted}>{Object.entries(summary.by_status).map(([s, n]) => `${s} ${n}`).join(' · ')}</p>
+        <p style={muted}>
+          {Object.entries(summary.by_status).map(([s, n]) => `${s} ${n}`).join(' · ')}
+          {summary.payments_not_cleared > 0 && <strong style={{ color: 'var(--amber-strong)' }}> · {summary.payments_not_cleared} payment{summary.payments_not_cleared === 1 ? '' : 's'} not cleared in SAP</strong>}
+        </p>
       )}
       <Table
         loading={loading}
@@ -1008,6 +1034,8 @@ export default function SapDocuments() {
   const [reviewing, setReviewing] = useState(false);
   const [recording, setRecording] = useState(null);
   const [tdsFor, setTdsFor] = useState(null);
+  const [clearFor, setClearFor] = useState(null);
+  const [clr, setClr] = useState({ clear_doc_no: '', clear_fiscal_year: '' });
   const [tdsAmount, setTdsAmount] = useState('');
   const [rec, setRec] = useState({ sap_doc_no: '', document_date: '', posting_date: '', fiscal_year: '' });
   const [cancelling, setCancelling] = useState(null);
@@ -1043,7 +1071,16 @@ export default function SapDocuments() {
   function tellResult(row, what) {
     if (!row) return;
     if (what === 'TDS') popup.info('TDS recorded', `${row.ref_no}: TDS ${rupeesPaise(row.tds_amount)}. Open in SAP now ${rupeesPaise(row.outstanding)}.`, 'success');
-    else if (row.status === 'POSTED') {
+    else if (what === 'Clearing') {
+      if (row.clear_status === 'CLEARED') popup.info('Cleared in SAP', `${row.ref_no}: payment ${row.sap_doc_no} and ${row.against_doc_no} cleared by SAP document ${row.clear_doc_no}.`, 'success');
+      else if (row.clear_status === 'UNKNOWN') popup.info('No answer from SAP', `${row.ref_no}: SAP may or may not have cleared it. Clear it again (SAP will not clear twice), or record the clearing doc no.`, 'warning');
+      else popup.error(`${row.ref_no}: ${row.clear_message || 'not cleared in SAP'}`);
+    } else if (row.status === 'POSTED' && row.doc_kind === 'PAYMENT') {
+      const cleared = row.clear_status === 'CLEARED'
+        ? ` SAP cleared it against ${row.against_doc_no} as ${row.clear_doc_no}.`
+        : ` It is not cleared against ${row.against_doc_no} in SAP yet${row.clear_message ? `: ${row.clear_message}` : ''}. Use "Clear in SAP", or clear it in SAP by hand and record the clearing doc no.`;
+      popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.${cleared}`, row.clear_status === 'CLEARED' ? 'success' : 'warning');
+    } else if (row.status === 'POSTED') {
       popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.${row.tds_status === 'PENDING' ? ' SAP deducted TDS on it: record the TDS from FB03 before it is paid or adjusted.' : ''}`, 'success');
     }
     else if (row.status === 'APPROVED') popup.info(`${what} recorded`, `${row.ref_no} is approved. ${String(row.sap_message || 'SAP BAPI not connected — no document number yet').replace(/\.?\s*$/, '.')} Send it to SAP once the BAPI is connected, or record the number SAP gives.`);
@@ -1108,6 +1145,18 @@ export default function SapDocuments() {
     }
     if (action === 'cancel') { setCancelling(r); setReason(''); }
     if (action === 'tds') { setTdsFor(r); setTdsAmount(''); }
+    if (action === 'clear') step(() => api.reiaSapDocs.clear(r.id), 'Clearing');
+    if (action === 'recordClearing') { setClearFor(r); setClr({ clear_doc_no: '', clear_fiscal_year: fiscalYearOf(today()) }); }
+  }
+
+  async function doRecordClearing(e) {
+    e.preventDefault();
+    const p = [];
+    if (!/^\d{1,10}$/.test(clr.clear_doc_no.trim())) p.push({ label: 'Clearing doc no.', message: 'SAP document numbers are digits, up to 10.' });
+    if (!/^\d{4}$/.test(clr.clear_fiscal_year)) p.push({ label: 'Fiscal year', message: 'Fiscal year is four digits, the year the financial year starts.' });
+    if (p.length) { popup.problems(p); return; }
+    const row = await step(() => api.reiaSapDocs.recordClearing(clearFor.id, { ...clr, clear_doc_no: clr.clear_doc_no.trim() }), 'Clearing');
+    if (row) setClearFor(null);
   }
 
   const tdsProblems = (v, row) => {
@@ -1222,6 +1271,12 @@ export default function SapDocuments() {
               <div>Prepared by {detail.created_by || '—'}{detail.approved_by ? ` · approved by ${detail.approved_by}` : ''}</div>
             </div>
             {detail.sap_message && <p><strong>SAP says:</strong> {detail.sap_message}</p>}
+            {detail.doc_kind === 'PAYMENT' && detail.clear_status && (
+              <p>
+                <strong>Clearing in SAP:</strong> <ClearingNote row={detail} />
+                {detail.clear_status !== 'CLEARED' && detail.clear_message && <span style={{ display: 'block' }}>{detail.clear_message}</span>}
+              </p>
+            )}
             {detail.cancel_reason && <p><strong>Cancelled:</strong> {detail.cancel_reason}</p>}
             {detail.remarks && <p><strong>Remarks:</strong> {detail.remarks}</p>}
             {detail.doc_kind === 'ADJUSTMENT' && <AdjustmentSources detail={detail} />}
@@ -1247,7 +1302,8 @@ export default function SapDocuments() {
             )}
             <h3 style={{ fontSize: 17 }}>GL lines</h3>
             <GlLinesTable lines={detail.gl_lines || (() => { try { return JSON.parse(detail.gl_lines_json || '[]'); } catch { return []; } })()} />
-            {[['Request sent to SAP', detail.sap_request ?? detail.sap_request_json], ['SAP response', detail.sap_response ?? detail.sap_response_json]].map(([label, v]) => (v ? (
+            {[['Request sent to SAP', detail.sap_request ?? detail.sap_request_json], ['SAP response', detail.sap_response ?? detail.sap_response_json],
+              ['Clearing request sent to SAP', detail.clear_request], ['SAP clearing response', detail.clear_response]].map(([label, v]) => (v ? (
               <details key={label} style={{ marginTop: 10 }}>
                 <summary style={{ cursor: 'pointer' }}>{label}</summary>
                 <pre style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: 15, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 6, padding: 10 }}>
@@ -1304,6 +1360,27 @@ export default function SapDocuments() {
           <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
             <button type="submit" className="btn btn-primary" disabled={busy}>Record TDS</button>
             <button type="button" className="btn" onClick={() => setTdsFor(null)}>Close</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={!!clearFor} onClose={() => setClearFor(null)} title={`Record the clearing for ${clearFor?.ref_no || ''}`}>
+        <form onSubmit={doRecordClearing} noValidate>
+          <p style={{ ...muted, marginTop: 0 }}>
+            Payment {clearFor?.sap_doc_no} and {clearFor?.against_doc_no} were cleared in SAP by hand (F-44 / F-32), or SAP cleared them
+            without answering. Type the clearing document number from FBL1N / FBL5N, exactly as SAP shows it.
+          </p>
+          <div className="form-grid">
+            <Field label="Clearing doc no." htmlFor="sd-cno" required>
+              <input id="sd-cno" inputMode="numeric" maxLength={10} value={clr.clear_doc_no} onChange={(e) => setClr((x) => ({ ...x, clear_doc_no: e.target.value }))} />
+            </Field>
+            <Field label="Fiscal year" htmlFor="sd-cfy" required>
+              <input id="sd-cfy" inputMode="numeric" maxLength={4} value={clr.clear_fiscal_year} onChange={(e) => setClr((x) => ({ ...x, clear_fiscal_year: e.target.value }))} />
+            </Field>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Record it</button>
+            <button type="button" className="btn" onClick={() => setClearFor(null)}>Close</button>
           </div>
         </form>
       </Modal>

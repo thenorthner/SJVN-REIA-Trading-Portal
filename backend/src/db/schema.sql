@@ -4173,6 +4173,17 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
   posted_at TEXT,
   tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED')),  -- vendor bill/DN posted with a TDS line
   tds_amount REAL,                       -- the TDS SAP deducted, recorded by a checker; outstanding is net of it
+  -- PAYMENT only: a BAPI payment leaves the paid item and itself open in SAP
+  -- (EDQ 900, 7-Dec-2026), so a second, net-zero clearing call pairs them.
+  clear_status TEXT CHECK (clear_status IN ('PENDING','SENDING','UNKNOWN','CLEARED','FAILED')),
+  clear_doc_no TEXT,                     -- SAP's clearing document (AB), or the F-44/F-53 one recorded by hand
+  clear_fiscal_year TEXT,
+  clear_via TEXT CHECK (clear_via IN ('BAPI','MANUAL')),
+  clear_message TEXT,
+  clear_request_json TEXT,
+  clear_response_json TEXT,
+  clear_sent_at TEXT,
+  cleared_at TEXT,
   cancel_reason TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))

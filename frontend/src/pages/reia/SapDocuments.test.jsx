@@ -25,6 +25,10 @@ vi.mock('../../api/client.js', () => {
         state.calls.push(['recordTds', id, amt]);
         return Promise.resolve({ ...state.docs[0], tds_status: 'RECORDED', tds_amount: Number(amt), outstanding: 1000 - Number(amt) });
       },
+      clear: (id) => {
+        state.calls.push(['clear', id]);
+        return Promise.resolve({ ...state.docs[0], clear_status: 'CLEARED', clear_doc_no: '100022033', clear_via: 'BAPI' });
+      },
       candidates: (kind, side) => {
         state.calls.push(['candidates', kind, side]);
         return Promise.resolve({ items: [{ invoice_id: 'INV-1', doc_no: 'PPA/1', entity_name: 'Sunrise', amount: 1000, document_date: '2026-10-31', party_no: '1000234', booked_ref: null }] });
@@ -167,6 +171,25 @@ describe('SapDocuments rows', () => {
     expect(document.body.textContent).toContain('Open after TDS: ₹990.00');
     await act(async () => { input.closest('form').requestSubmit(); });
     expect(state.calls).toContainEqual(['recordTds', 'D1', '10']);
+    state.role = 'REIA_MAKER';
+  });
+
+  it('shows a posted payment not cleared in SAP, and the checker clears it', async () => {
+    state.role = 'REIA_CHECKER';
+    state.ready = true;
+    const pay = { ...approvedBill, id: 'P1', ref_no: 'SDOC/2026-27/000006', doc_kind: 'PAYMENT', status: 'POSTED', sap_doc_no: '1500005286', fiscal_year: '2026', against_doc_no: '100022032', amount: 1298, outstanding: 0, clear_status: 'FAILED', clear_message: 'SAP refused the clearing: x' };
+    state.docs = [pay, { ...pay, id: 'P2', ref_no: 'SDOC/2026-27/000007', sap_doc_no: '1500005287', clear_status: 'CLEARED', clear_doc_no: '100022040', clear_via: 'MANUAL' }];
+    await render();
+    await act(async () => { button('Payment').click(); });
+    expect(container.textContent).toContain('SAP refused the clearing');
+    expect(container.textContent).toContain('Cleared in SAP: 100022040 · recorded by hand');
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Clear in SAP')).toHaveLength(1);
+    expect(button('Record clearing doc no.')).toBeTruthy();
+    await act(async () => { button('Clear in SAP').click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(state.calls).toContainEqual(['clear', 'P1']);
+    expect(document.body.textContent).toContain('cleared by SAP document 100022033');
+    state.ready = false;
     state.role = 'REIA_MAKER';
   });
 

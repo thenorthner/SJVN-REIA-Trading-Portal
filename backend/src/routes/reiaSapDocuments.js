@@ -4,6 +4,7 @@ import { secureLogAudit } from '../auditEngine.js';
 import {
   KINDS, SIDES, STATUSES, listDocuments, getDocument, lookupDocument, candidates, sapConfigView,
   createDraft, approveDocument, sendDocument, recordDocument, recordTds, markNotInSap, cancelDocument, updateGlMap,
+  clearPayment, recordClearing,
 } from '../services/reiaSapDocuments.js';
 import { pushVendBill, readBackVendBill } from '../services/reiaVendBill.js';
 import { sapParty } from '../services/sapMaster.js';
@@ -37,7 +38,10 @@ function audit(req, action, doc, details = {}) {
     module: 'REIA',
     entityType: 'reia_sap_document',
     entityId: doc?.id || req.params.id,
-    afterValue: doc ? { ref_no: doc.ref_no, doc_kind: doc.doc_kind, side: doc.side, status: doc.status, sap_doc_no: doc.sap_doc_no, amount: doc.amount } : null,
+    afterValue: doc ? {
+      ref_no: doc.ref_no, doc_kind: doc.doc_kind, side: doc.side, status: doc.status, sap_doc_no: doc.sap_doc_no, amount: doc.amount,
+      ...(doc.clear_status ? { clear_status: doc.clear_status, clear_doc_no: doc.clear_doc_no } : {}),
+    } : null,
     details,
   });
 }
@@ -165,6 +169,28 @@ router.post('/:id/tds', requireRole(...DECIDE), (req, res) => {
   try {
     const doc = recordTds(req.params.id, req.body || {}, req.user);
     audit(req, 'REIA_SAP_DOC_TDS_RECORDED', doc, { tds_amount: doc.tds_amount });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/clear — clear a posted payment against what it paid, in SAP (again).
+router.post('/:id/clear', requireRole(...DECIDE), async (req, res) => {
+  try {
+    const doc = await clearPayment(req.params.id, req.user);
+    audit(req, 'REIA_SAP_PAYMENT_CLEARING_SENT', doc, { clear_message: doc.clear_message });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/clear/record { clear_doc_no, clear_fiscal_year } — a clearing done in SAP by hand.
+router.post('/:id/clear/record', requireRole(...DECIDE), (req, res) => {
+  try {
+    const doc = recordClearing(req.params.id, req.body || {}, req.user);
+    audit(req, 'REIA_SAP_PAYMENT_CLEARING_RECORDED', doc);
     res.json(doc);
   } catch (err) {
     fail(res, err);

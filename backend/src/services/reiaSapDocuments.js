@@ -238,11 +238,15 @@ const parse = (s, fallback) => { try { return s ? JSON.parse(s) : fallback; } ca
 
 function decorate(row, { full = false } = {}) {
   if (!row) return null;
-  const { gl_lines_json, sap_request_json, sap_response_json, source_doc_ids, ...rest } = row;
+  const { gl_lines_json, sap_request_json, sap_response_json, clear_request_json, clear_response_json, source_doc_ids, ...rest } = row;
   const out = { ...rest, source_doc_ids: parse(source_doc_ids, []), gl_lines: parse(gl_lines_json, []) };
+  // A clearing call cut off long ago is not still sending: nobody knows if SAP cleared it.
+  if (out.clear_status === 'SENDING' && !clearingNow(row)) out.clear_status = 'UNKNOWN';
   if (full) {
     out.sap_request = parse(sap_request_json, null);
     out.sap_response = parse(sap_response_json, null);
+    out.clear_request = parse(clear_request_json, null);
+    out.clear_response = parse(clear_response_json, null);
   }
   return out;
 }
@@ -276,7 +280,8 @@ export function listDocuments({ kind, side, status, q } = {}) {
   const by_status = Object.fromEntries(STATUSES.map((s) => [s, 0]));
   for (const r of base) by_status[r.status] += 1;
   const rows = status ? base.filter((r) => r.status === status) : base;
-  return { documents: rows.map((r) => decorate(r)), summary: { by_status } };
+  const notCleared = base.filter((r) => r.doc_kind === 'PAYMENT' && r.status === 'POSTED' && r.clear_status !== 'CLEARED').length;
+  return { documents: rows.map((r) => decorate(r)), summary: { by_status, payments_not_cleared: notCleared } };
 }
 
 /** Live adjustments and payments that use a register row (other than `exceptId`). */
@@ -663,6 +668,7 @@ function applyPosted(row, plan, { sapDocNo, fiscalYear, documentDate, postingDat
       UPDATE reia_sap_documents
       SET status = 'POSTED', sap_doc_no = ?, fiscal_year = ?, document_date = ?, posting_date = ?, posted_via = ?,
           outstanding = ?, tds_status = ?, tds_amount = NULL, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json),
+          clear_status = CASE WHEN doc_kind = 'PAYMENT' THEN 'PENDING' ELSE NULL END,
           posted_at = datetime('now'), updated_at = datetime('now')
       WHERE id = ? AND status IN (${from.map(() => '?').join(',')})
     `).run(sapDocNo, fiscalYear, documentDate, postingDate, via, plan.outstanding, tds ? 'PENDING' : null, message || null,
@@ -821,6 +827,8 @@ async function dispatch(id, plan) {
     // SAP posted it, but the register could not take it: keep it UNKNOWN with SAP's number in the message.
     settle('UNKNOWN', `SAP posted it as ${docNo}/${fiscalYear} but the register could not record it: ${err.message}`, answer.response);
   }
+  // A BAPI payment leaves what it paid open in SAP: pair the two at once.
+  if (row.doc_kind === 'PAYMENT' && rawDoc(id).status === 'POSTED') return clearNow(id).catch(() => getDocument(id));
   return getDocument(id);
 }
 
@@ -904,6 +912,151 @@ export function recordDocument(id, body, user) {
              approved_at = COALESCE(approved_at, datetime('now')) WHERE id = ?
     `).run(user?.name || null, user?.id || null, id);
   })();
+  return getDocument(id);
+}
+
+// ── A payment's clearing in SAP ───────────────────────────────────────────
+//
+// BAPI_ACC_DOCUMENT_POST books a payment (KZ/DZ) but clears nothing: in EDQ
+// 900 (7-Dec-2026, cases 8 and 8b, and the portal's own SDOC/000006) the
+// invoice and the payment both stayed open in FBL1N. The register closes the
+// paid document when the payment posts, so SAP is brought in step by a second
+// call to the wrapper's Clearing: the paid document and the payment, each for
+// the payment's party line, netting to nothing (tested as 7b and 7c, which
+// cleared them as 0100022031 and 0100022033).
+//
+// The payment's party line is always the paid document's outstanding (rebate,
+// LPS and bank are GL lines), so the two always net to zero. The wrapper
+// refuses a second clearing of one reference (it answers W "Already posted"
+// with the first one's number), so a clearing with no answer is sent again
+// safely.
+
+const CLEAR_SENDING = 'Clearing in SAP; no answer recorded yet';
+const CLEARABLE = ['PENDING', 'UNKNOWN', 'FAILED'];
+
+/** True while a payment's clearing call may still be running. */
+function clearingNow(row) {
+  if (row.clear_status !== 'SENDING' || !row.clear_sent_at) return false;
+  const sent = Date.parse(`${String(row.clear_sent_at).replace(' ', 'T')}Z`);
+  return Number.isFinite(sent) && Date.now() - sent < IN_FLIGHT_SECONDS * 1000;
+}
+
+/** The clearing's own reference: the payment's, with SDCL for SDOC (XBLNR holds 16). */
+export const clearRef = (refNo) => sapRef(refNo).replace(/^SDOC/, 'SDCL');
+
+/** The Clearing request that pairs a posted payment with the document it paid. */
+export function clearingRequest(row) {
+  const against = rawDoc(parse(row.source_doc_ids, [])[0]);
+  if (!against || !against.sap_doc_no) throw bad(`The document ${row.ref_no} paid is no longer in the register`, 409);
+  // The clearing date: today, or the payment's posting date if that is later.
+  const date = [todayIst(), row.posting_date, against.posting_date].filter(Boolean).sort().pop();
+  const posting = bapiPosting();
+  const V = row.side === 'VENDOR';
+  const item = pad10(3);
+  return {
+    DOCUMENTHEADER: {
+      BUS_ACT: posting.busAct,
+      COMP_CODE: row.company_code,
+      DOC_DATE: ymd(date),
+      PSTNG_DATE: ymd(date),
+      FISC_YEAR: fiscalYearOf(date),
+      DOC_TYPE: docTypeFor('ADJUSTMENT', row.side),
+      REF_DOC_NO: clearRef(row.ref_no),
+      HEADER_TXT: 'REIA payment clearing',
+      USERNAME: bapiConfig().user.slice(0, 12),
+    },
+    ACCOUNT_TYPE: V ? 'K' : 'D',
+    ACCOUNT: pad10(row.party_no),
+    CLEARING: [against, row].map((d) => ({ COMP_CODE: d.company_code, DOC_NO: belnr(d.sap_doc_no), FISC_YEAR: d.fiscal_year, AMT_DOCCUR: money(row.amount) })),
+    NEW_ITEM: { ITEMNO_ACC: item, AMT_DOCCUR: 0, CURRENCY: 'INR' },
+    ...(V
+      ? { ACCOUNTPAYABLE: [{ ITEMNO_ACC: item, VENDOR_NO: pad10(row.party_no), ...posting.vendor }] }
+      : { ACCOUNTRECEIVABLE: [{ ITEMNO_ACC: item, CUSTOMER: pad10(row.party_no) }] }),
+  };
+}
+
+function mustClear(row) {
+  if (!row) throw bad('Document not found', 404);
+  if (row.doc_kind !== 'PAYMENT' || row.status !== 'POSTED') throw bad(`${row.ref_no} is not a posted payment; only a payment is cleared against what it paid`, 409);
+  if (row.clear_status === 'CLEARED') throw bad(`${row.ref_no} is already cleared in SAP (${row.clear_doc_no})`, 409);
+  if (clearingNow(row)) throw bad(`${row.ref_no}'s clearing is with SAP now and has not been answered yet; wait for SAP's answer (at most ${IN_FLIGHT_SECONDS} seconds), then try again`, 409);
+}
+
+/** Send a posted payment's clearing; the caller has checked who may. */
+async function clearNow(id) {
+  const row = rawDoc(id);
+  const cfg = bapiFor(row);
+  if (!cfg.ready) {
+    db.prepare("UPDATE reia_sap_documents SET clear_message = ?, updated_at = datetime('now') WHERE id = ? AND clear_status <> 'CLEARED'")
+      .run(`${cfg.message}: clear it in SAP by hand (F-44 / F-32) and record the clearing doc no.`, id);
+    return getDocument(id);
+  }
+  let request;
+  try {
+    request = clearingRequest(row);
+  } catch (err) {
+    db.prepare("UPDATE reia_sap_documents SET clear_status = 'FAILED', clear_message = ?, updated_at = datetime('now') WHERE id = ?").run(err.message, id);
+    return getDocument(id);
+  }
+  const taken = db.prepare(`
+    UPDATE reia_sap_documents SET clear_status = 'SENDING', clear_message = ?, clear_request_json = ?, clear_sent_at = datetime('now'), updated_at = datetime('now')
+    WHERE id = ? AND status = 'POSTED' AND (clear_status IN (${CLEARABLE.map(() => '?').join(',')}) OR (clear_status = 'SENDING' AND clear_sent_at <= datetime('now', ?)))
+  `).run(CLEAR_SENDING, JSON.stringify(request), id, ...CLEARABLE, `-${IN_FLIGHT_SECONDS} seconds`).changes;
+  if (!taken) throw bad(`${row.ref_no}'s clearing is being sent by someone else just now`, 409);
+  const settle = (status, message, response) => db.prepare(`
+    UPDATE reia_sap_documents SET clear_status = ?, clear_message = ?, clear_response_json = COALESCE(?, clear_response_json), updated_at = datetime('now')
+    WHERE id = ? AND clear_status = 'SENDING'
+  `).run(status, message, response ? JSON.stringify(response) : null, id);
+
+  let answer;
+  try {
+    answer = await clearDocuments(request);
+  } catch (err) {
+    if (err.notConfigured) settle('PENDING', `${NOT_CONNECTED}: clear it in SAP by hand and record the clearing doc no.`, null);
+    else if (err.noAnswer) settle('UNKNOWN', `${err.message}. SAP may have cleared it: send the clearing again (SAP will not clear twice; it answers with the document it holds), or record its clearing doc no.`, err.response || null);
+    else settle('FAILED', err.message, null);
+    return getDocument(id);
+  }
+  if (!answer.ok) {
+    settle('FAILED', `SAP refused the clearing: ${answer.messages || 'no message'}. The payment stays posted; clear it again, or in SAP by hand and record the clearing doc no.`, answer.response);
+    return getDocument(id);
+  }
+  db.prepare(`
+    UPDATE reia_sap_documents SET clear_status = 'CLEARED', clear_doc_no = ?, clear_fiscal_year = ?, clear_via = 'BAPI', clear_message = ?,
+           clear_response_json = ?, cleared_at = datetime('now'), updated_at = datetime('now')
+    WHERE id = ? AND clear_status = 'SENDING'
+  `).run(sapNo(answer.docNo), answer.fiscalYear || request.DOCUMENTHEADER.FISC_YEAR, answer.messages || null, JSON.stringify(answer.response), id);
+  return getDocument(id);
+}
+
+/** The checker sends a posted payment's clearing (again). */
+export async function clearPayment(id, user) {
+  const row = rawDoc(id);
+  mustClear(row);
+  notThePreparer(row, user, 'clears');
+  const cfg = bapiFor(row);
+  if (!cfg.ready) {
+    throw bad(`${cfg.message}${cfg.missing?.length && row.side === 'VENDOR' ? `: set ${cfg.missing.join(', ')} in backend/.env` : ''}; clear it in SAP by hand (F-44 / F-32) and record the clearing doc no.`, 400);
+  }
+  return clearNow(id);
+}
+
+/** The checker records the clearing SAP holds (F-44 / F-32 / F-53 by hand, or a clearing with no answer). */
+export function recordClearing(id, body, user) {
+  const row = rawDoc(id);
+  mustClear(row);
+  notThePreparer(row, user, 'records');
+  const typedNo = String(body.clear_doc_no || '').trim();
+  if (!/^[A-Za-z0-9]{1,10}$/.test(typedNo)) throw bad('Clearing doc no. is SAP\'s document number: letters and digits, at most 10');
+  const fy = body.clear_fiscal_year === undefined || body.clear_fiscal_year === '' || body.clear_fiscal_year === null
+    ? fiscalYearOf(todayIst()) : String(body.clear_fiscal_year).trim();
+  if (!/^\d{4}$/.test(fy)) throw bad('Fiscal year is four digits, e.g. 2026');
+  const changed = db.prepare(`
+    UPDATE reia_sap_documents SET clear_status = 'CLEARED', clear_doc_no = ?, clear_fiscal_year = ?, clear_via = 'MANUAL', clear_message = ?,
+           cleared_at = datetime('now'), updated_at = datetime('now')
+    WHERE id = ? AND status = 'POSTED' AND clear_status <> 'CLEARED' AND (clear_status <> 'SENDING' OR clear_sent_at <= datetime('now', ?))
+  `).run(sapNo(typedNo), fy, `Clearing doc no. recorded by ${user?.name || 'the checker'}`, id, `-${IN_FLIGHT_SECONDS} seconds`).changes;
+  if (!changed) throw bad(`${row.ref_no} was cleared or sent for clearing by someone else just now`, 409);
   return getDocument(id);
 }
 
