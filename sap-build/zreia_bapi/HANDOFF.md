@@ -35,6 +35,18 @@ posted through it yet: the test calls came from `call.mjs` on the SAP PC.
 | TR **EDSK936182** (task EDSK936183) | EDS | Holds only the 2 objects above. Released 7-Dec, export RC 0, imported to EDQ by Basis |
 | TR **EDSK936196** (task EDSK936197) | EDS | Fix of method DO_CLEAR (case 7 bug, see RESULTS.md). Released 7-Dec 14:40, RC 0. Imported into EDQ 7-Dec; case 7 passed after it. Production needs both TRs, in this order |
 
+**Production move (list for Basis, in this order; nothing created or
+released for it yet):**
+
+1. EDSK936182 (wrapper class + SICF node), then activate the SICF node
+   `/default_host/sap/bc/zreia_bapi` (it arrives inactive, as in EDQ)
+2. EDSK936196 (DO_CLEAR fix)
+3. EDSK936102 (ZCB_MASTER_SRV, vendor/customer name check; **not released
+   yet**), then register ZCB_MASTER_SRV in `/IWFND/MAINT_SERVICE`. EDQ 900
+   has it neither: `$metadata` answers 403 /IWFND/MED/170 "No service found"
+   (7-Dec). Until then the portal falls back to EDS 300 and shows an amber
+   caution instead of a red error (dc3a555, checked on the SAP PC).
+
 - **Do not confuse it with EDSK936162**, the user's own Medical Card
   customizing request. It was misread once and caught in SE09.
 - The node came into EDQ **inactive**, which gave a 403. It was activated in
