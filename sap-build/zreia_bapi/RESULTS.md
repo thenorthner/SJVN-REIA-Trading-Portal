@@ -127,8 +127,11 @@ With rebate or LPS the two items do not net to zero: then `NEW_ITEM` is the
 difference, or the rebate/LPS lines must be on the payment document so that
 it nets.
 
-SDOC/000006 (1500005286) and 100022032 are still open in EDQ; they can be
-cleared the same way (needs the user's OK).
+With the user's OK, the portal's payment was then cleared the same way by
+hand (`tests/07c-clear-portal-payment.json`, ref SDOC202627000006C):
+**0100022033**; FBL1N shows 100022032 −1,298 and 1500005286 +1,298 both
+cleared by 100022033. So the portal flow, plus this one call, leaves SAP and
+the portal in step (outstanding 0 on both).
 
 ## Idea: TDS amount in the wrapper's answer (not built)
 
