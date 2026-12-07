@@ -15,7 +15,9 @@
  * Configured from the environment only (backend/.env):
  *   SAP_BAPI_ENABLED   true to call SAP at all
  *   SAP_BAPI_URL       the wrapper's root
- *   SAP_USER / SAP_PASSWORD / SAP_CLIENT, shared with services/sapOdata.js
+ *   SAP_BAPI_USER / SAP_BAPI_PASSWORD / SAP_BAPI_CLIENT, the BAPI system's
+ *                      own login; each falls back to SAP_USER / SAP_PASSWORD /
+ *                      SAP_CLIENT (shared with services/sapOdata.js)
  *   SAP_BAPI_DOC_TYPES optional JSON overriding the SAP document types
  *   SAP_BAPI_POSTING   optional JSON of the account assignments SAP wants on
  *                      each line (cost centre, business place, TDS), see bapiPosting()
@@ -38,17 +40,23 @@ const DEFAULT_DOC_TYPES = {
   PAYMENT: { VENDOR: 'KZ', CUSTOMER: 'DZ' },
 };
 
+// The BAPI service runs in its own system and client (EDQ 900 for testing),
+// while SAP_USER / SAP_PASSWORD / SAP_CLIENT drive the OData services on EDS.
+// SAP_BAPI_USER / SAP_BAPI_PASSWORD / SAP_BAPI_CLIENT set the BAPI's own;
+// each one left out falls back to the shared value.
+const own = (bapiVar, sharedVar) => String(process.env[bapiVar] || process.env[sharedVar] || '');
+
 export function bapiConfig() {
   const url = String(process.env.SAP_BAPI_URL || '').trim().replace(/\/+$/, '');
-  const user = String(process.env.SAP_USER || '').trim();
-  const password = String(process.env.SAP_PASSWORD || '');
-  const client = String(process.env.SAP_CLIENT || '').trim();
+  const user = own('SAP_BAPI_USER', 'SAP_USER').trim();
+  const password = own('SAP_BAPI_PASSWORD', 'SAP_PASSWORD');
+  const client = own('SAP_BAPI_CLIENT', 'SAP_CLIENT').trim();
   const enabled = String(process.env.SAP_BAPI_ENABLED || '').toLowerCase() === 'true';
   const missing = [];
   if (!enabled) missing.push('SAP_BAPI_ENABLED=true');
   if (!url) missing.push('SAP_BAPI_URL');
-  if (!user) missing.push('SAP_USER');
-  if (!password) missing.push('SAP_PASSWORD');
+  if (!user) missing.push('SAP_BAPI_USER (or SAP_USER)');
+  if (!password) missing.push('SAP_BAPI_PASSWORD (or SAP_PASSWORD)');
   return { url, user, password, client, ready: missing.length === 0, missing };
 }
 

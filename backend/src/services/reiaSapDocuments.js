@@ -44,6 +44,16 @@ const KIND_LABEL = {
   BILL: 'bill', DEBIT_NOTE: 'debit note', CREDIT_NOTE: 'credit note', ADJUSTMENT: 'adjustment', PAYMENT: 'payment',
 };
 const NOT_CONNECTED = 'SAP BAPI not connected — no document number yet';
+// Customer (DISCOM) postings come later (SAP team, 4-Dec-2026): until
+// SAP_BAPI_CUSTOMER=true a customer row is approved here and never sent.
+const CUSTOMER_LATER = 'Customer postings through the BAPI are not open yet (SAP team, 4-Dec-2026) — no document number yet';
+const customerOpen = () => String(process.env.SAP_BAPI_CUSTOMER || '').toLowerCase() === 'true';
+/** Whether this row may go through the BAPI now: configured, and its side open. */
+function bapiFor(row) {
+  const cfg = bapiConfig();
+  if (row.side === 'CUSTOMER' && !customerOpen()) return { ...cfg, ready: false, message: CUSTOMER_LATER };
+  return { ...cfg, message: NOT_CONNECTED };
+}
 // Written on a row the moment it goes to SAP, and replaced by SAP's answer.
 const SENDING = 'Sending to SAP; no answer recorded yet';
 // How long a row may still be waiting on its BAPI call: the call's own limit and a margin.
@@ -128,7 +138,7 @@ export function sapConfigView() {
   const vb = vendBillConfig();
   const master = sapConfig('MASTER');
   return {
-    bapi: { ready, missing },
+    bapi: { ready, missing, customer: customerOpen() },
     vend_bill: { ready: vb.ready, missing: vb.missing },
     master: { ready: master.ready, missing: master.missing },
     gl_map: glMapRows(), doc_types: docTypes(), posting: bapiPosting(), recon: { ...RECON, ...reconFromMap() },
@@ -712,7 +722,7 @@ export function bapiRequest(row, plan) {
     DOC_TYPE: docTypeFor(row.doc_kind, row.side),
     REF_DOC_NO: sapRef(row.ref_no),
     HEADER_TXT: `REIA ${KIND_LABEL[row.doc_kind]}`.slice(0, 25),
-    USERNAME: String(process.env.SAP_USER || '').slice(0, 12),
+    USERNAME: bapiConfig().user.slice(0, 12),
   };
   const item = (l) => pad10(l.item_no);
   const text = (l) => String(l.text || '').slice(0, 50);
@@ -737,6 +747,10 @@ export function bapiRequest(row, plan) {
   if (posting.tds && ['BILL', 'DEBIT_NOTE'].includes(row.doc_kind) && row.side === 'VENDOR' && vendorLine) {
     accounts.ACCOUNTWT = [{ ITEMNO_ACC: item(vendorLine), ...posting.tds, BAS_AMT_TC: money(vendorLine.amount) }];
   }
+  // Only the structures this document uses: a vendor's posting carries no
+  // ACCOUNTRECEIVABLE (SAP team, 4-Dec-2026: DOCUMENTHEADER, ACCOUNTGL,
+  // ACCOUNTPAYABLE, ACCOUNTWT, CURRENCYAMOUNT).
+  for (const k of ['ACCOUNTGL', 'ACCOUNTPAYABLE', 'ACCOUNTRECEIVABLE']) if (!accounts[k].length) delete accounts[k];
   if (row.doc_kind !== 'ADJUSTMENT') return { DOCUMENTHEADER: header, ...accounts };
   // An adjustment clears the two open items and leaves one for the revised amount.
   const [bill, note] = plan.sources;
@@ -815,14 +829,14 @@ export async function approveDocument(id, user) {
   const row = rawDoc(id);
   mustBe(row, ['DRAFT'], 'approved');
   notThePreparer(row, user, 'approves');
-  const cfg = bapiConfig();
+  const cfg = bapiFor(row);
   const plan = db.transaction(() => {
     const p = recheck(row);
     const changed = db.prepare(`
       UPDATE reia_sap_documents SET status = ?, sap_message = ?, approved_by = ?, approved_by_id = ?, approved_at = datetime('now'),
              updated_at = datetime('now')
       WHERE id = ? AND status = 'DRAFT'
-    `).run(cfg.ready ? 'UNKNOWN' : 'APPROVED', cfg.ready ? SENDING : NOT_CONNECTED,
+    `).run(cfg.ready ? 'UNKNOWN' : 'APPROVED', cfg.ready ? SENDING : cfg.message,
       user?.name || null, user?.id || null, id).changes;
     if (!changed) throw bad(`${row.ref_no} was approved by someone else just now`, 409);
     return p;
@@ -836,7 +850,10 @@ export async function sendDocument(id, user) {
   const row = rawDoc(id);
   mustBe(row, ['APPROVED', 'FAILED'], 'sent');
   notThePreparer(row, user, 'sends');
-  const cfg = bapiConfig();
+  const cfg = bapiFor(row);
+  if (!cfg.ready && row.side === 'CUSTOMER' && !customerOpen()) {
+    throw bad(`${CUSTOMER_LATER}; record the SAP doc no. if it was posted in SAP by hand`, 400);
+  }
   if (!cfg.ready) throw bad(`${NOT_CONNECTED}: set ${cfg.missing.join(', ')} in backend/.env, or record the SAP doc no. of a document posted in SAP by hand`, 400);
   const plan = db.transaction(() => {
     const p = recheck(row);

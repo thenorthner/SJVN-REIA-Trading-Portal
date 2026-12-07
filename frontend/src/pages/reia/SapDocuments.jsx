@@ -343,7 +343,9 @@ function RowActions({ row: r, user, can, onAct }) {
     out.push(<span key="own" style={muted}>prepared by you — the checker approves it</span>);
   }
   // Sending needs the BAPI; without it the row is recorded by hand instead.
-  if (can.check && can.sapReady && ['APPROVED', 'FAILED'].includes(r.status)) {
+  // Customer rows wait until the SAP team opens customer postings (4-Dec-2026).
+  const sideOpen = r.side !== 'CUSTOMER' || can.sapCustomer;
+  if (can.check && can.sapReady && sideOpen && ['APPROVED', 'FAILED'].includes(r.status)) {
     out.push(<button key="send" type="button" className="btn" onClick={() => onAct('send', r)}>Send to SAP</button>);
   }
   if (can.check && ['APPROVED', 'FAILED', 'UNKNOWN'].includes(r.status)) {
@@ -993,6 +995,7 @@ export default function SapDocuments() {
     // The bank section prepares payments too (design §2).
     pay: actsAs(user, [...ROLE_GROUPS.REIA_MAKE, 'FINANCE_USER']),
     sapReady: !!config?.bapi?.ready,
+    sapCustomer: !!config?.bapi?.customer,
     vendBillReady: !!config?.vend_bill?.ready,
     masterReady: !!config?.master?.ready,
   };

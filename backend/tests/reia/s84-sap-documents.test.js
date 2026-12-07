@@ -14,7 +14,7 @@ import { scrub } from '../../src/services/reiaBeta.js';
 // register keeps what is open on each SAP document.
 
 const API = '/api/reia-sap-docs';
-const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT', 'SAP_BAPI_POSTING'];
+const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT', 'SAP_BAPI_POSTING', 'SAP_BAPI_CUSTOMER', 'SAP_BAPI_USER', 'SAP_BAPI_PASSWORD', 'SAP_BAPI_CLIENT'];
 const PAST = '2026-06-10';
 
 let maker; let checker; let contract;
@@ -316,6 +316,21 @@ describe('through the BAPI', () => {
     expect(detail.body.sap_response.OBJ_KEY).toBe('510000077710002026');
   });
 
+  it('logs in to the BAPI system with its own client, user and password, leaving the OData login alone', async () => {
+    bapiOn();
+    Object.assign(process.env, { SAP_BAPI_CLIENT: '900', SAP_BAPI_USER: 'BAPIUSER', SAP_BAPI_PASSWORD: 'bapi-pw' });
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000500010002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    expect((await act(d.id, 'approve')).body.status).toBe('POSTED');
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://sap.test/bapi/AccDocumentPost?sap-client=900');
+    expect(init.headers.Authorization).toBe(`Basic ${Buffer.from('BAPIUSER:bapi-pw').toString('base64')}`);
+    expect(JSON.parse(init.body).DOCUMENTHEADER.USERNAME).toBe('BAPIUSER');
+    // The shared settings the OData services use are untouched.
+    expect(process.env.SAP_CLIENT).toBe('200');
+  });
+
   it('carries the cost centre, business place, section code and TDS of SAP_BAPI_POSTING, as the FB60 test did', async () => {
     bapiOn();
     process.env.SAP_BAPI_POSTING = JSON.stringify({
@@ -349,6 +364,7 @@ describe('through the BAPI', () => {
 
   it('sends no TDS on a customer\'s bill', async () => {
     bapiOn();
+    process.env.SAP_BAPI_CUSTOMER = 'true';
     process.env.SAP_BAPI_POSTING = JSON.stringify({ TDS: { WT_TYPE: 'CI', WT_CODE: 'CI' } });
     const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '510000077810002026' }));
     vi.stubGlobal('fetch', fetchMock);
@@ -356,6 +372,52 @@ describe('through the BAPI', () => {
     expect(d.status, JSON.stringify(d.body)).toBe(201);
     await act(d.body.id, 'approve');
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty('ACCOUNTWT');
+  });
+
+  // SAP team's answers of 4-Dec-2026: vendor postings first, with these values.
+  const CONFIRMED = {
+    BUS_ACT: 'RFBU', COSTCENTER: { PURCHASE: '1001000000' },
+    VENDOR: { BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' }, TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' },
+  };
+
+  it('sends a vendor bill with the values the SAP team confirmed, and only the vendor structures', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = JSON.stringify(CONFIRMED);
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000400010002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    await act(d.id, 'approve');
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(Object.keys(sent).sort()).toEqual(['ACCOUNTGL', 'ACCOUNTPAYABLE', 'ACCOUNTWT', 'CURRENCYAMOUNT', 'DOCUMENTHEADER']);
+    expect(sent.ACCOUNTGL[0]).toMatchObject({ GL_ACCOUNT: '0000562401', PLANT: '1040', COSTCENTER: '1001000000' });
+    expect(sent.ACCOUNTPAYABLE[0]).toMatchObject({ BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' });
+    expect(sent.ACCOUNTWT[0]).toMatchObject({ WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 100000 });
+  });
+
+  it('keeps a customer row out of the BAPI until customer postings open (SAP team, 4-Dec-2026)', async () => {
+    bapiOn();
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '510000079910002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyerBill().id, posting_date: PAST });
+    const a = await act(d.body.id, 'approve');
+    expect(a.status).toBe(200);
+    expect(a.body).toMatchObject({ status: 'APPROVED', sap_doc_no: null });
+    expect(a.body.sap_message).toMatch(/Customer postings/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const s = await act(d.body.id, 'send');
+    expect(s.status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const cfg = await request(app).get(`${API}/config`).set(auth(checker));
+    expect(cfg.body.bapi.customer).toBe(false);
+    // Recorded by hand still works, for one posted in SAP directly.
+    const r = await act(d.body.id, 'record', { sap_doc_no: '1400000999', posting_date: PAST, document_date: a.body.document_date });
+    expect(r.body.status).toBe('POSTED');
+    // Once opened, it goes.
+    process.env.SAP_BAPI_CUSTOMER = 'true';
+    const d2 = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyerBill().id, posting_date: PAST });
+    const a2 = await act(d2.body.id, 'approve');
+    expect(a2.body.status).toBe('POSTED');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('a RETURN of type E fails the row with SAP\'s message, and it may be sent again', async () => {
@@ -631,6 +693,7 @@ describe('TDS SAP deducted on a vendor bill', () => {
     expect(plain.tds_status).toBe(null);
     expect((await act(plain.id, 'tds', { tds_amount: '0' })).body.error).toMatch(/without a TDS line/);
     process.env.SAP_BAPI_POSTING = TDS;
+    process.env.SAP_BAPI_CUSTOMER = 'true'; // a customer bill that SAP did post
     const c = await post({ doc_kind: 'BILL', side: 'CUSTOMER', party_no: '200111', invoice_id: buyerBill().id, posting_date: PAST });
     const cust = await act(c.body.id, 'approve');
     expect(cust.body.tds_status).toBe(null);
