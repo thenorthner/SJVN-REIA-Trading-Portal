@@ -91,6 +91,7 @@ How the wrapper behaves (matches the contract in `sapBapi.js`):
 
 | 7 re-send | Same JSON | W "Already posted as 0100022030", no second document |
 | 8b + 7b | Payment 1500005285 (₹800) against 0100022030, then net-zero Clearing | **0100022031** cleared both: BAPI payment + Clearing call clears the invoice |
+| a66ae53 | Portal: bill SDOC/000007 1900003334 (TDS 1.00), payment SDOC/000008 1500005287, automatic Clearing | **0100022034** cleared both; row shows "Cleared in SAP" |
 
 Portal screen flow, done 7-Dec (details in RESULTS.md, "Portal screen flow"),
 with the local test DB GL map PURCHASE→761001 (put back to 562401 after):
@@ -119,14 +120,15 @@ payment SDOC/000006 → 1500005286. **The payment leaves 100022032 and
 5. `CLEARING[].AMT_DOCCUR` must equal what SAP holds open. For a bill with
    TDS that is the net amount, or the wrapper refuses.
 
-6. **TDS is rounded up to the whole rupee** by SAP; take the TDS amount from SAP, don't compute it.
+6. **TDS is rounded to the nearest whole rupee** by SAP (0.50 → 1, 1.50 → 2, 1.20 → 1); take the TDS amount from SAP, don't compute it.
 7. **A KZ payment leaves invoice and payment open**; clearing them needs a separate clearing step.
 
 ## What the Mac must change in the portal (from the 7-Dec tests)
 
-1. After a PAYMENT posts, send a second `Clearing` call (against doc +
-   payment, `NEW_ITEM` 0) so SAP clears the invoice; tested in 7b. Until then
-   the portal says outstanding 0 while SAP holds both items open.
+1. ~~After a PAYMENT posts, send a second `Clearing` call~~ **Done in a66ae53
+   and passed in EDQ 900**: SDOC/000008 payment 1500005287 cleared bill
+   1900003334 at once as 0100022034 (RESULTS.md, "Portal payment with
+   automatic clearing"). Record 0100022033 on the old SDOC/000006 by hand.
 2. The vendor/customer name check (`sap-party`) reads EDS 300 while postings
    go to EDQ 900: point it at the posting system (or a client setting of its own).
 3. Optional: use `WT_AMOUNT` from the wrapper if it is built (RESULTS.md, idea).

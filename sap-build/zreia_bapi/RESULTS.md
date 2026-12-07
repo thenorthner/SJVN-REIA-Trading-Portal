@@ -66,7 +66,7 @@ After the case 7 retest, open: 100022030 −800, 1700000708 −499,
 
 - GL 562401 (the portal's PURCHASE GL from TMG ZREIA_GL_MAP) is not a cost element in controlling area 1000 in EDQ, so a GL line with a cost centre is refused. FICO must create the cost element (KA01, or "cost element category" in the S/4 GL master FS00) before the portal can post bills to that GL. The tests use GL 761001, the SAP team's own test GL.
 - TDS Q4 works as sent (no need for CI). SAP charged 0.1% on the whole base of this test bill. Whether the 50-lakh threshold is applied (tax only on the part above it) depends on the vendor's withholding-tax master and SAP's threshold settings, not on the portal: SAP team to confirm with a bill that crosses 50 lakh.
-- TDS is rounded **up** to the whole rupee (₹0.50 on a ₹500 debit note became ₹1.00). The portal should take the TDS amount from SAP (FB03), not compute it.
+- TDS is rounded to the **nearest** whole rupee, half up (₹0.50 → ₹1, ₹1.50 → ₹2, but ₹1.20 → ₹1 on SDOC/000007). The portal should take the TDS amount from SAP (FB03 / FBL1N), not compute it.
 - A BAPI payment (KZ) leaves both the invoice and the payment open in FBL1N. Clearing them needs F-44 / FB05 or a clearing call afterwards; not built yet, by decision.
 - The open vendor item is net of TDS (999 here), which matches the portal's ad99dff fix (pay what SAP holds open).
 - In the FB05 clearing document the new open vendor item has **no profit centre** (FB05's screen has no PRCTR field, so the wrapper no longer sends it), while the clearing line got 1040. If FICO needs PC 1040 on that open item, it must come from SAP derivation (substitution / document splitting), not from the portal: SAP team to confirm.
@@ -146,3 +146,33 @@ The wrapper could return it:
 - Size: one small private method (~30 lines) + one field in `ty_answer`, in
   `do_post` only. New EDS TR and import. On the portal (Mac): when
   `WT_AMOUNT` is present, record the TDS at once instead of PENDING.
+
+## Portal payment with automatic clearing (commit a66ae53), EDQ 900, 7-Dec-2026
+
+The Mac's a66ae53 was pulled on the SAP PC; the backend restart added the
+`clear_*` columns (old payment SDOC/000006 came up as clear_status PENDING,
+although it was cleared by hand as 0100022033: left alone). Local test DB,
+TMG PURCHASE set to 761001 for the test and back to 562401 after. Each Approve
+was pressed by the checker (Meera) after the user's OK.
+
+| Step | Portal row | SAP | Check |
+|---|---|---|---|
+| Bill ₹1,200, vendor 1008239 (portal bill INV-PPA/2026/1001, amount typed) | SDOC/2026-27/000007 | **1900003334** (KR), Q4 TDS | FBL1N: vendor item **−1,199** open, so TDS was **₹1.00** (0.1% of 1,200 = 1.20, rounded to nearest, not up). "Record TDS" 1 → open 1,199 |
+| Payment ₹1,199 against 1900003334 | SDOC/2026-27/000008 | **1500005287** (KZ, bank GL 240312) | Approve answered "SAP document 1500005287 (FY 2026). SAP cleared it against 1900003334 as 100022034." |
+| Automatic Clearing (AB, ref SDCL202627000008, NEW_ITEM 0) | same row | **0100022034** | Row shows "Cleared in SAP: 100022034", clear_status CLEARED, clear_via BAPI, RETURN S F5 312. Bill row outstanding 0 |
+
+FBL1N (vendor 1008239, all items) after: 1900003334 −1,199 and 1500005287
++1,199 both green, clearing doc 100022034 (plus the two AB lines ±1,199 of
+0100022034). No "SAP refused" / "no answer", so the "Clear in SAP" retry
+(step 4) was not needed.
+
+Notes:
+
+- The portal stores the clearing number without the leading zero
+  (`100022034`), the same as for posted documents (`100022032`).
+- The sap-party check still says "Vendor 1008239 is not in SAP" when the
+  draft is made (it reads EDS 300; postings go to EDQ 900).
+- SDOC/000006 shows "Not cleared in SAP yet" with a "Clear in SAP" button.
+  It is cleared in SAP (0100022033). Use "Record clearing doc no." with
+  0100022033 / 2026 rather than "Clear in SAP" (FB05 would refuse: the items
+  are no longer open).
