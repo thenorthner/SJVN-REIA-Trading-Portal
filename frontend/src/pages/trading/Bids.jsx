@@ -520,8 +520,11 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
           </span>
         );
       }
+      // UAT is the exchange's test market: sent, but not a real order. On every tab.
+      if (r.status === 'SUBMITTED' && r.submission_mode === 'UAT') {
+        return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }} title={`Sent to IEX UAT, the exchange's test market. Transaction ${r.exchange_receipt_ref || '—'}.`}>Sent to IEX UAT (test)</span>;
+      }
       if (tab.short === 'RTM') {
-        if (r.status === 'SUBMITTED' && r.submission_mode === 'UAT') return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15 }} title={`Sent to IEX UAT, the exchange's test market. Transaction ${r.exchange_receipt_ref || '—'}.`}>Sent to IEX UAT (test)</span>;
         if (r.status === 'SUBMITTED') return <span style={{ color: 'var(--green-strong)', fontWeight: 'bold', fontSize: 15 }}>Submitted to Exchange</span>;
         if (r.status === 'PENDING') return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15 }}>Pending Gateway</span>;
         if (r.status === 'REJECTED') return <span style={{ color: 'var(--red-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }} title={r.rejection_reason || 'No rejection reason recorded'}>Rejected by Exchange</span>;
