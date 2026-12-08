@@ -81,7 +81,7 @@ export function describe(status, body, raw) {
   return lists.length ? lists.map(([k, v]) => `${k}: ${v.length}`).join(', ') : `object: ${Object.keys(body).slice(0, 5).join(', ')}`;
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const flags = {};
   for (const a of argv) {
     const m = /^--([a-z]+)(?:=(.*))?$/.exec(a);
@@ -91,7 +91,7 @@ function parseArgs(argv) {
   return flags;
 }
 
-function readEnv(flags) {
+export function readEnv(flags) {
   const found = (flags.env ? [String(flags.env)] : ['.env', 'backend/.env', '../backend/.env']).map((p) => resolve(p)).find(existsSync);
   const file = {};
   if (found) {
@@ -160,7 +160,7 @@ async function main() {
       if (pass === 1) {
         await get('businessconfig');
         await get('assets', 'master/assets');
-        await get('products', 'master/products');
+        await get('products', product === 'RTM' ? 'products' : 'master/products'); // RTM has no master/ here
       }
       // Retried on every pass until it answers: without our areas there is no
       // schedule report, and that is the thing this window is for.

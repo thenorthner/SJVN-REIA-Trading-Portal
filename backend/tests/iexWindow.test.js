@@ -143,10 +143,33 @@ describe('matching a cleared schedule to a bid', () => {
     expect((await getTradeResult(bid({ contract_id: contract('IEXNDMC123', 'Seller') }))).message).toMatch(/not one of ours/);
   });
 
-  it('refuses a clearing larger than the bid, or on the other side of it', async () => {
+  it('refuses a clearing larger than the bid', async () => {
     exchange({ north: NORTH_SELLS });
     expect((await getTradeResult(bid({ blocks: [{ time_block: '12:30-12:45', quantum_mw: 0.4 }] }))).message).toMatch(/more than this bid/);
-    expect((await getTradeResult(bid({ bid_type: 'BUY' }))).message).toMatch(/sold in/);
+  });
+
+  // IEX, 04-12-2026: the schedule report gives a sell as a positive quantity, so
+  // one portfolio's buy and sell in the same block cannot be told apart.
+  it('refuses to split a portfolio that bid both sides over the same time', async () => {
+    exchange({ north: area('N2', [period('12:30', '12:45', 450000, [{ PortfolioId: NORTH, Quantity: 100 }])]) });
+    const client = newId('TC');
+    db.prepare("INSERT INTO trading_clients (id, name, client_type) VALUES (?, 'Both Sides Test', 'DISCOM')").run(client);
+    const other = newId('BID');
+    db.prepare(`INSERT INTO bids (id, client_id, exchange, product, bid_date, delivery_date, quantum_mw, price_per_unit, contract_id, bid_type, status)
+      VALUES (?, ?, 'IEX', 'RTM', ?, ?, 1, 4, ?, 'BUY', 'SUBMITTED')`).run(other, client, DATE, DATE, contract(NORTH, 'Buyer'));
+    db.prepare("INSERT INTO bid_blocks (id, bid_id, time_block, quantum_mw) VALUES (?, ?, '12:30-12:45', 1)").run(newId('BB'), other);
+    try {
+      const r = await getTradeResult(bid({ blocks: [{ time_block: '12:30-12:45', quantum_mw: 1 }] }));
+      expect(r.success).toBe(false);
+      expect(r.message).toMatch(/also has a buy bid over the same time/);
+      // A positive sell figure is read as cleared when nothing on the other side overlaps.
+      const ok = await getTradeResult(bid({ blocks: [{ time_block: '12:45-13:00', quantum_mw: 1 }] }));
+      expect(ok.success).toBe(true);
+    } finally {
+      db.prepare('DELETE FROM bid_blocks WHERE bid_id = ?').run(other);
+      db.prepare('DELETE FROM bids WHERE id = ?').run(other);
+      db.prepare('DELETE FROM trading_clients WHERE id = ?').run(client);
+    }
   });
 
   it('does not read a refused area as a day we cleared nothing', async () => {
@@ -251,14 +274,16 @@ describe('the books a member verifies its own bids with', () => {
 });
 
 describe('the market timetable', () => {
-  it('gives both readings of the clock, and keeps a code it does not know', async () => {
-    const at = EPOCH + 12 * 3600;
+  // Shaped on 7-Dec Alpha: RTM session 25 (delivery 12:00) came as 10:45-11:00,
+  // and a bid at 11:00:53 IST was refused as closed. The clock as sent is IST.
+  it('reads the clock as sent as Indian time, and keeps a code it does not know', async () => {
+    const at = EPOCH + 10 * 3600 + 45 * 60;
     exchange({ extra: { '/markettimedetails/': { MarketTimeDetails: [
       { DeliveryDate: EPOCH, TradingDate: EPOCH, StartTime: at, EndTime: at + 900, Session: 25, Market: 4, Status: 'N' },
       { DeliveryDate: EPOCH, Market: 9, Status: 'X' },
     ] } } });
     const { entries } = await fetchMarketTimes('RTM');
-    expect(entries[0]).toMatchObject({ market: 'RTM', session: 25, status: 'NOT_STARTED', start_as_sent: '2026-12-04 12:00', start_plus_0530: '2026-12-04 17:30' });
+    expect(entries[0]).toMatchObject({ market: 'RTM', session: 25, status: 'NOT_STARTED', start_as_sent: '2026-12-04 10:45', start_ist: '2026-12-04 10:45', end_ist: '2026-12-04 11:00', start_plus_0530: '2026-12-04 16:15' });
     expect(entries[1]).toMatchObject({ market: 9, status: 'X', start_as_sent: null });
   });
 });

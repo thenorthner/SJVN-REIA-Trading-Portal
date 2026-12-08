@@ -870,10 +870,13 @@ const clockOf = (epoch, offsetSeconds) => {
  * it: IEX confirmed the list on 01-12-2026 but said it can change with CERC
  * guidelines, and a dropped row reads like a market that is not open.
  *
- * The documents say only "time in seconds". Delivery dates count from UTC
- * midnight for an Indian day, so the times may be Indian wall-clock seconds
- * (read them as they are) or true instants (add 5:30). Both readings are given
- * until a window we have watched settles which one is right.
+ * StartTime and EndTime are seconds whose UTC clock reading IS Indian time,
+ * the way delivery dates count from UTC midnight for an Indian day. IEX wrote
+ * "UTC" on 04-12-2026, but the 7-Dec Alpha window settled it: RTM session 25
+ * (delivery 12:00) came as 10:45-11:00 and a bid sent at 11:00:53 IST was refused
+ * as "market already closed"; DAM came as 10:00-22:00, the portal's own closing
+ * countdown. Adding 5:30 would put that close at 16:30. So start_ist is the
+ * clock as sent; start_plus_0530 stays only as the rejected reading.
  */
 export async function fetchMarketTimes(product) {
   const cfg = getIexConfig();
@@ -894,6 +897,8 @@ export async function fetchMarketTimes(product) {
       end_epoch: r?.EndTime ?? null,
       start_as_sent: clockOf(r?.StartTime, 0),
       end_as_sent: clockOf(r?.EndTime, 0),
+      start_ist: clockOf(r?.StartTime, 0),
+      end_ist: clockOf(r?.EndTime, 0),
       start_plus_0530: clockOf(r?.StartTime, 19800),
       end_plus_0530: clockOf(r?.EndTime, 19800),
     }));
@@ -1183,6 +1188,29 @@ async function liveTradeResult(bid, cfg) {
     if (!known.includes(portfolio)) return failed(`Portfolio ${portfolio} is not one of ours at the exchange (${known.join(', ') || 'none listed'}). Correct it on the exchange contract.`);
   }
 
+  const side = String(bid.bid_type || contract?.side || '').toUpperCase();
+
+  // The schedule report gives a sell as a positive quantity, like a buy (IEX,
+  // 04-12-2026), so it cannot say which side a portfolio cleared. If the same
+  // portfolio also has a bid on the other side over any of our blocks, the
+  // report's figure could be either, and it is not ours to split.
+  if (side) {
+    const want = side.startsWith('BUY') ? 'SELL' : 'BUY';
+    const others = db.prepare(`
+      SELECT b.id, bb.time_block FROM bids b
+      JOIN bid_blocks bb ON bb.bid_id = b.id
+      LEFT JOIN exchange_contracts c ON c.id = b.contract_id
+      WHERE b.id <> ? AND b.product = ? AND b.delivery_date = ? AND c.portfolio_id = ?
+        AND UPPER(COALESCE(b.bid_type, c.side, '')) LIKE ?
+        AND b.status IN ('SUBMITTED','CLEARED','PARTIALLY_CLEARED')`)
+      .all(bid.id ?? '', product, date, portfolio, `${want}%`);
+    const mineBlocks = new Set(ours.flatMap((o) => o.periods));
+    const clash = others.filter((o) => bidBlockPeriods(o.time_block, product).some((n) => mineBlocks.has(n)));
+    if (clash.length) {
+      return failed(`Portfolio ${portfolio} also has a ${want.toLowerCase()} bid over the same time (${[...new Set(clash.map((o) => o.time_block))].join(', ')}). The exchange's schedule report gives both sides as positive quantities, so it cannot be split between them; record the result by hand.`);
+    }
+  }
+
   // block number (1-96) -> what this portfolio cleared in it
   const cleared = new Map();
   for (const r of live.blocks) {
@@ -1195,7 +1223,6 @@ async function liveTradeResult(bid, cfg) {
     }
   }
 
-  const side = String(bid.bid_type || contract?.side || '').toUpperCase();
   const blocks = [];
   for (const { block, periods } of ours) {
     let mw = 0;
@@ -1208,10 +1235,9 @@ async function liveTradeResult(bid, cfg) {
         if (state.get(product === 'RTM' ? Math.ceil(n / 2) : null) === 'FINAL') continue;
         return failed(`The exchange has not published ${product} ${date} for ${block.time_block} yet. Publish info lists nothing for it.`);
       }
-      // The exchange writes a sell quantity as negative on a bid; whether the
-      // schedule report does the same is not documented, so a sell is read by
-      // size. A buy that comes back negative is the portfolio's other side.
-      if (side.startsWith('BUY') && hit.mw < 0) return failed(`Portfolio ${portfolio} sold in ${block.time_block}, but this is a buy bid. Record the result by hand.`);
+      // A sell is negative on a bid but positive in the schedule report (IEX,
+      // 04-12-2026), so the report's quantity is read by size. Which side it
+      // is comes from the bid; the other-side check above keeps that safe.
       mw += Math.abs(hit.mw);
       value += Math.abs(hit.mw) * hit.price;
     }

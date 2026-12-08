@@ -9,9 +9,11 @@
  * read from the server's environment only (IEX_CNS_API_TOKEN) — never from
  * Masters, never logged, never returned to the browser.
  *
- * Header name: the document says `Authentication: Bearer …`; the FO gateway
- * wanted `Authorization`. IEX_CNS_AUTH_HEADER picks one (default Authorization);
- * on a 401 with the default we retry once under `Authentication`.
+ * Header name: `Authorization: Bearer …`. The v2.0 document's `Authentication`
+ * was a typo (IEX, 04-12-2026). IEX_CNS_AUTH_HEADER can still override it.
+ * C&S identifies us by ParticipantId (N2DL0SJV0000); LoginUserId is sent too.
+ * The token is valid six months, renewed by mail; 4 requests a second, shared
+ * with the FO gate. To revoke or replace it: Kunal Bhat / Kapil Saini, IEX.
  */
 import { getIexConfig, awaitRequestSlot } from './iexService.js';
 
@@ -57,7 +59,7 @@ export function cnsConfig() {
     loginUserId: process.env.IEX_CNS_LOGIN_USER_ID || cfg.loginUserId,
     participantId: process.env.IEX_CNS_PARTICIPANT_ID || cfg.participantId,
     portfolioId: process.env.IEX_CNS_PORTFOLIO_ID || 'ALL',
-    token, header, headerFixed: !!process.env.IEX_CNS_AUTH_HEADER,
+    token, header,
   };
 }
 
@@ -127,7 +129,6 @@ export async function fetchCnsReport(report, params = {}) {
   let res; let body;
   try {
     ({ res, body } = await call(c.header));
-    if (res.status === 401 && !c.headerFixed && c.header === 'Authorization') ({ res, body } = await call('Authentication'));
   } catch (err) {
     return { ok: false, mode: 'IEX', report, error: `Could not reach IEX C&S: ${err.message}` };
   }

@@ -48,15 +48,13 @@ describe('IEX C&S client', () => {
     expect(init.headers.ParticipantId).toBe('P1');
   });
 
-  it('retries once under Authentication when Authorization gets a 401', async () => {
-    const f = vi.fn()
-      .mockResolvedValueOnce(ok({ message: 'no' }, 401))
-      .mockResolvedValueOnce(ok({ DMS: [] }));
+  it('does not retry under Authentication on a 401 (IEX: that name was a typo)', async () => {
+    const f = vi.fn().mockResolvedValue(ok({ message: 'no' }, 401));
     global.fetch = f;
     const r = await fetchCnsReport('margin', { from: '2026-12-01' });
-    expect(r.ok).toBe(true);
-    expect(f.mock.calls[1][1].headers.Authentication).toBe('Bearer tok-test');
-    expect(f.mock.calls[1][1].headers.Authorization).toBeUndefined();
+    expect(r.ok).toBe(false);
+    expect(f).toHaveBeenCalledTimes(1);
+    expect(f.mock.calls[0][1].headers.Authorization).toBe('Bearer tok-test');
   });
 
   it('stays in STUB without a token and never calls IEX', async () => {
