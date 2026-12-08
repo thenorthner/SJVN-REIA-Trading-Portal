@@ -41,11 +41,25 @@ released for it yet):**
 1. EDSK936182 (wrapper class + SICF node), then activate the SICF node
    `/default_host/sap/bc/zreia_bapi` (it arrives inactive, as in EDQ)
 2. EDSK936196 (DO_CLEAR fix)
-3. EDSK936102 (ZCB_MASTER_SRV, vendor/customer name check; **not released
-   yet**), then register ZCB_MASTER_SRV in `/IWFND/MAINT_SERVICE`. EDQ 900
-   has it neither: `$metadata` answers 403 /IWFND/MED/170 "No service found"
-   (7-Dec). Until then the portal falls back to EDS 300 and shows an amber
-   caution instead of a red error (dc3a555, checked on the SAP PC).
+3. EDSK936102 (ZCB_MASTER_SRV, vendor/customer name check: SEGW project,
+   MPC/DPC classes, IWMO/IWSV/IWOM/IWSG, SICF node, 12 objects; task
+   EDSK936103), then EDSK936112 (customizing, client 300: only
+   `/IWFND/V_MGDEAM`, the service's system alias LOCAL; task EDSK936113).
+   **Both released 7-Dec 18:30, export RC 0** (EDSK936102 had to be released
+   from client 200, where it was made). After the import, check
+   `/IWFND/MAINT_SERVICE` in EDQ 900: ZCB_MASTER_SRV active with alias
+   LOCAL, and its SICF node active. Before the import EDQ 900 answered
+   `$metadata` with 403 /IWFND/MED/170 "No service found" (7-Dec), and the
+   portal falls back to EDS 300 with an amber caution (dc3a555).
+   **Imported into EDQ 900 on 8-Dec.** The service came in registered with
+   alias LOCAL but its ICF node (ODATA) inactive, so EDQ answered 404
+   "service is not available"; activated in `/IWFND/MAINT_SERVICE`
+   (ICF Node → Activate) with the user's OK. After that `$metadata` 200,
+   VendorSet('1008239') → "HIMANSHU .", KANGRA 176027, and an unknown number
+   404 "Vendor 9999991 not found". Portal draft screen (Maker): 1008239
+   shows "SAP: HIMANSHU ., KANGRA 176027" with no amber caution; 9999991
+   shows the red "is not in SAP (… client 900, where documents post)".
+   In production the same ICF activation step will be needed after the import.
 
 - **Do not confuse it with EDSK936162**, the user's own Medical Card
   customizing request. It was misread once and caught in SE09.
@@ -124,9 +138,13 @@ payment SDOC/000006 → 1500005286. **The payment leaves 100022032 and
    `SAP_BAPI_POSTING`. Profit centre on the vendor line stays 1040. On the GL
    line, SAP derives PC 1001 from the cost centre by itself.
 3. **TDS:** Q4 is accepted. On this small bill SAP took 0.1% of the whole
-   base. Whether only the part above 50 lakh is taxed depends on the vendor's
-   withholding-tax master and SAP's threshold settings, not on the portal.
-   The SAP team should confirm with a bill that crosses 50 lakh.
+   base. **Decision (user, 8-Dec): the 50-lakh 194Q threshold is validated
+   on the portal, not by SAP.** SAP only works out 0.1% of the base it is
+   given. The BAPI can take that base: `ACCOUNTWT` is structure BAPIACWT09
+   (seen in EDQ SE11, 8-Dec), which has `BAS_AMT_TC` (base in document
+   currency) and `BAS_AMT_IND` = `X` (base entered by hand). The wrapper
+   passes `ACCOUNTWT` to the BAPI as it comes, so no SAP change is needed.
+   Not yet proven by a posting (see the Mac list, item 3).
 4. **The vendor's open item is net of TDS** (999), which agrees with portal
    commit ad99dff (pay what SAP holds open).
 5. `CLEARING[].AMT_DOCCUR` must equal what SAP holds open. For a bill with
@@ -143,7 +161,21 @@ payment SDOC/000006 → 1500005286. **The payment leaves 100022032 and
    automatic clearing"). Record 0100022033 on the old SDOC/000006 by hand.
 2. The vendor/customer name check (`sap-party`) reads EDS 300 while postings
    go to EDQ 900: point it at the posting system (or a client setting of its own).
-3. Optional: use `WT_AMOUNT` from the wrapper if it is built (RESULTS.md, idea).
+3. **50-lakh 194Q threshold on the portal** (user's decision, 8-Dec). Per
+   vendor (PAN) and financial year, keep the running purchase total; for each
+   bill or debit note send to SAP:
+   - total still at or below 50 lakh after this bill: **no `ACCOUNTWT` line**
+     (EDQ case 2 showed that a bill without it posts with no TDS);
+   - this bill crosses 50 lakh: `ACCOUNTWT` with `WT_TYPE`/`WT_CODE`,
+     `BAS_AMT_TC` = only the part above 50 lakh, `BAS_AMT_IND` = `X`;
+   - already above 50 lakh: `ACCOUNTWT` as today (SAP takes the whole base).
+   Send the base, not the TDS amount, so SAP keeps its own rounding (to the
+   nearest rupee). Open points: the opening FY total for each vendor
+   (purchases booked in SAP outside the portal also count), and what a credit
+   note does to the running total. Before going live, one EDQ test posting
+   with `BAS_AMT_TC` (with the user's OK) to see that Q4 accepts a base
+   entered by hand.
+4. Optional: use `WT_AMOUNT` from the wrapper if it is built (RESULTS.md, idea).
 
 ## Portal config on the SAP PC
 
