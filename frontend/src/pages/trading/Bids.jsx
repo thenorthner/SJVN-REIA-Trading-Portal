@@ -470,8 +470,12 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       load();
       // While the exchange API is not live nothing leaves the platform; say so
       // at the moment the desk would otherwise believe the exchange has the bid.
+      const warnings = (r?.submission?.warnings || []).filter(Boolean);
       if (r?.submission?.mode === 'STUB') {
         showAlert(`Not sent to the exchange — stub mode.\n\n${r.submission.message || 'The bid was recorded as submitted without contacting the exchange.'}`);
+      } else if (r?.submission?.mode === 'UAT' || warnings.length) {
+        // UAT is IEX's test market: the bid went, but it is not a real order.
+        showAlert([r.submission.message || 'Sent to the exchange.', ...warnings].join('\n\n'));
       } else {
         triggerUrjaCelebration({
           title: 'Bid submitted to the exchange',
@@ -517,6 +521,7 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
         );
       }
       if (tab.short === 'RTM') {
+        if (r.status === 'SUBMITTED' && r.submission_mode === 'UAT') return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15 }} title={`Sent to IEX UAT, the exchange's test market. Transaction ${r.exchange_receipt_ref || '—'}.`}>Sent to IEX UAT (test)</span>;
         if (r.status === 'SUBMITTED') return <span style={{ color: 'var(--green-strong)', fontWeight: 'bold', fontSize: 15 }}>Submitted to Exchange</span>;
         if (r.status === 'PENDING') return <span style={{ color: 'var(--amber-strong)', fontWeight: 'bold', fontSize: 15 }}>Pending Gateway</span>;
         if (r.status === 'REJECTED') return <span style={{ color: 'var(--red-strong)', fontWeight: 'bold', fontSize: 15, cursor: 'help' }} title={r.rejection_reason || 'No rejection reason recorded'}>Rejected by Exchange</span>;
@@ -591,7 +596,8 @@ export default function Bids({ product = 'DAM', externalView = null, onCreateClo
       'Rev No': Number(r.revision_no || 1),
       Blocks: (r.blocks || []).length,
       'Approval Status': r.approval_status || '',
-      'Exchange Status': r.status === 'SUBMITTED' && r.submission_mode === 'STUB' ? 'Not sent — stub' : (r.status || ''),
+      'Exchange Status': r.status === 'SUBMITTED' && r.submission_mode === 'STUB' ? 'Not sent — stub'
+        : r.status === 'SUBMITTED' && r.submission_mode === 'UAT' ? 'Sent to IEX UAT (test)' : (r.status || ''),
     }));
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(data), 'Bid History');

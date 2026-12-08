@@ -90,8 +90,10 @@
  * BID TICKS (IEX, 01-12-2026): a bid quantity carries at most one decimal and a
  * bid price none, in Rs/MWh — so at most three decimals in our Rs/kWh.
  *
- * NOT IMPLEMENTED: bid submission stays manual; ESCerts has no client. REC/EC
- * is a separate module, iexRecService.js.
+ * BID SUBMISSION (placeOrder) sends single bids for DAM, GDAM, HPDAM and RTM
+ * only when the server's IEX_ORDER_SUBMIT names the environment it is connected
+ * to (UAT or LIVE); otherwise nothing leaves the platform. ESCerts has no
+ * client. REC/EC is a separate module, iexRecService.js.
  */
 import db from '../db/index.js';
 import { getParam } from '../mastersService.js';
@@ -441,6 +443,10 @@ export async function getDecimals(product) {
     tradePrice: Number(asset.TradePriceDecimal) || Number(asset.OrderPriceDecimal) || 1,
     tradeQty: Number(asset.TradeQtyDecimal) || Number(asset.OrderQtyDecimal) || 1,
     assetId: asset.AssetId ?? null,
+    // The price band a bid's ladder must span (IEX refuses one that stops short
+    // of UpperDPR: HPDAM "Incorrect Higher Price", 7-Dec), in Rs/MWh.
+    lowerDpr: Number.isFinite(Number(asset.LowerDPR)) ? Number(asset.LowerDPR) : null,
+    upperDpr: Number.isFinite(Number(asset.UpperDPR)) && Number(asset.UpperDPR) > 0 ? Number(asset.UpperDPR) : null,
     source: 'ASSET_MASTER',
   };
   decimalsCache.set(product, result);
@@ -1261,25 +1267,294 @@ async function liveTradeResult(bid, cfg) {
   };
 }
 
+/* ------------------------------------------------------------ bid placement */
+
+/**
+ * Whether this server may send bids, and to which environment.
+ *
+ * From the environment only, never a masters screen: placing an order spends a
+ * member's money, so it is a decision taken on the server. IEX_ORDER_SUBMIT must
+ * name the environment the connection points at (UAT or LIVE); a server set to
+ * UAT whose IEX_ENVIRONMENT is later switched to LIVE sends nothing until the
+ * flag is changed too. Unset or "off": bids are not sent.
+ */
+export function orderSubmitMode(cfg = getIexConfig()) {
+  const want = String(process.env.IEX_ORDER_SUBMIT || 'off').trim().toUpperCase();
+  if (!cfg.live) return { send: false, mode: 'STUB', note: stubNote(cfg) };
+  if (want === 'OFF' || want === '') {
+    return { send: false, mode: 'OFF', note: 'Sending bids through the IEX API is switched off on this server (IEX_ORDER_SUBMIT). Place the bid on the IEX trading portal; its result is synced as usual.' };
+  }
+  if (want !== cfg.environment) {
+    return { send: false, mode: 'OFF', note: `IEX_ORDER_SUBMIT is ${want} but this server is connected to IEX ${cfg.environment}, so the bid was not sent. Both must name the same environment.` };
+  }
+  return { send: true, mode: cfg.environment };
+}
+
+/** Where a single bid is posted. DAM and GDAM take single bids on the OCF path (7-Dec). */
+export const orderPath = (product) => `${productPath(product)}/api/v2/singlebid${product === 'DAM' || product === 'GDAM' ? '/ocf' : ''}`;
+
+const periodId = (minutes) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+const near = (a, b) => Math.abs(a - b) < 1e-6;
+
+/**
+ * The price ladder for one block of a limit bid, in the exchange's scaled units.
+ *
+ * Our bid is one price and one quantity a block: a buy takes the quantity at
+ * any price up to its limit, a sell offers it at any price from its limit up.
+ * IEX reads a single bid as a curve joined point to point, which must run from
+ * the bottom of the band to the top (UpperDPR) or it is refused, so:
+ *   buy  q up to P, nothing from one rupee above:  (lo,q) (P,q) (P+1,0) (hi,0)
+ *   sell nothing up to one rupee below P, q from P: (lo,0) (P-1,0) (P,-q) (hi,-q)
+ * A limit at the edge of the band is the flat ladder that was placed on 7-Dec.
+ * A sell quantity is negative on a bid (IEX documents).
+ */
+export function orderLadder(side, { mw, priceRsMwh, lowerDpr = 0, upperDpr, qtyDec = 1, priceDec = 1 }) {
+  const q = Math.round(mw * qtyDec);
+  const lo = Math.round(lowerDpr * priceDec);
+  const hi = Math.round(upperDpr * priceDec);
+  const p = Math.round(priceRsMwh * priceDec);
+  const step = Math.max(1, Math.round(priceDec));
+  const pts = [];
+  if (side === 'B') {
+    if (p >= hi) pts.push([lo, q], [hi, q]);
+    else {
+      pts.push([lo, q]);
+      if (p > lo) pts.push([p, q]);
+      pts.push([p + step, 0]);
+      if (p + step < hi) pts.push([hi, 0]);
+    }
+  } else {
+    if (p <= lo) pts.push([lo, -q], [hi, -q]);
+    else {
+      pts.push([lo, 0]);
+      if (p - step > lo) pts.push([p - step, 0]);
+      pts.push([p, -q]);
+      if (p < hi) pts.push([hi, -q]);
+    }
+  }
+  return pts.map(([Price, Quantity]) => ({ Price, Quantity }));
+}
+
+/**
+ * Our bid's blocks as the exchange's 15-minute periods, each with its quantity
+ * and Rs/MWh price, or the reasons it cannot be sent as it stands. Checks the
+ * exchange's ticks (a quantity carries at most one decimal and a price none, in
+ * Rs/MWh; IEX 01-12-2026) and the price band.
+ */
+export function orderPeriods(product, blocks, { lowerDpr = 0, upperDpr } = {}) {
+  const errors = [];
+  const out = new Map();
+  for (const b of blocks || []) {
+    const label = b.time_block;
+    const periods = bidBlockPeriods(label, product);
+    if (!periods.length) { errors.push(`${label}: not a time the exchange can be sent (use HH:MM-HH:MM)`); continue; }
+    const mw = Number(b.quantum_mw);
+    const rsMwh = Number(b.price_per_unit) * 1000;
+    if (!(mw > 0)) { errors.push(`${label}: quantity must be above 0 MW`); continue; }
+    if (!near(Math.round(mw * 10) / 10, mw)) errors.push(`${label}: ${mw} MW has more than one decimal, which IEX does not take`);
+    if (!Number.isFinite(rsMwh) || rsMwh < 0) errors.push(`${label}: price is not a number`);
+    else if (!near(Math.round(rsMwh), rsMwh)) errors.push(`${label}: Rs ${b.price_per_unit}/kWh is not a whole Rs/MWh (IEX prices carry no decimals)`);
+    else if (upperDpr != null && (rsMwh < lowerDpr || rsMwh > upperDpr)) errors.push(`${label}: Rs ${Math.round(rsMwh)}/MWh is outside the exchange's band ${lowerDpr}-${upperDpr}`);
+    for (const n of periods) {
+      if (out.has(n)) errors.push(`${periodId((n - 1) * 15)}: in two of this bid's blocks`);
+      out.set(n, { n, mw: Math.round(mw * 10) / 10, rsMwh: Math.round(rsMwh) });
+    }
+  }
+  if (!out.size && !errors.length) errors.push('the bid has no blocks');
+  return { periods: [...out.values()].sort((a, c) => a.n - c.n), errors };
+}
+
+/**
+ * The POST body for one bid, per the four Front Office documents and as the
+ * 7-Dec UAT bids were accepted: header, then one row per 15-minute period with
+ * its own ladder. RTM groups the periods by half-hour session (12:00-12:30 is
+ * session 25). GDAM carries the side and the category in the header.
+ */
+export function buildOrderBody(product, side, o) {
+  const head = {
+    DeliveryDate: o.epoch, AssetId: o.assetId, BidAreaId: String(o.portfolio).slice(0, 2).toUpperCase(),
+    UserId: o.loginUserId, ParticipantId: o.participantId, PortfolioId: o.portfolio, InitiatedBy: o.loginUserId,
+  };
+  const rows = o.periods.map((p) => ({
+    n: p.n,
+    FromPeriodId: periodId((p.n - 1) * 15),
+    ToPeriodId: periodId(p.n * 15),
+    PQData: orderLadder(side, { mw: p.mw, priceRsMwh: p.rsMwh, lowerDpr: o.lowerDpr, upperDpr: o.upperDpr, qtyDec: o.qtyDec, priceDec: o.priceDec }),
+  }));
+  const strip = ({ n, ...r }) => r;
+  if (product === 'RTM') {
+    const bySession = new Map();
+    for (const r of rows) {
+      const sn = Math.ceil(r.n / 2);
+      if (!bySession.has(sn)) bySession.set(sn, []);
+      bySession.get(sn).push({ ...strip(r), BuySell: side });
+    }
+    return { ...head, BidDetails: [...bySession].map(([Session, SessionDetails]) => ({ Session, SessionDetails })) };
+  }
+  if (product === 'GDAM') {
+    return {
+      ...head, BuySell: side, Type: side === 'B' ? 'Renewable Purchase' : o.gdamSellType,
+      BidDetails: rows.map((r) => ({ ...strip(r), OCFOpted: 'N', PremiumDiscountPrice: 0 })),
+    };
+  }
+  if (product === 'DAM') {
+    return { ...head, BidDetails: rows.map((r) => ({ ...strip(r), BuySell: side, OCFOpted: 'N', PremiumDiscountPrice: 0, MaxOCFQty: 0 })) };
+  }
+  return { ...head, BidDetails: rows.map((r) => ({ ...strip(r), BuySell: side })) }; // HPDAM
+}
+
+/**
+ * The exchange's own word on what we just sent, from its single bid book.
+ * "Request Submitted Successfully" only means IEX took the request; on 7-Dec a
+ * bid was then Rejected (a closed RTM session, a portfolio not mapped, a ladder
+ * short of the band) and the reason sat in the row's Error. Rows are ours when
+ * they carry our portfolio and side and were entered after we sent (OrderEntryTime
+ * is IST read as UTC seconds, like every IEX clock).
+ */
+export function readOrderBook(rows, { portfolio, side, sentAtIst, periods }) {
+  const want = new Set(periods.map((n) => periodId((n - 1) * 15)));
+  const mine = (rows || []).filter((r) => r?.PortfolioId === portfolio && r?.BuySell === side
+    && Number(r?.OrderEntryTime ?? r?.OrderTime ?? 0) >= sentAtIst - 5
+    && (!r?.FromPeriodId || want.has(r.FromPeriodId)));
+  const orders = mine.map((r) => ({
+    order_id: r.OrderId ?? null,
+    period: r.FromPeriodId && r.ToPeriodId ? `${r.FromPeriodId}-${r.ToPeriodId}` : null,
+    status: String(r.OrderStatus ?? r.Status ?? '').trim() || null,
+    error: r.Error ? String(r.Error).trim() : null,
+  }));
+  const refused = orders.filter((x) => /reject|cancel/i.test(x.status || ''));
+  return {
+    orders,
+    all_refused: orders.length > 0 && refused.length === orders.length,
+    refused,
+    reasons: [...new Set(refused.map((x) => x.error).filter(Boolean))],
+  };
+}
+
+async function iexPost(cfg, product, path, body) {
+  if (cfg.tokenExpired && cfg.enforceTokenExpiry) {
+    throw new Error(`IEX token expired at ${cfg.tokenExpiresAtIso} — bid not sent (iex_enforce_token_expiry is on).`);
+  }
+  const base = cfg.baseUrlFor(product);
+  if (!base) throw new Error(`No IEX host is configured for ${product} in ${cfg.environment}.`);
+  const timeoutMs = requestTimeoutMs();
+  await awaitRequestSlot();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let resp;
+  try {
+    resp = await fetch(`${base.replace(/\/$/, '')}/${path}`, {
+      method: 'POST', headers: iexHeaders(cfg), body: JSON.stringify(body), signal: controller.signal, redirect: 'error',
+    });
+  } catch (err) {
+    // A timeout is not a refusal: the exchange may hold the bid. Say so.
+    if (err?.name === 'AbortError') throw new Error(`IEX did not answer within ${timeoutMs / 1000}s. The bid may or may not be with the exchange: check its bid book under IEX Integration before sending again.`);
+    throw new Error(`Could not reach IEX: ${err.message}`);
+  } finally {
+    clearTimeout(timer);
+  }
+  const text = await resp.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* reported below */ }
+  return { status: resp.status, ok: resp.ok, data, text };
+}
+
+const orderSleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+
 /**
  * Submit a bid to the exchange.
  *
- * Live submission is intentionally not implemented. It is a two-way, money-
- * moving call needing a controlled test window; a half-tested version would
- * place real orders. In stub mode it returns a receipt so the internal workflow
- * can be exercised, and it refuses rather than pretending when the exchange is
- * configured as live.
+ * Without a live connection it records a stub receipt, as before, so the
+ * internal workflow can be exercised. With one, it sends only when
+ * orderSubmitMode() allows, and only what the exchange can take as it is: a
+ * DAM, GDAM, HPDAM or RTM single bid on an IEX contract whose portfolio IEX
+ * maps to us, for a delivery date the exchange has open, every block a whole
+ * quarter-hour at the exchange's ticks and inside its band. Anything else is
+ * refused before a byte is sent.
+ *
+ * Returns { success, mode: 'STUB'|'UAT'|'LIVE', receiptRef, message, orders,
+ * warnings } or { success: false, mode, message, reasons } when the exchange
+ * refused it. Throws when it was not sent.
  */
 export async function placeOrder(bid) {
   const cfg = getIexConfig();
-  if (cfg.live) {
-    throw new Error('Live IEX bid submission is not implemented yet. Results and market data pull are live; submission still needs a controlled rollout.');
+  const gate = orderSubmitMode(cfg);
+  if (gate.mode === 'STUB') {
+    return {
+      success: true,
+      mode: 'STUB',
+      receiptRef: `IEX-STUB-${bid.id}-${Date.now()}`,
+      message: `Recorded as submitted without contacting the exchange. ${gate.note}`,
+    };
   }
+  if (!gate.send) throw new Error(gate.note);
+
+  const product = String(bid.product || '').toUpperCase();
+  if (String(bid.exchange || 'IEX').toUpperCase() !== 'IEX') throw new Error(`This bid is for ${bid.exchange}; only IEX bids are sent through this connection.`);
+  if (!PRODUCT_PATH[product]) throw new Error(`IEX takes ${SUPPORTED_PRODUCTS.join(', ')} bids through its API; ${product} has no Front Office API. Place it on the IEX portal.`);
+
+  const contract = bid.contract_id
+    ? db.prepare('SELECT portfolio_id, side FROM exchange_contracts WHERE id = ?').get(bid.contract_id)
+    : null;
+  const portfolio = String(contract?.portfolio_id || '').trim();
+  if (!portfolio) throw new Error('This bid is not filed under an exchange contract with a portfolio, so it cannot be sent. Link it to its contract first.');
+  const sideWord = String(bid.bid_type || contract?.side || '').toUpperCase();
+  const side = sideWord.startsWith('BUY') ? 'B' : sideWord.startsWith('SELL') ? 'S' : null;
+  if (!side) throw new Error('This bid does not say whether it is a buy or a sell, so it cannot be sent.');
+
+  const known = await getPortfolioIds(product);
+  if (!known.includes(portfolio)) throw new Error(`IEX does not map portfolio ${portfolio} to us for ${product} (it lists ${known.join(', ') || 'none'}). Correct the exchange contract.`);
+
+  const dec = await getDecimals(product);
+  if (dec.upperDpr == null) throw new Error(`The ${product} Asset Master gives no upper price (UpperDPR), so a ladder the exchange accepts cannot be built.`);
+  const lowerDpr = dec.lowerDpr ?? 0;
+  const { periods, errors } = orderPeriods(product, bid.blocks, { lowerDpr, upperDpr: dec.upperDpr });
+  if (errors.length) throw new Error(`Not sent. ${errors.join('; ')}.`);
+
+  const date = await resolveDeliveryDate(product, bid.delivery_date);
+  if (date.source !== 'EXCHANGE') throw new Error(`Not sent. ${date.warning || `IEX does not have ${bid.delivery_date} open for ${product}.`}`);
+
+  const body = buildOrderBody(product, side, {
+    epoch: date.epoch, assetId: dec.assetId || 'INDIA', portfolio, loginUserId: cfg.loginUserId, participantId: cfg.participantId,
+    periods, lowerDpr, upperDpr: dec.upperDpr, qtyDec: dec.orderQty, priceDec: dec.orderPrice,
+    gdamSellType: String(envOrParam('IEX_GDAM_SELL_TYPE', 'iex_gdam_sell_type', 'Hydro')),
+  });
+
+  const sentAtIst = Math.floor(Date.now() / 1000) + 19800;
+  const res = await iexPost(cfg, product, orderPath(product), body);
+  const said = res.data && typeof res.data === 'object' ? res.data : null;
+  const refusal = asRefusal(res.data);
+  if (!res.ok || refusal || !said || String(said.Status || '').toLowerCase() !== 'success') {
+    const why = refusal || said?.StatusMessage || said?.Message || (res.ok ? res.text.slice(0, 200) : describeHttpError(res.status, res.text));
+    return { success: false, mode: gate.mode, message: `IEX refused the bid: ${why}`, reasons: [why] };
+  }
+  const receiptRef = said.TransactionId ? String(said.TransactionId) : `IEX-${gate.mode}-${bid.id}-${Date.now()}`;
+
+  // Then read what the exchange made of it.
+  const delay = Number(process.env.IEX_ORDER_BOOK_DELAY_MS ?? 1500);
+  if (delay > 0) await orderSleep(delay);
+  let book = null;
+  let bookNote = null;
+  try {
+    const { rows } = await readBook('singlebid', product, bid.delivery_date, ['SingleBidDetails', 'RTMSingleBidDetails']);
+    book = readOrderBook(rows, { portfolio, side, sentAtIst, periods: periods.map((p) => p.n) });
+  } catch (err) {
+    bookNote = `The bid book could not be read just now (${err.message}); check it under IEX Integration.`;
+  }
+  if (book?.all_refused) {
+    return {
+      success: false, mode: gate.mode, receiptRef, orders: book.orders, reasons: book.reasons,
+      message: `IEX took the request (${receiptRef}) and then rejected the bid: ${book.reasons.join('; ') || 'no reason given; read it on the trade portal'}.`,
+    };
+  }
+  const warnings = [];
+  if (bookNote) warnings.push(bookNote);
+  else if (!book.orders.length) warnings.push('The bid book shows nothing for it yet; check it under IEX Integration in a minute.');
+  if (book?.refused.length) warnings.push(`IEX rejected ${book.refused.map((x) => x.period).filter(Boolean).join(', ')}: ${book.reasons.join('; ') || 'no reason given'}. The rest stands.`);
+  const statuses = book ? [...new Set(book.orders.map((x) => x.status).filter(Boolean))].join(', ') : '';
   return {
-    success: true,
-    mode: 'STUB',
-    receiptRef: `IEX-STUB-${bid.id}-${Date.now()}`,
-    message: `Recorded as submitted without contacting the exchange. ${stubNote(cfg)}`,
+    success: true, mode: gate.mode, receiptRef, orders: book?.orders || [], warnings,
+    message: `Sent to IEX ${gate.mode === 'UAT' ? 'UAT (test market)' : ''}`.trim() + ` as ${receiptRef}${statuses ? `; the bid book shows ${statuses}` : ''}.`,
   };
 }
 

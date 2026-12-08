@@ -538,11 +538,17 @@ router.post('/bulk', requireRole(...ROLE_GROUPS.TRADING_WRITE), (req, res) => {
 });
 
 // Submit Bid to Exchange (Automated via IEX FO API)
+const submitting = new Set();
 router.post('/:id/submit', requireRole(...ROLE_GROUPS.TRADING_WRITE), async (req, res) => {
   try {
     const bid = db.prepare('SELECT * FROM bids WHERE id = ?').get(req.params.id);
     if (!bid) return res.status(404).json({ error: 'Bid not found' });
     if (bid.approval_status !== 'APPROVED') return res.status(400).json({ error: 'Bid must be approved before submission' });
+    // Once sent, a second click would place a second order at the exchange.
+    if (['SUBMITTED', 'CLEARED', 'PARTIALLY_CLEARED', 'REJECTED', 'CANCELLED'].includes(bid.status)) {
+      return res.status(409).json({ error: `This bid is already ${bid.status}.` });
+    }
+    if (submitting.has(bid.id)) return res.status(409).json({ error: 'This bid is being sent to the exchange now.' });
     if (checkGateClosure(bid.gate_closure_time)) return res.status(400).json({ error: 'Gate closure time passed. Cannot submit.' });
 
     const fullBid = withDetails(bid);
@@ -579,17 +585,36 @@ router.post('/:id/submit', requireRole(...ROLE_GROUPS.TRADING_WRITE), async (req
       logBidEvent(bid.id, req.user.id, 'FUNDS_OVERRIDE', { reason: submitOverride, shortfall: funds.shortfall, at: 'SUBMIT' });
     }
 
-    const response = await placeOrder(fullBid);
+    // Held while the exchange is called, so two clicks (or two desks) send one
+    // order. The status column cannot carry a "sending" state (its CHECK
+    // constraint), and the platform runs as one process, so the hold is here.
+    submitting.add(bid.id);
+    let response;
+    try {
+      response = await placeOrder(fullBid);
+    } catch (err) {
+      submitting.delete(bid.id);
+      logBidEvent(bid.id, req.user.id, 'SUBMIT_FAILED', { error: err.message });
+      return res.status(400).json({ error: err.message });
+    }
+    submitting.delete(bid.id);
+    if (!response.success) {
+      // The exchange said no. The bid stays approved, to be corrected and sent again.
+      logBidEvent(bid.id, req.user.id, 'EXCHANGE_REJECTED', { receiptRef: response.receiptRef || null, mode: response.mode, reasons: response.reasons, orders: response.orders || [] });
+      secureLogAudit(req, { action: 'SUBMIT_BID_REJECTED', module: 'TRADING', entityType: 'bid', entityId: bid.id, details: { mode: response.mode, reasons: response.reasons } });
+      return res.status(422).json({ error: response.message, reasons: response.reasons || [], code: 'EXCHANGE_REJECTED' });
+    }
     const receiptRef = response.receiptRef || `EXC-RCPT-${Date.now()}`;
-    // Until the exchange API is live, placeOrder records the bid without
-    // contacting the exchange. The bid still moves to SUBMITTED so the rest of
-    // the lifecycle can be exercised, but the row and the reply both say it was
-    // a stub — otherwise the desk reads "Submitted" as "the exchange has it".
-    const mode = response.mode === 'STUB' ? 'STUB' : 'LIVE';
+    // Without a live connection placeOrder records the bid without contacting
+    // the exchange. The bid still moves to SUBMITTED so the rest of the
+    // lifecycle can be exercised, but the row and the reply both say it was a
+    // stub — otherwise the desk reads "Submitted" as "the exchange has it".
+    // UAT is the exchange's test market: sent, but not a real order.
+    const mode = ['STUB', 'UAT'].includes(response.mode) ? response.mode : 'LIVE';
 
     db.prepare("UPDATE bids SET status = 'SUBMITTED', exchange_receipt_ref = ?, submission_mode = ? WHERE id = ?")
       .run(receiptRef, mode, bid.id);
-    logBidEvent(bid.id, req.user.id, 'SUBMITTED', { receiptRef, mode });
+    logBidEvent(bid.id, req.user.id, 'SUBMITTED', { receiptRef, mode, orders: response.orders || [], warnings: response.warnings || [] });
     // A live bid on the exchange makes its agreement an active one.
     if (bid.contract_id) refreshExchangeContractStatus(bid.contract_id);
 
@@ -597,7 +622,7 @@ router.post('/:id/submit', requireRole(...ROLE_GROUPS.TRADING_WRITE), async (req
 
     res.json({
       ...withDetails(db.prepare('SELECT * FROM bids WHERE id = ?').get(bid.id)),
-      submission: { mode, message: response.message || null },
+      submission: { mode, message: response.message || null, warnings: response.warnings || [] },
     });
   } catch (err) {
     res.status(500).json({ error: err.message || 'Failed to submit to exchange' });

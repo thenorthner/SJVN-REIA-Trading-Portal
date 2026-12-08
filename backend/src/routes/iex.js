@@ -27,6 +27,7 @@ import {
   writesMarketFacts,
   getDecimals,
   SUPPORTED_PRODUCTS,
+  orderSubmitMode,
 } from '../services/iexService.js';
 import {
   getRecConfig,
@@ -118,8 +119,9 @@ router.get('/status', requireRole(...IEX_READ), (_req, res) => {
     capabilities: {
       cleared_results: cfg.live ? 'LIVE' : 'STUB',
       market_prices: cfg.live ? 'LIVE' : 'STUB',
-      // Two-way and money-moving: stays manual until a controlled rollout.
-      bid_submission: 'STUB',
+      // Two-way and money-moving: sent only when the server's IEX_ORDER_SUBMIT
+      // names the environment it is connected to.
+      bid_submission: orderSubmitMode(cfg).send ? cfg.environment : (cfg.live ? 'OFF' : 'STUB'),
       // One document and one host serve both REC and EC/ESCerts; the segments
       // are told apart by product symbol, not by URL.
       rec: rec.live ? 'LIVE' : 'STUB',

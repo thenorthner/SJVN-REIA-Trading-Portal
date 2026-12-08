@@ -46,9 +46,15 @@ export default function ClientBids() {
     {
       key: 'status',
       header: 'Status',
-      render: (r) => (r.status === 'SUBMITTED' && r.submission_mode === 'STUB'
-        ? <span style={{ color: '#ca8a04', fontWeight: 600, fontSize: 15 }} title="Recorded by the desk; the exchange API is not live yet.">Not sent — stub</span>
-        : <Badge status={r.status} />),
+      render: (r) => {
+        if (r.status === 'SUBMITTED' && r.submission_mode === 'STUB') {
+          return <span style={{ color: 'var(--amber-strong)', fontWeight: 600, fontSize: 15 }} title="Recorded by the desk; the exchange API is not live yet.">Not sent — stub</span>;
+        }
+        if (r.status === 'SUBMITTED' && r.submission_mode === 'UAT') {
+          return <span style={{ color: 'var(--amber-strong)', fontWeight: 600, fontSize: 15 }} title="Sent to the exchange's test market; not a real order.">Test order (IEX UAT)</span>;
+        }
+        return <Badge status={r.status} />;
+      },
     },
   ];
 
