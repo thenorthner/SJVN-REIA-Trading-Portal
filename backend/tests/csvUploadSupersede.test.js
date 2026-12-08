@@ -281,3 +281,28 @@ describe('The migration', () => {
     }
   }, 60000);
 });
+
+describe('An approval number with a blank inside it', () => {
+  it('matches the file\'s number and bills its rows, whichever side has the stray space', async () => {
+    deal('BIL-GAP', 'NR/2026/ GAP/7');
+    blocks('BIL-GAP', '2026-08-11');
+    const res = await send({ upload_kind: 'RLDC_SCHEDULE', reading_date: '2026-08-11', revision_no: 0, upload_type: 'Implemented Schedule' },
+      'approval_no,time_block,buyer_schedule_mw\nnr/2026/gap/7,1,80\nNR/2026/GAP /7,2,80\n');
+    expect(res.status).toBe(201);
+    expect(res.body.rows_matched).toBe(2);
+    const s = computeBilateralSettlement({ transaction_id: 'BIL-GAP' });
+    expect(s.energy.rldc_schedule_blocks).toBe(2);
+    expect(s.energy.delivered_mwh).toBe(40);
+  });
+
+  it('lets a revision spelled with a blank replace the one before it', async () => {
+    const R = { upload_kind: 'RLDC_SCHEDULE', reading_date: '2026-08-12', upload_type: 'Implemented Schedule' };
+    deal('BIL-GAP2', 'NR/2026/GAP/8');
+    expect((await send({ ...R, revision_no: 1 }, 'approval_no,time_block,buyer_schedule_mw\nNR/2026/GAP/8,1,50\n')).status).toBe(201);
+    const r2 = await send({ ...R, revision_no: 2 }, 'approval_no,time_block,buyer_schedule_mw\nNR/2026/ GAP/8,1,60\n');
+    expect(r2.status).toBe(201);
+    expect(r2.body.rows_replaced).toBe(1);
+    const back = await send({ ...R, revision_no: 1 }, 'approval_no,time_block,buyer_schedule_mw\nNR/2026/GAP/8,1,50\n');
+    expect(back.status).toBe(400);
+  });
+});

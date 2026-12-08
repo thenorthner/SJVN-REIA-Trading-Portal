@@ -43,6 +43,15 @@ export class CsvUploadError extends Error {
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
+/**
+ * An approval number as it is compared: case and every blank ignored, so
+ * "NR/2026/ 123" typed on the deal is the file's "NR/2026/123". The slashes and
+ * dashes stay, as they are part of the number.
+ */
+export const compactApproval = (s) => String(s ?? '').replace(/\s+/g, '').toUpperCase();
+/** The same, for a column in SQL (space, tab, CR, LF and the no-break space). */
+export const compactApprovalSql = (col) => `UPPER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(${col}, ' ', ''), char(9), ''), char(10), ''), char(13), ''), char(160), ''))`;
+
 // Field specs. `type`: text | date | amount (any sign) | qty (not negative) | block.
 const REFUND_COMMON = [
   { key: 'application_id', label: 'Application ID', type: 'text', required: true, also: ['application no', 'application number', 'app id'] },
@@ -246,7 +255,7 @@ export function parseUpload(kind, buffer, form = {}) {
       // A file with one MW column states the schedule at both ends.
       if (out.buyer_schedule_mw == null) out.buyer_schedule_mw = out.seller_schedule_mw;
       if (out.seller_schedule_mw == null) out.seller_schedule_mw = out.buyer_schedule_mw;
-      key = `${norm(out.approval_no)}|${out.time_block}`;
+      key = `${compactApproval(out.approval_no)}|${out.time_block}`;
     } else {
       if (out.from_date && out.to_date && out.to_date < out.from_date) bad.push('to_date is before from_date');
       if (out.from_date && out.to_date && (out.from_date > form.end_date || out.to_date < form.start_date)) {
@@ -303,10 +312,10 @@ function supersede(table, where, params, byUploadId) {
 const dealsForApproval = () => db.prepare(`
   SELECT id, start_date, end_date FROM bilateral_transactions
   WHERE status != 'CANCELLED'
-    AND UPPER(TRIM(COALESCE(NULLIF(TRIM(noar_contract_no), ''), loa_no))) = UPPER(TRIM(?))
+    AND ${compactApprovalSql("COALESCE(NULLIF(TRIM(noar_contract_no), ''), loa_no)")} = ?
 `);
 export function sjvnDealFor(approvalNo, day, stmt = dealsForApproval()) {
-  const a = String(approvalNo || '').trim();
+  const a = compactApproval(approvalNo);
   if (!a) return { id: null, reason: 'NO_DEAL' };
   let deals = stmt.all(a);
   if (deals.length > 1 && day) {
@@ -384,11 +393,13 @@ export function loadRows(kind, uploadId, rows, form) {
 
   if (kind === 'RLDC_SCHEDULE') {
     const revision = Number(form.revision_no);
-    const approvals = [...new Set(rows.map((r) => r.approval_no))];
+    const approvals = [...new Set(rows.map((r) => compactApproval(r.approval_no)))];
     // A schedule is revised forward: a file older than the one loaded for the day is refused.
+    // The number is compared without blanks, so a revision typed with a stray space still supersedes.
     const newer = db.prepare(`
-      SELECT approval_no, MAX(revision_no) AS rev FROM implemented_schedule_blocks
-      WHERE reading_date = ? AND approval_no = ? AND upload_id IS NOT NULL GROUP BY approval_no
+      SELECT MIN(approval_no) AS approval_no, MAX(revision_no) AS rev FROM implemented_schedule_blocks
+      WHERE reading_date = ? AND ${compactApprovalSql('approval_no')} = ? AND upload_id IS NOT NULL
+      HAVING COUNT(*) > 0
     `);
     const stale = approvals.map((a) => newer.get(form.reading_date, a)).filter((x) => x && x.rev > revision);
     if (stale.length) {
@@ -399,7 +410,7 @@ export function loadRows(kind, uploadId, rows, form) {
     }
     let replaced = 0;
     for (const a of approvals) {
-      replaced += supersede('implemented_schedule_blocks', 'reading_date = ? AND approval_no = ? AND upload_id IS NOT NULL', [form.reading_date, a], uploadId);
+      replaced += supersede('implemented_schedule_blocks', `reading_date = ? AND ${compactApprovalSql('approval_no')} = ? AND upload_id IS NOT NULL`, [form.reading_date, a], uploadId);
     }
     const ins = db.prepare(`
       INSERT INTO implemented_schedule_blocks (
