@@ -176,3 +176,43 @@ Notes:
   It is cleared in SAP (0100022033). Use "Record clearing doc no." with
   0100022033 / 2026 rather than "Clear in SAP" (FB05 would refuse: the items
   are no longer open).
+
+## 194Q 50-lakh limit on the portal (commit 7fccd1d), EDQ 900, 8-Dec-2026
+
+The Mac's 7fccd1d was pulled on the SAP PC; the backend restart added
+`tds_base` and the table `reia_sap_tds_opening`. Local test DB, TMG PURCHASE
+set to 761001 for the test and back to 562401 after. The three earlier portal
+bills were all booked already, so three test seller bills were added to the
+local test DB only (SELLER-INV/2026/000003 ₹1,000, 000004 ₹1,500, 000005
+₹1,200, copies of 000001). Each Approve was pressed by the checker (Meera)
+after the user saw the JSON and said OK. Seller = PAN ABCDE1234F (Sunrise
+Solar, vendor 1008239); purchases this year before the test ₹2,700.
+
+| Case | Portal row | 194Q line on the draft | ACCOUNTWT sent | SAP doc | FB03 | FBL1N open |
+|---|---|---|---|---|---|---|
+| A, within limit (₹1,000) | SDOC/2026-27/000009 | ₹2,700 → ₹3,700, "No TDS line" | none | **1900003335** KR | 761001 Dr 1,000; vendor Cr 1,000; no TDS line | −1,000 |
+| B, crosses limit (₹1,500), opening set to ₹49,95,300 ("EDQ test"), so ₹49,99,000 before | SDOC/2026-27/000010 | ₹49,99,000 → ₹50,00,500, "TDS base sent to SAP: ₹500" | Q4/Q4, `BAS_AMT_TC` 500, `BAS_AMT_IND` X | **1900003336** KR | 761001 Dr 1,500; vendor Cr 1,499; 462151 (393(8)(ii) TDS POG, Q4) Cr **1.00** | −1,499 |
+| C, above limit (₹1,200) | SDOC/2026-27/000011 | ₹50,00,500 → ₹50,01,700, "TDS base sent to SAP: ₹1,200" | Q4/Q4, `BAS_AMT_TC` 1200, `BAS_AMT_IND` X | **1900003337** KR | 761001 Dr 1,200; vendor Cr 1,199; 462151 Cr **1.00** | −1,199 |
+
+**Result: EDQ's Q4 takes the base entered by hand.** In case B SAP deducted
+0.1% of 500 = 0.50 → ₹1.00 (on the whole 1,500 it would have been 1.50 → ₹2).
+Case A carried no TDS and the row asked for no "Record TDS". "Record TDS" 1 on
+B and C left the rows RECORDED with outstanding 1,499 and 1,199, as FBL1N shows.
+After the test the opening was set back to 0 (remark "EDQ test over, reset to
+0"); the seller now shows purchases ₹6,400 with TDS base so far ₹1,700 (the
+test rows B and C).
+
+Notes for the Mac:
+
+- **A credit note without an entity is counted apart.** SDOC/2026-27/000004
+  (credit note ₹200, vendor 1008239) has no `entity_id`, so the 194Q tab shows
+  it under its own row "Vendor 1008239" (−₹200) instead of under PAN
+  ABCDE1234F. The same seller's year is then split in two and the PAN total is
+  ₹200 too high. A note (or any row) with a vendor no. that belongs to an
+  entity with a PAN should count under that PAN.
+- "Record TDS": a value typed into the number field was once not taken (empty
+  field, "Type the TDS SAP deducted…"), and once the first click on "Record
+  TDS" did nothing although the field showed 1; the second click recorded it.
+  Worth a look, but it may be the browser automation.
+- The checker's session logged out once between viewing a draft and pressing
+  Approve (idle sign-out); after signing in again everything carried on.
