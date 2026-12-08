@@ -924,6 +924,21 @@ describe('the 194Q 50 lakh limit', () => {
     expect(year.body.sellers.find((x) => x.pan === 'ABCDE1234F')).toMatchObject({ purchases: 6000000, vendor_nos: ['700001', '700002'] });
   });
 
+  it('counts a note with no entity under the PAN its vendor number belongs to', async () => {
+    const seller = db.prepare("INSERT INTO entities (id, entity_type, category, name, pan_no, status) VALUES ('ENT-PAN2', 'SELLER', 'RE Generator', 'Note Solar', 'ABCDE1234F', 'APPROVED') RETURNING id").get().id;
+    const c = makeContract({ status: 'ACTIVE', seller_id: seller });
+    await bill(4000000, { party_no: '700001', contract: c.id });
+    const cn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '700001', amount: 20000, posting_date: PAST });
+    expect(cn.status, JSON.stringify(cn.body)).toBe(201);
+    expect(db.prepare('SELECT entity_id FROM reia_sap_documents WHERE id = ?').get(cn.body.id).entity_id).toBeNull();
+    expect((await act(cn.body.id, 'approve')).body.status).toBe('POSTED');
+    const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
+    expect(year.body.sellers).toHaveLength(1);
+    expect(year.body.sellers[0]).toMatchObject({ party_key: 'PAN:ABCDE1234F', purchases: 3980000, documents: 2, vendor_nos: ['700001'] });
+    const next = await bill(1030000, { party_no: '700001', contract: c.id }); // 50.1 lakh after the note
+    expect(next.sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(10000);
+  });
+
   it('a bill recorded by hand within the limit waits for no TDS', async () => {
     delete process.env.SAP_BAPI_ENABLED;
     const doc = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000098');

@@ -1094,10 +1094,29 @@ export function recordClearing(id, body, user) {
 
 const tdsLimit = () => getParamNumber('seller_invoice_tds_threshold', 5000000) || 5000000;
 
-/** The seller 194Q counts: its PAN, or its SAP vendor number. */
+const isPan = (v) => /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(v);
+const panOf = (v) => String(v || '').toUpperCase().trim();
+
+/**
+ * The seller 194Q counts: its PAN, or its SAP vendor number. A row with no
+ * entity, or with an entity that has no PAN, takes the PAN of the entity that
+ * vendor number belongs to (the entity's own number, else a document posted
+ * under it), so a note keyed by vendor alone counts in the seller's year
+ * (SAP PC, 8-Dec-2026: CN SDOC/000004 sat apart from its PAN).
+ */
 function partyKey(entityId, partyNo) {
-  const pan = entityId ? String(db.prepare('SELECT pan_no FROM entities WHERE id = ?').get(entityId)?.pan_no || '').toUpperCase().trim() : '';
-  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? `PAN:${pan}` : `VENDOR:${partyNo}`;
+  const own = entityId ? panOf(db.prepare('SELECT pan_no FROM entities WHERE id = ?').get(entityId)?.pan_no) : '';
+  if (isPan(own)) return `PAN:${own}`;
+  if (partyNo) {
+    const byVendor = db.prepare(`
+      SELECT e.pan_no FROM entities e WHERE e.sap_vendor_no = ? AND e.pan_no IS NOT NULL AND e.pan_no <> ''
+      UNION ALL
+      SELECT e.pan_no FROM reia_sap_documents d JOIN entities e ON e.id = d.entity_id
+      WHERE d.side = 'VENDOR' AND d.party_no = ? AND e.pan_no IS NOT NULL AND e.pan_no <> ''
+    `).all(partyNo, partyNo).map((r) => panOf(r.pan_no)).find(isPan);
+    if (byVendor) return `PAN:${byVendor}`;
+  }
+  return `VENDOR:${partyNo}`;
 }
 
 /** This FY's vendor documents of a seller that SAP holds or may hold, and its opening purchases. */
