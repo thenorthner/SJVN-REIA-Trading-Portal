@@ -4173,6 +4173,7 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
   posted_at TEXT,
   tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED')),  -- vendor bill/DN posted with a TDS line
   tds_amount REAL,                       -- the TDS SAP deducted, recorded by a checker; outstanding is net of it
+  tds_base REAL,                         -- vendor BILL/DEBIT_NOTE: the 194Q base sent to SAP (only what is above 50 lakh in the FY); 0 = no TDS line
   -- PAYMENT only: a BAPI payment leaves the paid item and itself open in SAP
   -- (EDQ 900, 7-Dec-2026), so a second, net-zero clearing call pairs them.
   clear_status TEXT CHECK (clear_status IN ('PENDING','SENDING','UNKNOWN','CLEARED','FAILED')),
@@ -4195,6 +4196,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_bill
 CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_note
   ON reia_sap_documents (note_id) WHERE doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND note_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
 CREATE INDEX IF NOT EXISTS idx_reia_sap_docs_kind ON reia_sap_documents (doc_kind, side, status);
+
+-- 194Q (8-Dec-2026): purchases from a vendor booked in SAP outside the portal
+-- in a financial year, so the 50 lakh limit counts them. party_key is
+-- PAN:<pan> or VENDOR:<SAP vendor no.> when the entity has no PAN.
+CREATE TABLE IF NOT EXISTS reia_sap_tds_opening (
+  party_key TEXT NOT NULL,
+  fiscal_year TEXT NOT NULL,
+  purchases REAL NOT NULL DEFAULT 0,
+  remarks TEXT,
+  updated_by TEXT,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (party_key, fiscal_year)
+);
 
 -- A vendor-side register row sent to SAP's bill table ZREIA_VEND_BILL
 -- (OData ZCB_VEND_BILL_SRV; services/reiaVendBill.js). SAP works out the TDS

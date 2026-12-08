@@ -54,9 +54,15 @@ function bapiOn() {
 }
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
+/** The seller already past the 194Q 50 lakh limit this FY (booked in SAP outside the portal). */
+function aboveLimit(partyNo = '100234', purchases = 6000000) {
+  db.prepare("INSERT OR REPLACE INTO reia_sap_tds_opening (party_key, fiscal_year, purchases) VALUES (?, '2026', ?)").run(`VENDOR:${partyNo}`, purchases);
+}
+
 beforeEach(() => {
   resetReia();
   db.prepare('DELETE FROM debit_credit_notes').run();
+  db.prepare('DELETE FROM reia_sap_tds_opening').run();
   for (const k of BAPI_ENV) delete process.env[k];
   maker = tokenFor('REIA_MAKER');
   checker = tokenFor('REIA_CHECKER');
@@ -340,6 +346,7 @@ describe('through the BAPI', () => {
     });
     const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000332210002026' }));
     vi.stubGlobal('fetch', fetchMock);
+    aboveLimit();
     const d = await draftBill();
     await act(d.id, 'approve');
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
@@ -348,17 +355,18 @@ describe('through the BAPI', () => {
     // The vendor line is a credit, the purchase a debit (keys 31 and 40 in FB03).
     const vendorItem = sent.ACCOUNTPAYABLE[0].ITEMNO_ACC;
     expect(sent.CURRENCYAMOUNT.find((c) => c.ITEMNO_ACC === vendorItem).AMT_DOCCUR).toBe(-100000);
-    expect(sent.ACCOUNTWT).toEqual([{ ITEMNO_ACC: vendorItem, WT_TYPE: 'CI', WT_CODE: 'CI', BAS_AMT_TC: 100000 }]);
+    expect(sent.ACCOUNTWT).toEqual([{ ITEMNO_ACC: vendorItem, WT_TYPE: 'CI', WT_CODE: 'CI', BAS_AMT_TC: 100000, BAS_AMT_IND: 'X' }]);
   });
 
   it('sends TDS on a vendor\'s debit note, and none on its credit note (SAP team, 2-Dec-2026)', () => {
     process.env.SAP_BAPI_POSTING = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
+    aboveLimit('21');
     const row = (kind) => ({ doc_kind: kind, side: 'VENDOR', company_code: '1000', document_date: '2026-11-20', posting_date: '2026-12-02', fiscal_year: '2026', ref_no: 'SDOC/2026-27/000001' });
     const plan = (vendorDrCr) => ({ gl_lines: [
       { item_no: 1, dr_cr: vendorDrCr === 'CR' ? 'DR' : 'CR', account_type: 'GL', gl_type: 'PURCHASE', gl_code: '562401', plant: '1040', amount: 20000, text: 'note' },
       { item_no: 2, dr_cr: vendorDrCr, account_type: 'VENDOR', party_no: '21', amount: 20000, text: 'note' },
     ] });
-    expect(bapiRequest(row('DEBIT_NOTE'), plan('CR')).ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 20000 }]);
+    expect(bapiRequest(row('DEBIT_NOTE'), plan('CR')).ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 20000, BAS_AMT_IND: 'X' }]);
     expect(bapiRequest(row('CREDIT_NOTE'), plan('DR'))).not.toHaveProperty('ACCOUNTWT');
   });
 
@@ -385,13 +393,14 @@ describe('through the BAPI', () => {
     process.env.SAP_BAPI_POSTING = JSON.stringify(CONFIRMED);
     const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000400010002026' }));
     vi.stubGlobal('fetch', fetchMock);
+    aboveLimit();
     const d = await draftBill();
     await act(d.id, 'approve');
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(Object.keys(sent).sort()).toEqual(['ACCOUNTGL', 'ACCOUNTPAYABLE', 'ACCOUNTWT', 'CURRENCYAMOUNT', 'DOCUMENTHEADER']);
     expect(sent.ACCOUNTGL[0]).toMatchObject({ GL_ACCOUNT: '0000562401', PLANT: '1040', COSTCENTER: '1001000000' });
     expect(sent.ACCOUNTPAYABLE[0]).toMatchObject({ BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' });
-    expect(sent.ACCOUNTWT[0]).toMatchObject({ WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 100000 });
+    expect(sent.ACCOUNTWT[0]).toMatchObject({ WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 100000, BAS_AMT_IND: 'X' });
   });
 
   it('keeps a customer row out of the BAPI until customer postings open (SAP team, 4-Dec-2026)', async () => {
@@ -605,6 +614,8 @@ describe('the register', () => {
 // it; after, the payment clears the net, as SAP holds it (review, 2-Dec-2026).
 describe('TDS SAP deducted on a vendor bill', () => {
   const TDS = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
+  // These bills are past the 50 lakh limit, so SAP takes TDS on all of each.
+  beforeEach(() => aboveLimit());
   let n = 0;
   const sapPosts = () => {
     const fetchMock = vi.fn(async () => { n += 1; return answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: `51000009${String(n).padStart(2, '0')}10002026` }); });
@@ -831,5 +842,91 @@ describe('a payment cleared in SAP against what it paid', () => {
     const r = await act(bill.id, 'clear/record', { clear_doc_no: '100022041' });
     expect(r.status).toBe(409);
     expect(r.body.error).toMatch(/not a posted payment/);
+  });
+});
+
+// Income-tax s.194Q: TDS only on what is bought from one seller in the FY
+// above Rs 50 lakh. SAP works out 0.1% of the base it is sent, so the portal
+// keeps the limit (user's decision, 8-Dec-2026; HANDOFF.md, Mac list item 3).
+describe('the 194Q 50 lakh limit', () => {
+  const TDS = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
+  let n = 0;
+  let fetchMock;
+  beforeEach(() => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = TDS;
+    fetchMock = vi.fn(async () => { n += 1; return answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: `19000050${String(n % 100).padStart(2, '0')}10002026` }); });
+    vi.stubGlobal('fetch', fetchMock);
+  });
+  const lastSent = () => JSON.parse(fetchMock.mock.calls.at(-1)[1].body);
+  async function bill(amount, over = {}) {
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: over.party_no || '100234', invoice_id: vendorBill({ total_amount: amount, ...(over.contract ? { contract_id: over.contract } : {}) }).id, posting_date: PAST });
+    expect(d.status, JSON.stringify(d.body)).toBe(201);
+    const a = await act(d.body.id, 'approve');
+    expect(a.body.status, JSON.stringify(a.body)).toBe('POSTED');
+    return { doc: a.body, sent: lastSent() };
+  }
+
+  it('sends no TDS line while the year stays within the limit', async () => {
+    const { doc, sent } = await bill(4000000);
+    expect(sent).not.toHaveProperty('ACCOUNTWT');
+    expect(doc).toMatchObject({ tds_status: null, tds_base: 0, outstanding: 4000000 });
+  });
+
+  it('sends only the part above the limit on the bill that crosses it, then all of the next', async () => {
+    await bill(4000000);
+    const crossing = await bill(1500000);
+    expect(crossing.sent.ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 500000, BAS_AMT_IND: 'X' }]);
+    expect(crossing.doc).toMatchObject({ tds_status: 'PENDING', tds_base: 500000 });
+    const next = await bill(200000);
+    expect(next.sent.ACCOUNTWT[0]).toMatchObject({ BAS_AMT_TC: 200000, BAS_AMT_IND: 'X' });
+  });
+
+  it('counts what was booked in SAP outside the portal, set by a checker', async () => {
+    const opening = { party_key: 'VENDOR:100234', fiscal_year: '2026', purchases: '4950000', remarks: 'FBL1N, Apr–Jun' };
+    expect((await request(app).put(`${API}/tds-194q/opening`).set(auth(maker)).send(opening)).status).toBe(403);
+    expect((await request(app).put(`${API}/tds-194q/opening`).set(auth(checker)).send({ ...opening, purchases: '-5' })).status).toBe(400);
+    const set = await request(app).put(`${API}/tds-194q/opening`).set(auth(checker)).send(opening);
+    expect(set.status, JSON.stringify(set.body)).toBe(200);
+    expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_TDS_OPENING_SET'").get()).toBeTruthy();
+    const { sent } = await bill(100000);
+    expect(sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(50000);
+    const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
+    expect(year.body.limit).toBe(5000000);
+    expect(year.body.sellers[0]).toMatchObject({ party_key: 'VENDOR:100234', opening: 4950000, purchases: 5050000, taxed_base: 50000, above_limit: true, vendor_nos: ['100234'] });
+  });
+
+  it('shows the checker what the limit makes of a draft before it is approved', async () => {
+    aboveLimit('100234', 4980000);
+    const d = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill({ total_amount: 100000 }).id, posting_date: PAST });
+    const g = await request(app).get(`${API}/${d.body.id}`).set(auth(checker));
+    expect(g.body.tds_194q).toMatchObject({ party_key: 'VENDOR:100234', fiscal_year: '2026', limit: 5000000, before: 4980000, after: 5080000, base: 80000 });
+  });
+
+  it('a credit note lowers the total, and TDS already taken is not taken again until the total passes it', async () => {
+    aboveLimit('100234', 6000000); // 10 lakh already taxed outside the portal
+    const b = await bill(100000); // 61 lakh: base 1 lakh
+    expect(b.sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(100000);
+    const cn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', invoice_id: b.doc.invoice_id, amount: 600000, posting_date: PAST });
+    expect((await act(cn.body.id, 'approve')).body.status).toBe('POSTED'); // 55 lakh, 11 lakh taxed
+    expect((await bill(300000)).sent).not.toHaveProperty('ACCOUNTWT'); // 58 lakh: under the 11 taxed
+    expect((await bill(500000)).sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(200000); // 63 lakh: 13 above, 11 taxed
+  });
+
+  it('counts one PAN as one seller across its SAP vendor numbers', async () => {
+    const seller = db.prepare("INSERT INTO entities (id, entity_type, category, name, pan_no, status) VALUES ('ENT-PAN1', 'SELLER', 'RE Generator', 'Two-number Solar', 'ABCDE1234F', 'APPROVED') RETURNING id").get().id;
+    const c2 = makeContract({ status: 'ACTIVE', seller_id: seller });
+    const c3 = makeContract({ status: 'ACTIVE', seller_id: seller });
+    await bill(4000000, { party_no: '700001', contract: c2.id });
+    const second = await bill(2000000, { party_no: '700002', contract: c3.id });
+    expect(second.sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(1000000);
+    const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
+    expect(year.body.sellers.find((x) => x.pan === 'ABCDE1234F')).toMatchObject({ purchases: 6000000, vendor_nos: ['700001', '700002'] });
+  });
+
+  it('a bill recorded by hand within the limit waits for no TDS', async () => {
+    delete process.env.SAP_BAPI_ENABLED;
+    const doc = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000098');
+    expect(doc).toMatchObject({ tds_status: null, tds_base: 0 });
   });
 });

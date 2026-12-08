@@ -4408,6 +4408,8 @@ function migrateDecisions20261017() {
     const cols = db.prepare('PRAGMA table_info(reia_sap_documents)').all().map((c) => c.name);
     if (cols.length && !cols.includes('tds_status')) db.exec("ALTER TABLE reia_sap_documents ADD COLUMN tds_status TEXT CHECK (tds_status IN ('PENDING','RECORDED'))");
     if (cols.length && !cols.includes('tds_amount')) db.exec('ALTER TABLE reia_sap_documents ADD COLUMN tds_amount REAL');
+    // The 194Q base sent to SAP (8-Dec-2026).
+    if (cols.length && !cols.includes('tds_base')) db.exec('ALTER TABLE reia_sap_documents ADD COLUMN tds_base REAL');
     // A payment's clearing in SAP (7-Dec-2026).
     if (cols.length && !cols.includes('clear_status')) {
       db.exec("ALTER TABLE reia_sap_documents ADD COLUMN clear_status TEXT CHECK (clear_status IN ('PENDING','SENDING','UNKNOWN','CLEARED','FAILED'))");

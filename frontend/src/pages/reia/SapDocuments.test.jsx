@@ -26,6 +26,14 @@ vi.mock('../../api/client.js', () => {
         state.calls.push(['recordTds', id, amt]);
         return Promise.resolve({ ...state.docs[0], tds_status: 'RECORDED', tds_amount: Number(amt), outstanding: 1000 - Number(amt) });
       },
+      tds194q: (fy) => {
+        state.calls.push(['tds194q', fy]);
+        return Promise.resolve({ fiscal_year: fy, limit: 5000000, sellers: [{ party_key: 'PAN:ABCDE1234F', pan: 'ABCDE1234F', name: 'Sunrise Solar', vendor_nos: ['1008239'], opening: 4950000, opening_remarks: 'FBL1N Apr-Jun', purchases: 5050000, taxed_base: 50000, above_limit: true, documents: 1 }] });
+      },
+      setTdsOpening: (body) => {
+        state.calls.push(['setTdsOpening', body]);
+        return Promise.resolve({ fiscal_year: body.fiscal_year, limit: 5000000, sellers: [] });
+      },
       clear: (id) => {
         state.calls.push(['clear', id]);
         return Promise.resolve({ ...state.docs[0], clear_status: 'CLEARED', clear_doc_no: '100022033', clear_via: 'BAPI' });
@@ -191,6 +199,23 @@ describe('SapDocuments rows', () => {
     expect(state.calls).toContainEqual(['clear', 'P1']);
     expect(document.body.textContent).toContain('cleared by SAP document 100022033');
     state.ready = false;
+    state.role = 'REIA_MAKER';
+  });
+
+  it('shows each seller against the 194Q limit, and the checker sets purchases booked outside the portal', async () => {
+    state.role = 'REIA_CHECKER';
+    await render();
+    await act(async () => { button('194Q limit').click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain('PAN ABCDE1234F');
+    expect(container.textContent).toContain('ABOVE ₹50 LAKH');
+    await act(async () => { button('Set opening').click(); });
+    const input = document.querySelector('#sd-tpur');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    await act(async () => { setter.call(input, '4900000'); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { input.closest('form').requestSubmit(); });
+    const sent = state.calls.find((c) => c[0] === 'setTdsOpening')[1];
+    expect(sent).toMatchObject({ party_key: 'PAN:ABCDE1234F', purchases: '4900000', remarks: 'FBL1N Apr-Jun' });
     state.role = 'REIA_MAKER';
   });
 

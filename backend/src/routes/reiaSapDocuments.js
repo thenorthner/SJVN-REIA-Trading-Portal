@@ -4,7 +4,7 @@ import { secureLogAudit } from '../auditEngine.js';
 import {
   KINDS, SIDES, STATUSES, listDocuments, getDocument, lookupDocument, candidates, sapConfigView,
   createDraft, approveDocument, sendDocument, recordDocument, recordTds, markNotInSap, cancelDocument, updateGlMap,
-  clearPayment, recordClearing,
+  clearPayment, recordClearing, tds194qYear, setTdsOpening,
 } from '../services/reiaSapDocuments.js';
 import { pushVendBill, readBackVendBill } from '../services/reiaVendBill.js';
 import { sapParty } from '../services/sapMaster.js';
@@ -82,6 +82,30 @@ router.get('/lookup', requireRole(...READ), (req, res) => {
 router.get('/sap-party', requireRole(...READ), async (req, res) => {
   try {
     res.json(await sapParty(String(req.query.side || '').toUpperCase(), req.query.no));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// GET /reia-sap-docs/tds-194q?fy= — each seller's FY purchases against the 194Q 50 lakh limit.
+router.get('/tds-194q', requireRole(...READ), (req, res) => {
+  try {
+    res.json(tds194qYear(req.query.fy || null));
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// PUT /reia-sap-docs/tds-194q/opening { party_key, fiscal_year, purchases, remarks } — booked in SAP outside the portal.
+router.put('/tds-194q/opening', requireRole(...DECIDE), (req, res) => {
+  try {
+    const body = req.body || {};
+    const out = setTdsOpening(body, req.user);
+    secureLogAudit(req, {
+      action: 'REIA_SAP_TDS_OPENING_SET', module: 'REIA', entityType: 'reia_sap_tds_opening', entityId: `${body.party_key}/${body.fiscal_year}`,
+      afterValue: { purchases: body.purchases, remarks: body.remarks || null },
+    });
+    res.json(out);
   } catch (err) {
     fail(res, err);
   }

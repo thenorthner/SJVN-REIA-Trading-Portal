@@ -23,6 +23,7 @@ const TABS = [
   { key: 'ADJUSTMENT', label: 'Adjustment' },
   { key: 'PAYMENT', label: 'Payment' },
   { key: 'REGISTER', label: 'Register' },
+  { key: 'TDS194Q', label: '194Q limit' },
   { key: 'GL', label: 'GL map (TMG)' },
 ];
 const KIND_LABEL = {
@@ -943,6 +944,101 @@ function RegisterTab({ user, can, onAct, onOpen, version }) {
 }
 
 /** The TMG: which GL each line goes to. Master data, so the administrators edit it. */
+// Income-tax s.194Q: TDS only on purchases from one seller above Rs 50 lakh in
+// the FY. The portal keeps the running total and sends SAP only that part
+// (8-Dec-2026); purchases booked in SAP outside the portal are set here.
+function Tds194qTab({ can, popup }) {
+  const [fy, setFy] = useState(fiscalYearOf(today()));
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState({ seller: '', purchases: '', remarks: '' });
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(() => {
+    setLoading(true);
+    api.reiaSapDocs.tds194q(fy).then(setData).catch((e) => { setData(null); popup.error(errText(e)); }).finally(() => setLoading(false));
+  }, [fy, popup]);
+  useEffect(() => { load(); }, [load]);
+
+  function open(row) {
+    setEditing(row || {});
+    setForm({ seller: row ? row.party_key.replace(/^(PAN|VENDOR):/, '') : '', purchases: row ? String(row.opening || 0) : '', remarks: row?.opening_remarks || '' });
+  }
+  async function save(e) {
+    e.preventDefault();
+    const seller = form.seller.trim().toUpperCase();
+    const key = editing?.party_key || (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(seller) ? `PAN:${seller}` : (/^\d{1,10}$/.test(seller) ? `VENDOR:${seller.replace(/^0+/, '') || '0'}` : ''));
+    const p = [];
+    if (!key) p.push({ label: 'Seller', message: 'Type the seller\'s PAN (e.g. ABCDE1234F), or its SAP vendor no. if it has no PAN in the portal.' });
+    if (!/^\d+(\.\d{1,2})?$/.test(form.purchases.trim())) p.push({ label: 'Purchases', message: 'Rupees, 0 or more, at most two decimals.' });
+    if (p.length) { popup.problems(p); return; }
+    setBusy(true);
+    try {
+      setData(await api.reiaSapDocs.setTdsOpening({ party_key: key, fiscal_year: fy, purchases: form.purchases.trim(), remarks: form.remarks.trim() || undefined }));
+      setEditing(null);
+      popup.success('Opening purchases saved. The next bill of this seller counts them.');
+    } catch (err) {
+      popup.error(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card title="194Q limit — TDS on purchases above ₹50 lakh a year">
+      <p style={{ ...muted, marginTop: 0 }}>
+        SAP deducts 0.1% on the base the portal sends. A vendor bill or debit note goes with no TDS line while the seller's purchases this
+        year stay within {fmtCurrency(data?.limit || 5000000)}, and then with only the part above it. A credit note lowers the total; TDS
+        already deducted is not deducted again. Purchases booked in SAP outside the portal this year count too: set them here.
+      </p>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 12 }}>
+        <Field label="Financial year" htmlFor="sd-tfy">
+          <select id="sd-tfy" value={fy} onChange={(e) => setFy(e.target.value)}>
+            {recentFys().map((y) => <option key={y} value={y}>{fyText(y)}</option>)}
+          </select>
+        </Field>
+        {can.check && <button type="button" className="btn" onClick={() => open(null)}>Set opening for a seller</button>}
+      </div>
+      <Table
+        loading={loading}
+        columns={[
+          { key: 'seller', header: 'Seller', render: (r) => <span>{r.name || '—'}<span style={{ ...mono, display: 'block' }}>{r.pan ? `PAN ${r.pan}` : `Vendor ${r.party_key.slice(7)}`}</span></span> },
+          { key: 'nos', header: 'SAP vendor no.', render: (r) => <span style={mono}>{r.vendor_nos.join(', ') || '—'}</span> },
+          { key: 'opening', header: 'Booked outside the portal', render: (r) => <span>{fmtCurrency(r.opening)}{r.opening_remarks && <span style={{ ...muted, display: 'block' }}>{r.opening_remarks}</span>}</span> },
+          { key: 'purchases', header: 'Purchases this year', render: (r) => fmtCurrency(r.purchases) },
+          { key: 'taxed', header: 'TDS base so far', render: (r) => fmtCurrency(r.taxed_base) },
+          { key: 'limit', header: 'Limit', render: (r) => (r.above_limit ? <Badge status="APPROVED" label="ABOVE ₹50 LAKH" /> : <span style={muted}>within</span>) },
+          ...(can.check ? [{ key: 'act', header: '', render: (r) => <button type="button" className="btn" onClick={() => open(r)}>Set opening</button> }] : []),
+        ]}
+        rows={data?.sellers || []}
+        emptyMessage="No vendor bill or note this year yet."
+      />
+      <Modal open={!!editing} onClose={() => setEditing(null)} title={`Purchases booked outside the portal, ${fyText(fy)}`}>
+        <form onSubmit={save} noValidate>
+          <p style={{ ...muted, marginTop: 0 }}>
+            The total of this seller's purchase bills posted in SAP this year without the portal (FBL1N), before TDS and excluding GST.
+          </p>
+          <div className="form-grid">
+            <Field label="Seller (PAN, or SAP vendor no.)" htmlFor="sd-tsel" required>
+              <input id="sd-tsel" value={form.seller} disabled={!!editing?.party_key} maxLength={10} onChange={(e) => setForm((f) => ({ ...f, seller: e.target.value }))} />
+            </Field>
+            <Field label="Purchases (₹)" htmlFor="sd-tpur" required>
+              <input id="sd-tpur" type="number" step="0.01" min="0" value={form.purchases} onChange={(e) => setForm((f) => ({ ...f, purchases: e.target.value }))} />
+            </Field>
+            <Field label="Remarks" htmlFor="sd-trem">
+              <input id="sd-trem" maxLength={300} value={form.remarks} onChange={(e) => setForm((f) => ({ ...f, remarks: e.target.value }))} placeholder="e.g. FBL1N, April to June" />
+            </Field>
+          </div>
+          <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Save</button>
+            <button type="button" className="btn" onClick={() => setEditing(null)}>Close</button>
+          </div>
+        </form>
+      </Modal>
+    </Card>
+  );
+}
+
 function GlMapTab({ config, canEdit, onSaved, popup }) {
   const [edits, setEdits] = useState({});
   const rows = config?.gl_map || [];
@@ -1240,6 +1336,7 @@ export default function SapDocuments() {
       {tab === 'ADJUSTMENT' && <AdjustmentTab {...shared} />}
       {tab === 'PAYMENT' && <PaymentTab {...shared} />}
       {tab === 'REGISTER' && <RegisterTab user={user} can={can} onAct={onAct} onOpen={onOpen} version={version} />}
+      {tab === 'TDS194Q' && <Tds194qTab can={can} popup={popup} />}
       {tab === 'GL' && <GlMapTab config={config} canEdit={canEditGl} onSaved={loadConfig} popup={popup} />}
 
       <AlertPopup
@@ -1271,6 +1368,18 @@ export default function SapDocuments() {
               <div>Prepared by {detail.created_by || '—'}{detail.approved_by ? ` · approved by ${detail.approved_by}` : ''}</div>
             </div>
             {detail.sap_message && <p><strong>SAP says:</strong> {detail.sap_message}</p>}
+            {detail.tds_194q && (
+              <p>
+                <strong>194Q ({fyText(detail.tds_194q.fiscal_year)}):</strong> this seller's purchases {fmtCurrency(detail.tds_194q.before)} before this,
+                {' '}{fmtCurrency(detail.tds_194q.after)} after (limit {fmtCurrency(detail.tds_194q.limit)}).{' '}
+                {detail.tds_194q.base > 0
+                  ? <strong>TDS base sent to SAP: {fmtCurrency(detail.tds_194q.base)}</strong>
+                  : 'No TDS line: the year stays within the limit.'}
+              </p>
+            )}
+            {!detail.tds_194q && detail.tds_base != null && detail.status !== 'DRAFT' && (
+              <p><strong>194Q:</strong> {Number(detail.tds_base) > 0 ? `TDS base sent to SAP ${fmtCurrency(detail.tds_base)}` : 'no TDS line (the year was within ₹50 lakh)'}</p>
+            )}
             {detail.doc_kind === 'PAYMENT' && detail.clear_status && (
               <p>
                 <strong>Clearing in SAP:</strong> <ClearingNote row={detail} />

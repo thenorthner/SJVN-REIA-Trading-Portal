@@ -30,6 +30,7 @@ import { isRealDay } from './realDay.js';
 import { bapiConfig, bapiPosting, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
 import { sapConfig } from './sapOdata.js';
 import { vendBillConfig, getPush, assertNotInVendBill } from './reiaVendBill.js';
+import { getParamNumber } from '../mastersService.js';
 
 export const KINDS = ['BILL', 'DEBIT_NOTE', 'CREDIT_NOTE', 'ADJUSTMENT', 'PAYMENT'];
 export const SIDES = ['VENDOR', 'CUSTOMER'];
@@ -259,6 +260,8 @@ export function getDocument(id) {
   if (!row) return null;
   const doc = decorate(row, { full: true });
   doc.sources = doc.source_doc_ids.map((sid) => decorate(db.prepare(`${SELECT_DOC} WHERE d.id = ?`).get(sid))).filter(Boolean);
+  // Before it goes to SAP: what the 194Q limit makes of it now.
+  if (takesTds(row) && ['DRAFT', 'APPROVED', 'FAILED'].includes(row.status)) doc.tds_194q = tds194q(row);
   doc.invoice_pdf = doc.invoice_id ? `/api/invoices/${doc.invoice_id}/pdf` : null;
   doc.note_pdf = doc.note_id ? `/api/notes/${doc.note_id}/pdf` : null;
   const vb = getPush(doc.id);
@@ -748,11 +751,15 @@ export function bapiRequest(row, plan) {
     // The BAPI's sign: a debit is positive, a credit negative.
     CURRENCYAMOUNT: lines.map((l) => ({ ITEMNO_ACC: item(l), CURRENCY: 'INR', AMT_DOCCUR: l.dr_cr === 'DR' ? money(l.amount) : -money(l.amount) })),
   };
-  // TDS on a vendor's bill and debit note (SAP team, 2-Dec-2026): the base is
-  // the document, SAP works out the tax. A credit note carries none.
+  // TDS on a vendor's bill and debit note (SAP team, 2-Dec-2026). SAP works
+  // out 0.1% of the base it is given; the portal keeps the 194Q 50 lakh limit
+  // (user's decision, 8-Dec-2026): no TDS line while the FY total is within
+  // it, and then only the part above it, entered by hand (BAS_AMT_IND = X).
+  // A credit note carries none.
   const vendorLine = lines.find((l) => l.account_type === 'VENDOR');
-  if (posting.tds && ['BILL', 'DEBIT_NOTE'].includes(row.doc_kind) && row.side === 'VENDOR' && vendorLine) {
-    accounts.ACCOUNTWT = [{ ITEMNO_ACC: item(vendorLine), ...posting.tds, BAS_AMT_TC: money(vendorLine.amount) }];
+  const limit = vendorLine ? tds194q({ ...row, amount: vendorLine.amount, party_no: row.party_no ?? vendorLine.party_no }) : null;
+  if (limit && paise(limit.base) > 0) {
+    accounts.ACCOUNTWT = [{ ITEMNO_ACC: item(vendorLine), ...posting.tds, BAS_AMT_TC: money(limit.base), BAS_AMT_IND: 'X' }];
   }
   // Only the structures this document uses: a vendor's posting carries no
   // ACCOUNTRECEIVABLE (SAP team, 4-Dec-2026: DOCUMENTHEADER, ACCOUNTGL,
@@ -782,8 +789,10 @@ export function bapiRequest(row, plan) {
 async function dispatch(id, plan) {
   const row = rawDoc(id);
   const request = bapiRequest(row, plan);
-  db.prepare("UPDATE reia_sap_documents SET sap_request_json = ?, sap_message = ?, updated_at = datetime('now') WHERE id = ?")
-    .run(JSON.stringify(request), SENDING, id);
+  // The base goes on the row before the call, so the next bill of this vendor counts it.
+  const tdsBase = takesTds(row) ? money(request.ACCOUNTWT?.[0]?.BAS_AMT_TC || 0) : null;
+  db.prepare("UPDATE reia_sap_documents SET sap_request_json = ?, sap_message = ?, tds_base = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(JSON.stringify(request), SENDING, tdsBase, id);
   const settle = (status, message, response) => db.prepare(`
     UPDATE reia_sap_documents SET status = ?, sap_message = ?, sap_response_json = COALESCE(?, sap_response_json), updated_at = datetime('now')
     WHERE id = ? AND status = 'UNKNOWN'
@@ -903,11 +912,15 @@ export function recordDocument(id, body, user) {
     mustBe(fresh, ['APPROVED', 'FAILED', 'UNKNOWN'], 'recorded');
     notWhileSending(fresh);
     const plan = recheck(fresh, { document_date: documentDate, posting_date: postingDate });
+    // Posted by hand: what SAP should have deducted on, by the same 194Q limit.
+    const limit = tds194q({ ...fresh, fiscal_year: fiscalYear });
+    const base = limit ? money(limit.base) : null;
     applyPosted(fresh, plan, {
       sapDocNo, fiscalYear, documentDate, postingDate, via: 'MANUAL',
       message: `SAP doc no. recorded by ${user?.name || 'the checker'}`, response: null, from: ['APPROVED', 'FAILED', 'UNKNOWN'],
-      tds: takesTds(fresh),
+      tds: paise(base || 0) > 0,
     });
+    if (base !== null) db.prepare('UPDATE reia_sap_documents SET tds_base = ? WHERE id = ?').run(base, id);
     db.prepare(`
       UPDATE reia_sap_documents SET approved_by = COALESCE(approved_by, ?), approved_by_id = COALESCE(approved_by_id, ?),
              approved_at = COALESCE(approved_at, datetime('now')) WHERE id = ?
@@ -1059,6 +1072,128 @@ export function recordClearing(id, body, user) {
   `).run(sapNo(typedNo), fy, `Clearing doc no. recorded by ${user?.name || 'the checker'}`, id, `-${IN_FLIGHT_SECONDS} seconds`).changes;
   if (!changed) throw bad(`${row.ref_no} was cleared or sent for clearing by someone else just now`, 409);
   return getDocument(id);
+}
+
+// ── 194Q: the 50 lakh limit ───────────────────────────────────────────────
+//
+// Income-tax s.194Q (393 in the 2025 Act): the buyer deducts 0.1% on what it
+// buys from one seller in a financial year above Rs 50 lakh. SAP works out the
+// tax on the base it is sent, so the portal keeps the limit (user's decision,
+// 8-Dec-2026; HANDOFF.md, Mac list item 3):
+//
+//   purchases  = opening (booked in SAP outside the portal this FY)
+//              + vendor bills and debit notes − credit notes, sent or posted
+//   base sent  = what is above the limit after this document, less the base
+//                already taxed (outside the portal: all above the limit)
+//
+// A credit note lowers the running total, and TDS already deducted is not
+// given back: the next bills take no base until the total is above what has
+// been taxed again (CBDT Circular 13/2021, purchase returns). The seller is
+// one PAN; an entity without one is its SAP vendor number. The limit is the
+// masters' seller_invoice_tds_threshold, the same figure the bill PDF uses.
+
+const tdsLimit = () => getParamNumber('seller_invoice_tds_threshold', 5000000) || 5000000;
+
+/** The seller 194Q counts: its PAN, or its SAP vendor number. */
+function partyKey(entityId, partyNo) {
+  const pan = entityId ? String(db.prepare('SELECT pan_no FROM entities WHERE id = ?').get(entityId)?.pan_no || '').toUpperCase().trim() : '';
+  return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan) ? `PAN:${pan}` : `VENDOR:${partyNo}`;
+}
+
+/** This FY's vendor documents of a seller that SAP holds or may hold, and its opening purchases. */
+function sellerYear(key, fy, exceptId = '') {
+  const rows = db.prepare(`
+    SELECT d.id, d.doc_kind, d.amount, d.tds_base, d.party_no, d.entity_id, d.ref_no, d.sap_doc_no, d.posting_date, d.status, e.pan_no, e.name AS entity_name
+    FROM reia_sap_documents d LEFT JOIN entities e ON e.id = d.entity_id
+    WHERE d.side = 'VENDOR' AND d.doc_kind IN ('BILL','DEBIT_NOTE','CREDIT_NOTE') AND d.fiscal_year = ?
+      AND d.status IN ('POSTED','UNKNOWN') AND d.id <> ?
+  `).all(fy, exceptId).filter((r) => partyKey(r.entity_id, r.party_no) === key);
+  const opening = money(db.prepare('SELECT purchases FROM reia_sap_tds_opening WHERE party_key = ? AND fiscal_year = ?').get(key, fy)?.purchases || 0);
+  return { rows, opening };
+}
+
+function yearFigures(rows, opening, limit) {
+  const over = (v) => Math.max(0, v - limit);
+  let purchases = paise(opening);
+  let based = paise(over(opening));
+  for (const r of rows) {
+    if (r.doc_kind === 'CREDIT_NOTE') purchases -= paise(r.amount);
+    else {
+      purchases += paise(r.amount);
+      based += paise(r.tds_base || 0);
+    }
+  }
+  return { purchases: purchases / 100, based: based / 100 };
+}
+
+/**
+ * What the 194Q limit makes of a vendor bill or debit note: the FY total
+ * before and after it, and the base to send SAP (0: no TDS line). Null for a
+ * row SAP takes no TDS on.
+ */
+export function tds194q(row) {
+  if (!takesTds(row)) return null;
+  const limit = tdsLimit();
+  const fy = String(row.fiscal_year || fiscalYearOf(row.posting_date));
+  const key = partyKey(row.entity_id, row.party_no);
+  const { rows, opening } = sellerYear(key, fy, row.id || '');
+  const { purchases, based } = yearFigures(rows, opening, limit);
+  const amount = paise(Number(row.amount) || 0);
+  const after = (paise(purchases) + amount) / 100;
+  const due = Math.max(0, paise(after) - paise(limit) - paise(based));
+  const base = Math.min(due, amount) / 100;
+  return { party_key: key, fiscal_year: fy, limit, opening, before: purchases, after, taxed_before: based, base };
+}
+
+/** Every seller's 194Q year: purchases so far, the base taxed, and the opening figure. */
+export function tds194qYear(fy) {
+  const year = String(fy || fiscalYearOf(todayIst()));
+  if (!/^\d{4}$/.test(year)) throw bad('Fiscal year is four digits, e.g. 2026');
+  const limit = tdsLimit();
+  const docs = db.prepare(`
+    SELECT d.id, d.doc_kind, d.amount, d.tds_base, d.party_no, d.entity_id, e.name AS entity_name, e.pan_no
+    FROM reia_sap_documents d LEFT JOIN entities e ON e.id = d.entity_id
+    WHERE d.side = 'VENDOR' AND d.doc_kind IN ('BILL','DEBIT_NOTE','CREDIT_NOTE') AND d.fiscal_year = ? AND d.status IN ('POSTED','UNKNOWN')
+  `).all(year);
+  const openings = db.prepare('SELECT party_key, purchases, remarks, updated_by, updated_at FROM reia_sap_tds_opening WHERE fiscal_year = ?').all(year);
+  const sellers = new Map();
+  const seller = (key) => {
+    if (!sellers.has(key)) sellers.set(key, { party_key: key, names: new Set(), vendor_nos: new Set(), rows: [], opening: 0, opening_remarks: null });
+    return sellers.get(key);
+  };
+  for (const d of docs) {
+    const s = seller(partyKey(d.entity_id, d.party_no));
+    if (d.entity_name) s.names.add(d.entity_name);
+    s.vendor_nos.add(d.party_no);
+    s.rows.push(d);
+  }
+  for (const o of openings) Object.assign(seller(o.party_key), { opening: money(o.purchases), opening_remarks: o.remarks, opening_by: o.updated_by, opening_at: o.updated_at });
+  const out = [...sellers.values()].map((s) => {
+    const { purchases, based } = yearFigures(s.rows, s.opening, limit);
+    return {
+      party_key: s.party_key, pan: s.party_key.startsWith('PAN:') ? s.party_key.slice(4) : null,
+      name: [...s.names].join(' / ') || null, vendor_nos: [...s.vendor_nos],
+      opening: s.opening, opening_remarks: s.opening_remarks, purchases, taxed_base: based,
+      above_limit: paise(purchases) > paise(limit), documents: s.rows.length,
+    };
+  }).sort((a, b) => b.purchases - a.purchases);
+  return { fiscal_year: year, limit, sellers: out };
+}
+
+/** A checker sets a seller's purchases booked in SAP outside the portal this FY. */
+export function setTdsOpening({ party_key: key, fiscal_year: fy, purchases, remarks } = {}, user) {
+  const k = String(key || '').trim().toUpperCase();
+  if (!/^(PAN:[A-Z]{5}[0-9]{4}[A-Z]|VENDOR:\d{1,10})$/.test(k)) throw bad('Seller is PAN:<PAN> or VENDOR:<SAP vendor no.>');
+  const year = String(fy || '').trim();
+  if (!/^\d{4}$/.test(year)) throw bad('Fiscal year is four digits, e.g. 2026');
+  const typed = String(purchases ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(typed)) throw bad('Purchases are rupees: 0 or more, at most two decimals');
+  db.prepare(`
+    INSERT INTO reia_sap_tds_opening (party_key, fiscal_year, purchases, remarks, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, datetime('now'))
+    ON CONFLICT (party_key, fiscal_year) DO UPDATE SET purchases = excluded.purchases, remarks = excluded.remarks,
+      updated_by = excluded.updated_by, updated_at = excluded.updated_at
+  `).run(k, year, money(typed), remarks ? String(remarks).slice(0, 300) : null, user?.name || null);
+  return tds194qYear(year);
 }
 
 // ── TDS SAP deducted ──────────────────────────────────────────────────────
