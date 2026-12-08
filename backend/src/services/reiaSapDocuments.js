@@ -27,7 +27,7 @@
 import db from '../db/index.js';
 import { newId } from '../util.js';
 import { isRealDay } from './realDay.js';
-import { bapiConfig, bapiPosting, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
+import { bapiConfig, portalRefCode, bapiPosting, docTypes, docTypeFor, postDocument, clearDocuments, TIMEOUT_MS } from './sapBapi.js';
 import { sapConfig } from './sapOdata.js';
 import { vendBillConfig, getPush, assertNotInVendBill } from './reiaVendBill.js';
 import { getParamNumber } from '../mastersService.js';
@@ -106,8 +106,13 @@ export function sapNo(v) {
   return s.replace(/^0+/, '') || '0';
 }
 
-/** The register reference as SAP's REF_DOC_NO takes it: letters and digits, 16 at most. */
-export const sapRef = (refNo) => String(refNo).replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
+/**
+ * The register reference as SAP's REF_DOC_NO takes it: letters and digits, 16
+ * at most, with SDOC replaced by this database's SAP_PORTAL_REF_CODE, so two
+ * databases posting to one SAP never share a reference (SDOC/2026-27/000010
+ * → MAC1202627000010).
+ */
+export const sapRef = (refNo) => String(refNo).replace(/^SDOC(?=\/)/, portalRefCode() || 'SDOC').replace(/[^A-Za-z0-9]/g, '').slice(0, 16);
 
 // ── The TMG ───────────────────────────────────────────────────────────────
 
@@ -956,7 +961,11 @@ function clearingNow(row) {
 }
 
 /** The clearing's own reference: the payment's, with SDCL for SDOC (XBLNR holds 16). */
-export const clearRef = (refNo) => sapRef(refNo).replace(/^SDOC/, 'SDCL');
+export const clearRef = (refNo) => {
+  const ref = sapRef(refNo);
+  // Without a code: SDCL for SDOC. With one: the code, C, and the reference less its century (MAC1C2627000010).
+  return ref.startsWith('SDOC') ? ref.replace(/^SDOC/, 'SDCL') : `${ref.slice(0, 4)}C${ref.slice(6)}`;
+};
 
 /** The Clearing request that pairs a posted payment with the document it paid. */
 export function clearingRequest(row) {

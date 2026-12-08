@@ -46,6 +46,12 @@ const DEFAULT_DOC_TYPES = {
 // each one left out falls back to the shared value.
 const own = (bapiVar, sharedVar) => String(process.env[bapiVar] || process.env[sharedVar] || '');
 
+/** This database's mark in SAP references: four letters or digits, as SDOC is. Shared with the bill table. */
+export function portalRefCode() {
+  const c = String(process.env.SAP_PORTAL_REF_CODE || '').trim().toUpperCase();
+  return /^[A-Z0-9]{4}$/.test(c) ? c : null;
+}
+
 export function bapiConfig() {
   const url = String(process.env.SAP_BAPI_URL || '').trim().replace(/\/+$/, '');
   const user = own('SAP_BAPI_USER', 'SAP_USER').trim();
@@ -57,6 +63,12 @@ export function bapiConfig() {
   if (!url) missing.push('SAP_BAPI_URL');
   if (!user) missing.push('SAP_BAPI_USER (or SAP_USER)');
   if (!password) missing.push('SAP_BAPI_PASSWORD (or SAP_PASSWORD)');
+  // Every database numbers its register from SDOC/…/000001, and SAP refuses
+  // a reference it already holds by answering with the document it holds. So
+  // each database that posts marks its references with its own code, or one
+  // database's bill would be taken for another's (Mac and SAP PC, EDQ 900,
+  // 8-Dec-2026).
+  if (!portalRefCode()) missing.push("SAP_PORTAL_REF_CODE (four letters or digits, this database's own)");
   return { url, user, password, client, ready: missing.length === 0, missing };
 }
 
@@ -86,13 +98,14 @@ export function docTypeFor(kind, side) {
 const code = (v) => (v == null ? '' : String(v).trim().toUpperCase());
 
 /**
- * The account assignments the SAP team's FB60 test through the BAPI carried
- * (QAS, 6-Nov-2026), from SAP_BAPI_POSTING:
+ * The account assignments the SAP team gave for REIA vendor postings
+ * (8-Dec-2026, replacing the HP02/1001 of their 6-Nov FB60 test), from
+ * SAP_BAPI_POSTING:
  *
  *   { "BUS_ACT": "RFBU",
- *     "COSTCENTER": { "PURCHASE": "1001000000" },   per TMG gl_type
- *     "VENDOR": { "BUSINESSPLACE": "HP02", "SECTIONCODE": "1001", "PROFIT_CTR": "1001" },
- *     "TDS": { "WT_TYPE": "CI", "WT_CODE": "CI" } }
+ *     "COSTCENTER": { "PURCHASE": "1040000000" },   per TMG gl_type
+ *     "VENDOR": { "BUSINESSPLACE": "DL07", "SECTIONCODE": "1040", "PROFIT_CTR": "1040" },
+ *     "TDS": { "WT_TYPE": "Q4", "WT_CODE": "Q4" } }
  *
  * BUS_ACT defaults to RFBU (an FI posting). Every other value is sent only
  * when set: SAP's own masters are the place for these, not a guess here.

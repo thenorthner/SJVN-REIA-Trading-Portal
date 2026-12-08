@@ -14,7 +14,7 @@ import { scrub } from '../../src/services/reiaBeta.js';
 // register keeps what is open on each SAP document.
 
 const API = '/api/reia-sap-docs';
-const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT', 'SAP_BAPI_POSTING', 'SAP_BAPI_CUSTOMER', 'SAP_BAPI_USER', 'SAP_BAPI_PASSWORD', 'SAP_BAPI_CLIENT'];
+const BAPI_ENV = ['SAP_BAPI_ENABLED', 'SAP_BAPI_URL', 'SAP_USER', 'SAP_PASSWORD', 'SAP_CLIENT', 'SAP_BAPI_POSTING', 'SAP_BAPI_CUSTOMER', 'SAP_BAPI_USER', 'SAP_BAPI_PASSWORD', 'SAP_BAPI_CLIENT', 'SAP_PORTAL_REF_CODE'];
 const PAST = '2026-06-10';
 
 let maker; let checker; let contract;
@@ -50,7 +50,7 @@ async function posted(body, sapDocNo) {
 }
 
 function bapiOn() {
-  Object.assign(process.env, { SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://sap.test/bapi', SAP_USER: 'RFCUSER', SAP_PASSWORD: 'secret', SAP_CLIENT: '200' });
+  Object.assign(process.env, { SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://sap.test/bapi', SAP_USER: 'RFCUSER', SAP_PASSWORD: 'secret', SAP_CLIENT: '200', SAP_PORTAL_REF_CODE: 'TST1' });
 }
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -340,8 +340,8 @@ describe('through the BAPI', () => {
   it('carries the cost centre, business place, section code and TDS of SAP_BAPI_POSTING, as the FB60 test did', async () => {
     bapiOn();
     process.env.SAP_BAPI_POSTING = JSON.stringify({
-      COSTCENTER: { PURCHASE: '1001000000', BANK_OUT: '' },
-      VENDOR: { BUSINESSPLACE: 'hp02', SECTIONCODE: '1001', PROFIT_CTR: '1001' },
+      COSTCENTER: { PURCHASE: '1040000000', BANK_OUT: '' },
+      VENDOR: { BUSINESSPLACE: 'dl07', SECTIONCODE: '1040', PROFIT_CTR: '1040' },
       TDS: { WT_TYPE: 'CI', WT_CODE: 'CI' },
     });
     const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000332210002026' }));
@@ -350,8 +350,8 @@ describe('through the BAPI', () => {
     const d = await draftBill();
     await act(d.id, 'approve');
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
-    expect(sent.ACCOUNTGL).toEqual([expect.objectContaining({ GL_ACCOUNT: '0000562401', COSTCENTER: '1001000000' })]);
-    expect(sent.ACCOUNTPAYABLE).toEqual([expect.objectContaining({ VENDOR_NO: '0000100234', BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1001' })]);
+    expect(sent.ACCOUNTGL).toEqual([expect.objectContaining({ GL_ACCOUNT: '0000562401', COSTCENTER: '1040000000' })]);
+    expect(sent.ACCOUNTPAYABLE).toEqual([expect.objectContaining({ VENDOR_NO: '0000100234', BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' })]);
     // The vendor line is a credit, the purchase a debit (keys 31 and 40 in FB03).
     const vendorItem = sent.ACCOUNTPAYABLE[0].ITEMNO_ACC;
     expect(sent.CURRENCYAMOUNT.find((c) => c.ITEMNO_ACC === vendorItem).AMT_DOCCUR).toBe(-100000);
@@ -384,8 +384,8 @@ describe('through the BAPI', () => {
 
   // SAP team's answers of 4-Dec-2026: vendor postings first, with these values.
   const CONFIRMED = {
-    BUS_ACT: 'RFBU', COSTCENTER: { PURCHASE: '1001000000' },
-    VENDOR: { BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' }, TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' },
+    BUS_ACT: 'RFBU', COSTCENTER: { PURCHASE: '1040000000' },
+    VENDOR: { BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' }, TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' },
   };
 
   it('sends a vendor bill with the values the SAP team confirmed, and only the vendor structures', async () => {
@@ -398,8 +398,8 @@ describe('through the BAPI', () => {
     await act(d.id, 'approve');
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(Object.keys(sent).sort()).toEqual(['ACCOUNTGL', 'ACCOUNTPAYABLE', 'ACCOUNTWT', 'CURRENCYAMOUNT', 'DOCUMENTHEADER']);
-    expect(sent.ACCOUNTGL[0]).toMatchObject({ GL_ACCOUNT: '0000562401', PLANT: '1040', COSTCENTER: '1001000000' });
-    expect(sent.ACCOUNTPAYABLE[0]).toMatchObject({ BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' });
+    expect(sent.ACCOUNTGL[0]).toMatchObject({ GL_ACCOUNT: '0000562401', PLANT: '1040', COSTCENTER: '1040000000' });
+    expect(sent.ACCOUNTPAYABLE[0]).toMatchObject({ BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' });
     expect(sent.ACCOUNTWT[0]).toMatchObject({ WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 100000, BAS_AMT_IND: 'X' });
   });
 
@@ -752,7 +752,7 @@ describe('a payment cleared in SAP against what it paid', () => {
     const inv = vendorBill();
     await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '1008239', invoice_id: inv.id }, '1900003333');
     bapiOn();
-    process.env.SAP_BAPI_POSTING = JSON.stringify({ VENDOR: { BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' } });
+    process.env.SAP_BAPI_POSTING = JSON.stringify({ VENDOR: { BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' } });
     vi.stubGlobal('fetch', fetchMock);
     const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '1900003333', rebate: 900, lps: 250, posting_date: PAST });
     expect(pay.status, JSON.stringify(pay.body)).toBe(201);
@@ -779,11 +779,11 @@ describe('a payment cleared in SAP against what it paid', () => {
         { COMP_CODE: '1000', DOC_NO: '1500005286', FISC_YEAR: '2026', AMT_DOCCUR: 100000 },
       ],
       NEW_ITEM: { AMT_DOCCUR: 0, CURRENCY: 'INR' },
-      ACCOUNTPAYABLE: [{ VENDOR_NO: '0001008239', BUSINESSPLACE: 'HP02', SECTIONCODE: '1001', PROFIT_CTR: '1040' }],
+      ACCOUNTPAYABLE: [{ VENDOR_NO: '0001008239', BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' }],
     });
     // Its own reference (XBLNR holds 16), document type AB.
-    expect(sent.DOCUMENTHEADER).toMatchObject({ DOC_TYPE: 'AB', REF_DOC_NO: pay.ref_no.replace(/[^A-Za-z0-9]/g, '').replace(/^SDOC/, 'SDCL') });
-    expect(sent.DOCUMENTHEADER.REF_DOC_NO).toHaveLength(16);
+    expect(sent.DOCUMENTHEADER).toMatchObject({ DOC_TYPE: 'AB', REF_DOC_NO: `TST1C${pay.ref_no.replace(/[^0-9]/g, '').slice(2)}` });
+    expect(sent.DOCUMENTHEADER.REF_DOC_NO.length).toBeLessThanOrEqual(16);
     expect(sent).not.toHaveProperty('ACCOUNTGL');
     const list = await request(app).get(API).set(auth(maker));
     expect(list.body.summary.payments_not_cleared).toBe(0);
@@ -819,7 +819,7 @@ describe('a payment cleared in SAP against what it paid', () => {
     const a = await act(pay.id, 'approve');
     expect(a.body).toMatchObject({ status: 'POSTED', clear_status: 'UNKNOWN' });
     expect(a.body.clear_message).toMatch(/SAP may have cleared it/);
-    expect(a.body.clear_request.DOCUMENTHEADER.REF_DOC_NO).toMatch(/^SDCL/);
+    expect(a.body.clear_request.DOCUMENTHEADER.REF_DOC_NO).toMatch(/^TST1C\d{10}$/);
   });
 
   it('a clearing done in SAP by hand is recorded by the checker', async () => {
@@ -943,5 +943,28 @@ describe('the 194Q 50 lakh limit', () => {
     delete process.env.SAP_BAPI_ENABLED;
     const doc = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000098');
     expect(doc).toMatchObject({ tds_status: null, tds_base: 0 });
+  });
+});
+
+describe("each database's own references in SAP", () => {
+  // EDQ 900, 8-Dec-2026: the Mac and the SAP PC both number from
+  // SDOC/2026-27/000001, and SAP answers a reference it holds with its own
+  // document, so the Mac's bill 000010 would have taken the SAP PC's.
+  it('marks the reference with SAP_PORTAL_REF_CODE, and does not post without one', async () => {
+    bapiOn();
+    delete process.env.SAP_PORTAL_REF_CODE;
+    const cfg = await request(app).get(`${API}/config`).set(auth(checker));
+    expect(cfg.body.bapi.ready).toBe(false);
+    expect(cfg.body.bapi.missing.join()).toMatch(/SAP_PORTAL_REF_CODE/);
+    process.env.SAP_PORTAL_REF_CODE = 'mac1';
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000340010002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    aboveLimit();
+    const d = (await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id, posting_date: PAST })).body;
+    expect((await act(d.id, 'approve')).body.status).toBe('POSTED');
+    const sent = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const ref = row(d.id).ref_no;
+    expect(sent.DOCUMENTHEADER.REF_DOC_NO).toBe(`MAC1${ref.replace(/[^0-9]/g, '')}`);
+    expect(sent.DOCUMENTHEADER.REF_DOC_NO).toHaveLength(16);
   });
 });
