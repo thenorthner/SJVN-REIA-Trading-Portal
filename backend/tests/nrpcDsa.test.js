@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from 'vitest';
 import {
-  parseDsaText, parseDsaHeader, settledLakh, luToMwh, settlementRupees,
+  parseDsaText, parseDsaHeader, settledLakh, luToMwh, settlementRupees, tidyPlacedLine, fyCheck,
 } from '../src/services/nrpcDsa.js';
 
 // Header as the current statements print it, with the week crossing a month.
@@ -225,5 +225,70 @@ describe('crossing into the platform units and sign', () => {
     const r = parseDsaText(`${HEADER_2025}\n${NJHPS_5COL}`);
     expect(settlementRupees(r.entities[0].total)).toBe(837312);
     expect(luToMwh(r.entities[0].total.schedule_lu)).toBe(51107);
+  });
+});
+
+// The 27 archive weeks refused at the 29-Sep backfill (8-Dec-2026).
+describe('statements the first backfill refused', () => {
+  // WK-42 of 2023-24 and others print ADD DEVI without the sustained pair.
+  const CHD_6COL = `Entity : CHANDIGARH
+DATE SCHDL(LU) ACTUAL(LU) DEVI AMT ADD DEVI ADJ ON A/C OF NUC.STN & IW NET DEVI
+29/12/2025 46.19668 53.57066 80.70016 0.00000 -0.90374 79.79642
+30/12/2025 55.32010 55.46641 18.23409 0.00000 -0.02100 18.21309
+Total 101.51678 109.03707 98.93425 0.00000 -0.92474 98.00951`;
+
+  it('reads the six-figure shape when NET DEVI = DEVI AMT + ADD DEVI + ADJ', () => {
+    const r = parseDsaText(`${HEADER_2025}\n${CHD_6COL}`);
+    expect(r.problems).toEqual([]);
+    expect(r.entities[0].days[0]).toMatchObject({ devi_amt_lakh: 80.70016, add_devi_lakh: 0, adj_lakh: -0.90374, net_devi_lakh: 79.79642, sus_devi: null });
+  });
+
+  it('refuses six figures that do not add up that way, rather than guess what they are', () => {
+    const r = parseDsaText(`${HEADER_2025}\n${CHD_6COL.replace('-0.90374 79.79642', '-0.90374 70.00000')}`);
+    expect(r.problems.join(' ')).toMatch(/row dated 29\/12\/2025 has an unrecognised number of figures/);
+  });
+
+  it('allows the document\'s own rounding of seven rows against the Total (GoHP CHAMERA2, WK-24 2024-25)', () => {
+    const rows = ['6.57925', '6.09140', '5.20630', '5.21583', '5.42008', '6.08523', '5.29833'];
+    const days = ['29/12/2025', '30/12/2025', '31/12/2025', '01/01/2026', '02/01/2026', '03/01/2026', '04/01/2026'];
+    const text = ['Entity : GoHP CHAMERA2', 'DATE SCHDL(LU) ACTUAL(LU) DEVI AMT ADJ ON A/C OF NUC.STN & IW NET DEVI',
+      ...rows.map((v, i) => `${days[i]} ${v} 0.00000 0.00000 0.00000 0.00000`), 'Total 39.89640 0.00000 0.00000 0.00000 0.00000'].join('\n');
+    expect(parseDsaText(`${HEADER_2025}\n${text}`).problems).toEqual([]);
+  });
+
+  it('takes an account that opened mid-week, its days the end of the week, as a warning', () => {
+    const late = `Entity : GoHP RAMPUR
+DATE SCHDL(LU) ACTUAL(LU) DEVI AMT ADJ ON A/C OF NUC.STN & IW NET DEVI
+03/01/2026 1.00000 1.00000 0.10000 0.00000 0.10000
+04/01/2026 2.00000 2.00000 0.20000 0.00000 0.20000
+Total 3.00000 3.00000 0.30000 0.00000 0.30000`;
+    const r = parseDsaText(`${HEADER_2025}\n${NJHPS_5COL}\n${late}`);
+    expect(r.problems).toEqual([]);
+    expect(r.warnings.join(' ')).toMatch(/account opened or closed in it: GoHP RAMPUR \(2026-01-03\.\.2026-01-04\)/);
+  });
+
+  it('still refuses an account with a gap inside the week', () => {
+    const gap = `Entity : GoHP RAMPUR
+DATE SCHDL(LU) ACTUAL(LU) DEVI AMT ADJ ON A/C OF NUC.STN & IW NET DEVI
+30/12/2025 1.00000 1.00000 0.10000 0.00000 0.10000
+04/01/2026 2.00000 2.00000 0.20000 0.00000 0.20000
+Total 3.00000 3.00000 0.30000 0.00000 0.30000`;
+    const r = parseDsaText(`${HEADER_2025}\n${NJHPS_5COL}\n${gap}`);
+    expect(r.problems.join(' ')).toMatch(/GoHP RAMPUR" has 2 dated rows/);
+  });
+
+  it('closes up a date and a minus that the page set apart (GoHP appendix, WK-20 2024-25)', () => {
+    expect(tidyPlacedLine('12 - 08 - 24 1.115575 1.143 - 0.0848 0 - 0.0848')).toBe('12-08-2024 1.115575 1.143 -0.0848 0 -0.0848');
+    expect(tidyPlacedLine('Total 17.122375 17.8167 - 6.70175 0 - 6.70175')).toBe('Total 17.122375 17.8167 -6.70175 0 -6.70175');
+    expect(tidyPlacedLine('09/08/2024 3.35070 3.35750 -0.10586 0 -0.10586')).toBe('09/08/2024 3.35070 3.35750 -0.10586 0 -0.10586');
+    expect(tidyPlacedLine('Details of Deviation Amount (in Rs Lakh) to be Paid (+) / Received ( - ) by')).toBe('Details of Deviation Amount (in Rs Lakh) to be Paid (+) / Received ( - ) by');
+  });
+
+  it('drops a financial year the dated rows do not fall in (WK-21 2024-25 named the 2023-24 weeks it revises)', () => {
+    expect(fyCheck({ financial_year: '2023-24' }, '2024-08-19')).toEqual({ financial_year: null });
+    expect(fyCheck({ financial_year: '2024-25' }, '2024-08-19')).toEqual({});
+    // WK-01 of 2021-22 begins on 29 March 2021.
+    expect(fyCheck({ financial_year: '2021-22' }, '2021-03-29')).toEqual({});
+    expect(fyCheck({ financial_year: '2020-21' }, '2021-03-29')).toEqual({});
   });
 });

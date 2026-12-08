@@ -117,6 +117,11 @@ export function parseDsaHeader(text) {
 //              — statements up to WK-27 of 2022-23, when the deviation
 //                framework still carried sustained-deviation and additional
 //                deviation charges.
+//   6 figures  SCHDL, ACTUAL, DEVI AMT, ADD DEVI, ADJ ON A/C OF NUC.STN & IW, NET DEVI
+//              — some statements of 2021-22 to 2024-25 drop the sustained-
+//                deviation pair but keep ADD DEVI. Taken only when the row
+//                proves it: NET DEVI = DEVI AMT + ADD DEVI + ADJ to the
+//                document's rounding, as every such row checked does.
 //   5 figures  SCHDL, ACTUAL, DEVI AMT, ADJ ON A/C OF NUC.STN & IW, NET DEVI
 //              — from WK-40 of 2022-23 onward, after those charges went. This
 //                is the shape SJVN's stations are billed under today.
@@ -160,6 +165,13 @@ function cols(figuresText) {
       sus_amount_lakh: f[4], add_devi_lakh: f[5], adj_lakh: f[6], net_devi_lakh: f[7],
     });
   }
+  if (f.length === 6) {
+    // Three figures of five decimals each round by at most 0.5e-5.
+    if (Math.abs(f[2] + f[3] + f[4] - f[5]) > 2e-5) return null;
+    return row({
+      schedule_lu: f[0], actual_lu: f[1], devi_amt_lakh: f[2], add_devi_lakh: f[3], adj_lakh: f[4], net_devi_lakh: f[5],
+    });
+  }
   if (f.length === 5) {
     return row({
       schedule_lu: f[0], actual_lu: f[1], devi_amt_lakh: f[2], adj_lakh: f[3], net_devi_lakh: f[4],
@@ -188,11 +200,12 @@ export function settledLakh(row) {
 
 /**
  * Rounding tolerance when checking a section's daily rows against the Total
- * the document prints for it. The figures carry five decimals and a week is
- * seven of them, so anything past the sixth decimal is the document's own
- * rounding; a real parse error is orders of magnitude larger than this.
+ * the document prints for it. Each figure is rounded to five decimals, so seven
+ * daily rows and the Total can differ by up to 8 x 0.5e-5 = 4e-5 from the
+ * document's own rounding (GoHP CHAMERA2, WK-24 2024-25: rows 39.89642, Total
+ * 39.89640). A real parse error is orders of magnitude larger than this.
  */
-const TOTAL_TOLERANCE = 1e-5;
+const TOTAL_TOLERANCE = 4e-5;
 
 /**
  * Split the statement into per-entity sections.
@@ -295,6 +308,24 @@ export function parseDsaEntities(text) {
 }
 
 /**
+ * A financial year the dated rows contradict is dropped, so the importer takes
+ * it from the week code or a neighbouring statement instead. A statement names
+ * several years (its own week, and the earlier weeks it revises), and the
+ * header's pick was once the wrong one. WK-01 can begin a few days before
+ * 1 April, so a week is in a year when it ends on or after 1 April of it and
+ * starts on or before 31 March after it.
+ */
+export function fyCheck(header, weekStart) {
+  const fy = header?.financial_year;
+  const m = /^(\d{4})-(\d{2})$/.exec(fy || '');
+  if (!m || !weekStart) return {};
+  const y = Number(m[1]);
+  const end = new Date(`${weekStart}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 6);
+  const ok = end.toISOString().slice(0, 10) >= `${y}-04-01` && weekStart <= `${y + 1}-03-31`;
+  return ok ? {} : { financial_year: null };
+}
+
+/**
  * Parse a full statement.
  *
  * Returns `{ header, entities, problems }`. `problems` being non-empty does not
@@ -335,8 +366,25 @@ export function parseDsaText(text) {
 
   // Every entity should report the same days. One that does not has either been
   // half-read or genuinely differs, and both are worth stopping for.
+  //
+  // An account that opens or closes during the week is the one exception: the
+  // GoHP stations' accounts began on Friday 09-08-2024, so WK-19 of 2024-25
+  // carries three days for them. That is taken when the entity's days are the
+  // week's first or last days in an unbroken run, since its rows have already
+  // had to add up to the Total printed under them. A gap inside the week is
+  // still refused.
+  const weekDays = [...distinctDates].sort();
+  const partial = [];
   for (const e of entities) {
     if (e.days.length && e.days.length !== distinctDates.size) {
+      const own = [...new Set(e.days.map((d) => d.entry_date))].sort();
+      const k = own.length;
+      const atEdge = k === e.days.length && k < weekDays.length
+        && (own.every((d, i) => d === weekDays[weekDays.length - k + i]) || own.every((d, i) => d === weekDays[i]));
+      if (atEdge && e.total) {
+        partial.push(`${e.entity_name} (${own[0]}..${own[k - 1]})`);
+        continue;
+      }
       headerProblems.push(
         `Entity "${e.entity_name}" has ${e.days.length} dated rows where the statement covers ${distinctDates.size} days`,
       );
@@ -351,6 +399,7 @@ export function parseDsaText(text) {
   // every figure we store is keyed to a dated row, a wrong Subject line changes
   // nothing we keep. Worth surfacing, not worth refusing the week over.
   const warnings = [...headerWarnings];
+  if (partial.length) warnings.push(`Part of the week only, as the account opened or closed in it: ${partial.join(', ')}`);
   if (header.subject_week_start && week_start
       && (header.subject_week_start !== week_start || header.subject_week_end !== week_end)) {
     warnings.push(
@@ -359,24 +408,103 @@ export function parseDsaText(text) {
     );
   }
 
+  const fyFix = fyCheck(header, week_start);
+  if ('financial_year' in fyFix) warnings.push(`The statement names F.Y. ${header.financial_year}, which its dated rows (${week_start}..${week_end}) do not fall in; the year is taken from the week code or a neighbouring statement instead`);
   return {
-    header: { ...header, week_start, week_end },
+    header: { ...header, week_start, week_end, ...fyFix },
     entities,
     problems: [...headerProblems, ...problems],
     warnings,
   };
 }
 
-/** Parse a DSA PDF buffer. Kept separate so the text parser stays testable. */
+/**
+ * The text of a PDF rebuilt from where each piece sits on the page: lines top
+ * to bottom, pieces left to right. pdf-parse gives the content stream's order,
+ * and in some statements (2024-25, the GoHP stations at a page's foot) the
+ * stream puts several "Entity :" headings before all their tables, so which
+ * table is whose cannot be read from it. On the page each heading sits directly
+ * above its own table.
+ */
+/**
+ * A row as placed on the page can come apart into pieces: the GoHP appendix of
+ * WK-19 to WK-21 of 2024-25 prints "12 - 08 - 24" and "- 0.0848". Only a date
+ * row or a Total row is touched: the date is closed up with its century (the
+ * statement's other rows then decide whether it belongs to the week), and a
+ * lone minus is joined to the figure after it. The Total check still has to pass.
+ */
+export function tidyPlacedLine(line) {
+  const m = /^(\d{2})\s*([/-])\s*(\d{2})\s*\2\s*(\d{2}|\d{4})(?=\s|$)(.*)$/.exec(line);
+  let out = line;
+  if (m) out = `${m[1]}${m[2]}${m[3]}${m[2]}${m[4].length === 2 ? `20${m[4]}` : m[4]}${m[5]}`;
+  else if (!/^Total\b/i.test(line)) return line;
+  return out.replace(/(^|\s)-\s+(?=\d)/g, '$1-');
+}
+
+export async function positionalText(buffer) {
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const doc = await getDocument({ data: new Uint8Array(buffer), verbosity: 0, isEvalSupported: false }).promise;
+  try {
+    const pages = [];
+    for (let n = 1; n <= doc.numPages; n += 1) {
+      const page = await doc.getPage(n);
+      const { items } = await page.getTextContent();
+      const rows = [];
+      for (const it of items) {
+        const str = String(it.str || '').trim();
+        if (!str) continue;
+        const [x, y] = [it.transform[4], it.transform[5]];
+        let row = rows.find((r) => Math.abs(r.y - y) <= 2.5);
+        if (!row) { row = { y, parts: [] }; rows.push(row); }
+        row.parts.push({ x, str });
+      }
+      rows.sort((a, b) => b.y - a.y);
+      pages.push(rows.map((r) => tidyPlacedLine(r.parts.sort((a, b) => a.x - b.x).map((p) => p.str).join(' '))).join('\n'));
+      page.cleanup?.();
+    }
+    return pages.join('\n');
+  } finally {
+    await doc.destroy();
+  }
+}
+
+/**
+ * Parse a DSA PDF buffer. Kept separate so the text parser stays testable.
+ *
+ * The stream-order text is read first, as it always has been. Only when that
+ * reading has problems is the page-position reading tried, and it is taken
+ * only if it has none: every section's rows still have to add up to the Total
+ * the document prints, so a heading paired with the wrong table is refused.
+ */
 export async function parseDsaPdf(buffer) {
   const { PDFParse } = await import('pdf-parse');
   const parser = new PDFParse({ data: new Uint8Array(buffer) });
+  let first;
+  let firstText;
   try {
     const { text } = await parser.getText();
-    return parseDsaText(text);
+    firstText = text;
+    first = parseDsaText(text);
   } finally {
     await parser.destroy?.();
   }
+  if (!first.problems.length) return first;
+  let byPosition;
+  try {
+    byPosition = parseDsaText(await positionalText(buffer));
+  } catch {
+    return first;
+  }
+  if (byPosition.problems.length || !byPosition.entities.length) return first;
+  // The tables come from the page positions; the covering letter does not. Its
+  // words are set as separate runs ("F.Y. 20 24 -2 5" on WK-21 of 2024-25), so
+  // the week number, financial year and dates stay as the stream text gave them.
+  const letter = parseDsaHeader(firstText);
+  return {
+    ...byPosition,
+    header: { ...letter, week_start: byPosition.header.week_start, week_end: byPosition.header.week_end, ...fyCheck(letter, byPosition.header.week_start) },
+    warnings: [...byPosition.warnings, 'Read by position on the page: the file\'s text order puts some entity headings away from their tables'],
+  };
 }
 
 // ── Crossing into the platform's own units and sign ─────────────────────────

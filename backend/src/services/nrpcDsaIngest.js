@@ -172,6 +172,11 @@ export function comparePrecedence(a, b) {
  */
 export function resolveWeekIdentity(header, weekCode) {
   let { week_no: weekNo, financial_year: fy } = header;
+  // The archive's week code is NRPC's own label for the file. Where the PDF's
+  // text disagrees, the text is the one that came apart ("WEEK No. 2 3" read
+  // as week 2 on WK-23 of 2024-25), so the code's number stands.
+  const coded = weekCode ? WEEK_CODE_RE.exec(weekCode) : null;
+  if (coded && weekNo && Number(coded[3]) !== weekNo) weekNo = Number(coded[3]);
   if (weekNo && fy) return { week_no: weekNo, financial_year: fy };
 
   if (header.week_start && header.week_end) {
@@ -287,13 +292,16 @@ export function storeParsedDsa(parsed, { buffer, sourceKind, sourceUrl, fileName
       created_by: createdBy || 'SYSTEM',
     });
 
+    // Backfilled out of order: a later statement for this week is already
+    // held, so this one arrives already superseded. Everything earlier then
+    // points at that operative statement, not at this one, so superseded_by
+    // always names the statement in force rather than a link in a chain.
+    const latest = newer.length ? newer.sort((a, b) => comparePrecedence(b, a))[0] : null;
+    const operative = latest ? latest.id : id;
     for (const p of prior) {
-      db.prepare(`UPDATE nrpc_dsa_accounts SET status='SUPERSEDED', superseded_by=? WHERE id=?`).run(id, p.id);
+      db.prepare(`UPDATE nrpc_dsa_accounts SET status='SUPERSEDED', superseded_by=? WHERE id=?`).run(operative, p.id);
     }
-    if (newer.length) {
-      // Backfilled out of order: a later statement for this week is already
-      // held, so this one arrives already superseded.
-      const latest = newer.sort((a, b) => comparePrecedence(b, a))[0];
+    if (latest) {
       db.prepare(`UPDATE nrpc_dsa_accounts SET status='SUPERSEDED', superseded_by=? WHERE id=?`).run(latest.id, id);
     }
 

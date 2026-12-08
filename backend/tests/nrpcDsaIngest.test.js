@@ -179,3 +179,20 @@ describe('resolveWeekIdentity', () => {
     expect(got).toEqual({ week_no: null, financial_year: null });
   });
 });
+
+// From recovering the 27 archive weeks the 29-Sep backfill refused (8-Dec-2026).
+describe('reissues stored out of order, and a header the text broke', () => {
+  it('points every earlier statement at the one in force, not at a later arrival that is itself superseded', () => {
+    const r3 = store(parsed({ issued: null }), { body: 'r3', weekCode: '291225-040126(WK-40)_R3' });
+    const original = store(parsed({ issued: '2026-01-14' }), { body: 'o', weekCode: '291225-040126(WK-40)' });
+    const r1 = store(parsed({ issued: null }), { body: 'r1', weekCode: '291225-040126(WK-40)_R1' });
+    const row = (id) => db.prepare('SELECT status, superseded_by FROM nrpc_dsa_accounts WHERE id = ?').get(id);
+    expect(row(r3.account_id)).toEqual({ status: 'ACTIVE', superseded_by: null });
+    expect(row(original.account_id)).toEqual({ status: 'SUPERSEDED', superseded_by: r3.account_id });
+    expect(row(r1.account_id)).toEqual({ status: 'SUPERSEDED', superseded_by: r3.account_id });
+  });
+
+  it('takes the week number from the archive code when the text gave another ("WEEK No. 2 3")', () => {
+    expect(resolveWeekIdentity({ week_no: 2, financial_year: '2024-25' }, '020924-080924(WK-23)')).toEqual({ week_no: 23, financial_year: '2024-25' });
+  });
+});
