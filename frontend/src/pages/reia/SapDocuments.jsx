@@ -1070,9 +1070,10 @@ function Tds194qTab({ can, popup }) {
   return (
     <Card title="194Q limit — TDS on purchases above ₹50 lakh a year">
       <p style={{ ...muted, marginTop: 0 }}>
-        SAP deducts 0.1% on the base the portal sends. A vendor bill or debit note goes with no TDS line while the seller's purchases this
-        year stay within {fmtCurrency(data?.limit || 5000000)}, and then with only the part above it. A credit note lowers the total; TDS
-        already deducted is not deducted again. Purchases booked in SAP outside the portal this year count too: set them here.
+        SAP works out the TDS on the base the portal sends, at the rate of withholding tax code Q4 as configured in SAP. Only vendor bills count toward the limit, as in SAP (document types
+        KR/RE). A bill goes with no TDS line while the seller's bills this year stay within {fmtCurrency(data?.limit || 5000000)}, and then
+        with only the part above it. Debit and credit notes neither raise nor lower the total: a debit note is taxed in full once the
+        seller is above the limit, a credit note never. Bills booked in SAP outside the portal this year count too: set them here.
       </p>
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 12 }}>
         <Field label="Financial year" htmlFor="sd-tfy">
@@ -1504,7 +1505,16 @@ export default function SapDocuments() {
               {detail.clear_sap_username && <div>Clearing sent by {detail.clear_by || '—'} as SAP user <span style={mono}>{detail.clear_sap_username}</span></div>}
             </div>
             {detail.sap_message && <p><strong>SAP says:</strong> {detail.sap_message}</p>}
-            {detail.tds_194q && (
+            {detail.tds_194q && detail.tds_194q.counted === false && (
+              <p>
+                <strong>194Q ({fyText(detail.tds_194q.fiscal_year)}):</strong> a debit note does not count toward the limit. This seller's bills
+                {' '}{fmtCurrency(detail.tds_194q.before)} (limit {fmtCurrency(detail.tds_194q.limit)}).{' '}
+                {detail.tds_194q.base > 0
+                  ? <strong>Above the limit: TDS base sent to SAP {fmtCurrency(detail.tds_194q.base)} (all of it)</strong>
+                  : 'No TDS line: the seller is within the limit.'}
+              </p>
+            )}
+            {detail.tds_194q && detail.tds_194q.counted !== false && (
               <p>
                 <strong>194Q ({fyText(detail.tds_194q.fiscal_year)}):</strong> this seller's purchases {fmtCurrency(detail.tds_194q.before)} before this,
                 {' '}{fmtCurrency(detail.tds_194q.after)} after (limit {fmtCurrency(detail.tds_194q.limit)}).{' '}

@@ -84,7 +84,7 @@ describe('the TMG', () => {
     const map = Object.fromEntries(r.body.gl_map.map((g) => [g.gl_type, g.gl_code]));
     expect(map).toEqual({
       PURCHASE: '562401', REBATE_VENDOR: '562403', LPS_VENDOR: '765814', SALES: '562402', REBATE_CUSTOMER: '765813',
-      LPS_CUSTOMER: '620101', BANK_IN: '240311', BANK_OUT: '240312', RECON_CUSTOMER: '320415', RECON_VENDOR: '410005',
+      LPS_CUSTOMER: '620101', BANK_IN: '240611', BANK_OUT: '240612', RECON_CUSTOMER: '320415', RECON_VENDOR: '410005',
     });
     expect(r.body.gl_map.every((g) => g.company_code === '1000' && g.plant === '1040')).toBe(true);
     expect(r.body.recon).toEqual({ CUSTOMER: '320415', VENDOR: '410005' });
@@ -98,9 +98,9 @@ describe('the TMG', () => {
     expect(ok.status).toBe(200);
     expect(ok.body.gl_code).toBe('240399');
     expect(db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REIA_SAP_GL_MAP_UPDATED'").get()).toBeTruthy();
-    expect((await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(checker)).send({ gl_code: '240311' })).status).toBe(403);
+    expect((await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(checker)).send({ gl_code: '240611' })).status).toBe(403);
     expect((await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '24x' })).status).toBe(400);
-    await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '240311' });
+    await request(app).put(`${API}/gl-map/SGL-BANK_IN`).set(auth(admin)).send({ gl_code: '240611' });
   });
 });
 
@@ -270,7 +270,7 @@ describe('payment', () => {
     const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '5100000032', rebate: 900, lps: 250, posting_date: PAST }, finance);
     expect(pay.status, JSON.stringify(pay.body)).toBe(201);
     expect(pay.body).toMatchObject({ amount: 90000, rebate: 900, lps: 250, bank_amount: 89350 });
-    expect(lines(pay.body)).toEqual([['DR', 'VENDOR:100234', 90000], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240312', 89350]]);
+    expect(lines(pay.body)).toEqual([['DR', 'VENDOR:100234', 90000], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240612', 89350]]);
     await act(pay.body.id, 'approve');
     const done = await act(pay.body.id, 'record', { sap_doc_no: '1500000001' });
     expect(done.body.status).toBe('POSTED');
@@ -286,7 +286,7 @@ describe('payment', () => {
     const pay = await post({ doc_kind: 'PAYMENT', side: 'CUSTOMER', against_doc_no: '9000000010', rebate: 1800, lps: 0, posting_date: PAST });
     expect(pay.status).toBe(201);
     expect(pay.body.bank_amount).toBe(118200);
-    expect(lines(pay.body)).toEqual([['DR', '240311', 118200], ['DR', '765813', 1800], ['CR', 'CUSTOMER:200111', 120000]]);
+    expect(lines(pay.body)).toEqual([['DR', '240611', 118200], ['DR', '765813', 1800], ['CR', 'CUSTOMER:200111', 120000]]);
     // The bill is held by that draft until it is posted or cancelled.
     expect((await post({ doc_kind: 'PAYMENT', side: 'CUSTOMER', against_doc_no: '9000000010', posting_date: PAST })).body.error).toMatch(/already used by SDOC/);
   });
@@ -698,7 +698,7 @@ describe('TDS SAP deducted on a vendor bill', () => {
     expect(pay.status, JSON.stringify(pay.body)).toBe(201);
     expect(pay.body).toMatchObject({ amount: 99900, bank_amount: 99250 });
     expect(lines(pay.body)).toEqual([
-      ['DR', 'VENDOR:100234', 99900], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240312', 99250],
+      ['DR', 'VENDOR:100234', 99900], ['DR', '765814', 250], ['CR', '562403', 900], ['CR', '240612', 99250],
     ]);
     const paid = await act(pay.body.id, 'approve');
     expect(paid.body.status).toBe('POSTED');
@@ -889,8 +889,9 @@ describe('a payment cleared in SAP against what it paid', () => {
 });
 
 // Income-tax s.194Q: TDS only on what is bought from one seller in the FY
-// above Rs 50 lakh. SAP works out 0.1% of the base it is sent, so the portal
-// keeps the limit (user's decision, 8-Dec-2026; HANDOFF.md, Mac list item 3).
+// above Rs 50 lakh, on the part above it. SAP works out the tax on the base it
+// is sent (Q4's rate), so the portal keeps the limit (user's decision,
+// 8-Dec-2026). Only bills count, as SAP's ACDOCA total does (KR/RE, 9-Dec-2026).
 describe('the 194Q 50 lakh limit', () => {
   const TDS = JSON.stringify({ TDS: { WT_TYPE: 'Q4', WT_CODE: 'Q4' } });
   let n = 0;
@@ -946,14 +947,33 @@ describe('the 194Q 50 lakh limit', () => {
     expect(g.body.tds_194q).toMatchObject({ party_key: 'VENDOR:100234', fiscal_year: '2026', limit: 5000000, before: 4980000, after: 5080000, base: 80000 });
   });
 
-  it('a credit note lowers the total, and TDS already taken is not taken again until the total passes it', async () => {
-    aboveLimit('100234', 6000000); // 10 lakh already taxed outside the portal
-    const b = await bill(100000); // 61 lakh: base 1 lakh
-    expect(b.sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(100000);
-    const cn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', invoice_id: b.doc.invoice_id, amount: 600000, posting_date: PAST });
-    expect((await act(cn.body.id, 'approve')).body.status).toBe('POSTED'); // 55 lakh, 11 lakh taxed
-    expect((await bill(300000)).sent).not.toHaveProperty('ACCOUNTWT'); // 58 lakh: under the 11 taxed
-    expect((await bill(500000)).sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(200000); // 63 lakh: 13 above, 11 taxed
+  it('49 + 2 + 5 lakh: TDS on 1 lakh, then on 5, never on the running total again', async () => {
+    expect((await bill(4900000)).sent).not.toHaveProperty('ACCOUNTWT');
+    expect((await bill(200000)).sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(100000);
+    expect((await bill(500000)).sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(500000);
+    const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
+    expect(year.body.sellers[0]).toMatchObject({ purchases: 5600000, taxed_base: 600000, documents: 3 });
+  });
+
+  it('debit and credit notes do not move the total; a debit note is taxed in full only above the limit', async () => {
+    const b = await bill(4900000);
+    const dn = async (amount, bills) => {
+      const d = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '100234', invoice_id: b.doc.invoice_id, amount, posting_date: PAST });
+      expect(d.status, JSON.stringify(d.body)).toBe(201);
+      const g = await request(app).get(`${API}/${d.body.id}`).set(auth(checker));
+      expect(g.body.tds_194q).toMatchObject({ counted: false, before: bills, after: bills });
+      const a = await act(d.body.id, 'approve');
+      expect(a.body.status).toBe('POSTED');
+      return lastSent();
+    };
+    expect(await dn(300000, 4900000)).not.toHaveProperty('ACCOUNTWT'); // 49 lakh of bills: within, and the note does not count
+    const cn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '100234', invoice_id: b.doc.invoice_id, amount: 400000, posting_date: PAST });
+    expect((await act(cn.body.id, 'approve')).body.status).toBe('POSTED');
+    expect(lastSent()).not.toHaveProperty('ACCOUNTWT');
+    expect((await bill(200000)).sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(100000); // 51 lakh of bills: the credit note took nothing off
+    expect((await dn(50000, 5100000)).ACCOUNTWT[0].BAS_AMT_TC).toBe(50000); // above the limit: all of it
+    const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
+    expect(year.body.sellers[0]).toMatchObject({ purchases: 5100000, taxed_base: 100000, documents: 2 });
   });
 
   it('counts one PAN as one seller across its SAP vendor numbers', async () => {
@@ -967,19 +987,18 @@ describe('the 194Q 50 lakh limit', () => {
     expect(year.body.sellers.find((x) => x.pan === 'ABCDE1234F')).toMatchObject({ purchases: 6000000, vendor_nos: ['700001', '700002'] });
   });
 
-  it('counts a note with no entity under the PAN its vendor number belongs to', async () => {
+  it('judges a debit note with no entity by the PAN its vendor number belongs to', async () => {
     const seller = db.prepare("INSERT INTO entities (id, entity_type, category, name, pan_no, status) VALUES ('ENT-PAN2', 'SELLER', 'RE Generator', 'Note Solar', 'ABCDE1234F', 'APPROVED') RETURNING id").get().id;
     const c = makeContract({ status: 'ACTIVE', seller_id: seller });
-    await bill(4000000, { party_no: '700001', contract: c.id });
-    const cn = await post({ doc_kind: 'CREDIT_NOTE', side: 'VENDOR', party_no: '700001', amount: 20000, posting_date: PAST });
-    expect(cn.status, JSON.stringify(cn.body)).toBe(201);
-    expect(db.prepare('SELECT entity_id FROM reia_sap_documents WHERE id = ?').get(cn.body.id).entity_id).toBeNull();
-    expect((await act(cn.body.id, 'approve')).body.status).toBe('POSTED');
+    await bill(5100000, { party_no: '700001', contract: c.id });
+    const dn = await post({ doc_kind: 'DEBIT_NOTE', side: 'VENDOR', party_no: '700001', amount: 20000, posting_date: PAST });
+    expect(dn.status, JSON.stringify(dn.body)).toBe(201);
+    expect(db.prepare('SELECT entity_id FROM reia_sap_documents WHERE id = ?').get(dn.body.id).entity_id).toBeNull();
+    expect((await act(dn.body.id, 'approve')).body.status).toBe('POSTED');
+    expect(lastSent().ACCOUNTWT[0].BAS_AMT_TC).toBe(20000);
     const year = await request(app).get(`${API}/tds-194q`).query({ fy: '2026' }).set(auth(maker));
     expect(year.body.sellers).toHaveLength(1);
-    expect(year.body.sellers[0]).toMatchObject({ party_key: 'PAN:ABCDE1234F', purchases: 3980000, documents: 2, vendor_nos: ['700001'] });
-    const next = await bill(1030000, { party_no: '700001', contract: c.id }); // 50.1 lakh after the note
-    expect(next.sent.ACCOUNTWT[0].BAS_AMT_TC).toBe(10000);
+    expect(year.body.sellers[0]).toMatchObject({ party_key: 'PAN:ABCDE1234F', purchases: 5100000, documents: 1, vendor_nos: ['700001'] });
   });
 
   it('a bill recorded by hand within the limit waits for no TDS', async () => {
@@ -1016,15 +1035,15 @@ describe('the CO assignment on each GL line', () => {
     expect(byGl['0000765814']).not.toHaveProperty('PROFIT_CTR');
     expect(byGl['0000562403']).toMatchObject({ PROFIT_CTR: '1040' });
     expect(byGl['0000562403']).not.toHaveProperty('COSTCENTER');
-    expect(byGl['0000240312']).not.toHaveProperty('COSTCENTER');
-    expect(byGl['0000240312']).not.toHaveProperty('PROFIT_CTR');
+    expect(byGl['0000240612']).not.toHaveProperty('COSTCENTER');
+    expect(byGl['0000240612']).not.toHaveProperty('PROFIT_CTR');
   });
 
   it('still takes a cost centre keyed by the TMG GL type', async () => {
     const { bapiPosting, glAssignment } = await import('../../src/services/sapBapi.js');
     process.env.SAP_BAPI_POSTING = JSON.stringify({ COSTCENTER: { PURCHASE: '1040000000' } });
     expect(glAssignment(bapiPosting(), { gl_type: 'PURCHASE', gl_code: '761001' })).toEqual({ COSTCENTER: '1040000000' });
-    expect(glAssignment(bapiPosting(), { gl_type: 'BANK_OUT', gl_code: '240312' })).toEqual({});
+    expect(glAssignment(bapiPosting(), { gl_type: 'BANK_OUT', gl_code: '240612' })).toEqual({});
   });
 });
 

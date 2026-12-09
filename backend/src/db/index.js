@@ -4786,8 +4786,9 @@ function migrateReiaSapDocuments() {
     ['SALES', '562402', 'REIA Sales', 'CUSTOMER'],
     ['REBATE_CUSTOMER', '765813', 'REIA REBATE - Customer', 'CUSTOMER'],
     ['LPS_CUSTOMER', '620101', 'LPS - Customer', 'CUSTOMER'],
-    ['BANK_IN', '240311', 'Incoming Bank', 'BANK'],
-    ['BANK_OUT', '240312', 'Outgoing Bank', 'BANK'],
+    // SAP team, 9-Dec-2026: the REIA bank accounts are 240611 / 240612.
+    ['BANK_IN', '240611', 'Incoming Bank', 'BANK'],
+    ['BANK_OUT', '240612', 'Outgoing Bank', 'BANK'],
     ['RECON_CUSTOMER', '320415', 'Trade Receivable', 'CUSTOMER'],
     ['RECON_VENDOR', '410005', 'Trade Payable', 'VENDOR'],
   ];
@@ -4797,6 +4798,10 @@ function migrateReiaSapDocuments() {
   `);
   db.transaction(() => {
     for (const [type, code, label, side] of GL_MAP) seed.run(`SGL-${type}`, type, code, label, side);
+    // A bank GL still on its first seed (240311 / 240312) moves to the SAP
+    // team's 9-Dec-2026 account; one an admin has changed is left alone.
+    db.prepare("UPDATE reia_sap_gl_map SET gl_code = '240611', updated_by = 'seed' WHERE gl_type = 'BANK_IN' AND gl_code = '240311'").run();
+    db.prepare("UPDATE reia_sap_gl_map SET gl_code = '240612', updated_by = 'seed' WHERE gl_type = 'BANK_OUT' AND gl_code = '240312'").run();
   })();
 }
 

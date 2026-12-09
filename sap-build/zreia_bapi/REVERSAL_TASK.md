@@ -15,8 +15,13 @@ Edit only `sap-build/zreia_bapi/`. Do not touch portal code.
 - **Payment reset (FBRA)**: sheet PAYMENT RESET(FBRA) uses the sequence
   `POSTING_INTERFACE_START` (I_CLIENT 900, I_FUNCTION C, I_MODE N, I_UPDATE S) →
   `POSTING_INTERFACE_RESET_CLEAR` (I_AUGBL = clearing doc, I_BUKRS, I_GJAHR, I_TCODE = FBRA) →
-  `POSTING_INTERFACE_END`. RESET_CLEAR has **no reversal-reason parameter**: whether it also
-  reverses the clearing document is an open question to the SAP team (see below).
+  `POSTING_INTERFACE_END`. RESET_CLEAR has no reversal-reason parameter; the SAP team
+  confirmed (9-Dec, second answer) that **FBRA is enough for a clearing document: it resets
+  and reverses it**.
+- **Order** (SAP team, 9-Dec): (1) FBRA the payment's clearing, (2) FBRA the adjustment,
+  (3) FB08 the credit note, (4) FB08 the invoice. The portal already sends them in this order
+  and refuses a document while something posted still uses it.
+- **A document posted by hand** (FB60, not by our BAPI): FB08 as well.
 - Reversal reason **01** only. **No posting date**: SAP takes the original's. If the period is
   closed, the SAP team opens it. Never reason 02.
 - The reversal document comes out as type AB. TDS reverses by itself.
@@ -53,13 +58,14 @@ Answer, same shape as AccDocumentPost:
    **Reverse**: read BKPF-AWTYP/AWKEY of the target. AWTYP `BKPFF` (posted by our
    AccDocumentPost) → `BAPI_ACC_DOCUMENT_REV_POST` with OBJ_TYPE = AWTYP, OBJ_KEY = OBJ_KEY_R
    = AWKEY, then `BAPI_TRANSACTION_COMMIT` (WAIT = X) only if RETURN has no E/A, else
-   `BAPI_TRANSACTION_ROLLBACK`. Any other AWTYP (an FB05 clearing/adjustment, or a document
-   posted by hand in FB60) → do not guess: answer E "Not posted by the BAPI (AWTYP x): reversal
-   route not agreed" until the SAP team says which function to use for it.
-   **ResetClearing**: START / RESET_CLEAR / END exactly as in the workbook. Ignore `MODE` and
-   `REASON` from the portal for now; answer with OBJ_KEY of the clearing document's reversal
-   only if BKPF-STBLG got filled, otherwise answer S "Clearing <AUGBL> reset" with OBJ_KEY of
-   the clearing document itself and say in the message that it was reset, not reversed.
+   `BAPI_TRANSACTION_ROLLBACK`. Any other AWTYP (a document posted by hand in FB60) → FB08
+   through the posting interface: START / `POSTING_INTERFACE_REVERSE_DOC` (FB08, reason 01,
+   no posting date; read its signature in SE37) / END. The portal never sends an FB05
+   clearing or adjustment to Reverse: those go to ResetClearing.
+   **ResetClearing**: START / RESET_CLEAR / END exactly as in the workbook (FBRA resets and
+   reverses). Ignore `MODE` and `REASON` from the portal. Answer with OBJ_KEY of the clearing
+   document's reversal (BKPF-STBLG of the clearing document). If STBLG stays empty, answer E
+   "Clearing <AUGBL> reset but not reversed; check FBRA/FB03" so a person looks.
 2. Add `WHEN 'REVERSE' OR 'RESETCLEARING'` to the dispatcher, with methods `do_reverse`
    and `do_reset_clear` beside `do_clear`. POST only, JSON in/out like the others.
 3. Before calling: check the target exists in BKPF (BUKRS/BELNR/GJAHR; pad the number with
@@ -75,13 +81,10 @@ Answer, same shape as AccDocumentPost:
 7. USERNAME goes into `REVERSAL-USERNAME` for Reverse. RESET_CLEAR has no user field:
    it runs under the wrapper's login (sy-uname), like FB05; note this in RESULTS.md.
 
-## Open with the SAP team (9-Dec) — do not build these until answered
-
-- After FBRA of an **adjustment** (FB05 AB that posted a new open item for the revised
-  amount), the new item stays open while the bill and note reopen. Which function reverses
-  that AB document (REV_POST refuses AWTYP BKPF)? `POSTING_INTERFACE_REVERSE_DOC`?
-- After FBRA of a **payment clearing** (our Clearing posts no new item), is anything left to
-  reverse on the AB, or is reset enough?
+Our payment is two documents (KZ by AccDocumentPost, then the AB of our Clearing), not one
+F-53 style document. So a cleared payment takes FBRA on the AB, then Reverse on the KZ
+(REV_POST, it is BKPFF). After FBRA, check in FBL1N that the bill and the KZ are open again
+before sending the KZ's Reverse.
 
 ## Transport and tests (ask the user before each step below)
 
@@ -94,7 +97,8 @@ Answer, same shape as AccDocumentPost:
   - C. Payment cleared by our Clearing: ResetClearing on the clearing doc → the bill and the
     payment open again in FBL1N; then Reverse the payment (FB08).
   - D. Adjustment (FB05 AB from our Clearing): ResetClearing → bill and credit note open,
-    the new open item gone.
+    the new open item gone (FBRA reverses the AB, SAP team 9-Dec). Then Reverse the
+    credit note, then the bill.
   - E. Reverse a bill that a clearing still holds (not reset): SAP's E message comes back as E.
 - Record each result in RESULTS.md and update HANDOFF.md (TR number, order for production).
   Commit and push only files in `sap-build/zreia_bapi/`, when the user asks.

@@ -787,7 +787,8 @@ export function bapiRequest(row, plan, sapUserId) {
     CURRENCYAMOUNT: lines.map((l) => ({ ITEMNO_ACC: item(l), CURRENCY: 'INR', AMT_DOCCUR: l.dr_cr === 'DR' ? money(l.amount) : -money(l.amount) })),
   };
   // TDS on a vendor's bill and debit note (SAP team, 2-Dec-2026). SAP works
-  // out 0.1% of the base it is given; the portal keeps the 194Q 50 lakh limit
+  // out the tax on the base it is given at Q4's configured rate (the portal
+  // names no percentage, 9-Dec-2026); the portal keeps the 194Q 50 lakh limit
   // (user's decision, 8-Dec-2026): no TDS line while the FY total is within
   // it, and then only the part above it, entered by hand (BAS_AMT_IND = X).
   // A credit note carries none.
@@ -1130,21 +1131,24 @@ export function recordClearing(id, body, user) {
 
 // ── 194Q: the 50 lakh limit ───────────────────────────────────────────────
 //
-// Income-tax s.194Q (393 in the 2025 Act): the buyer deducts 0.1% on what it
-// buys from one seller in a financial year above Rs 50 lakh. SAP works out the
-// tax on the base it is sent, so the portal keeps the limit (user's decision,
-// 8-Dec-2026; HANDOFF.md, Mac list item 3):
+// Income-tax s.194Q (393 in the 2025 Act): the buyer deducts tax on what it
+// buys from one seller in a financial year above Rs 50 lakh, on the part above
+// it only (confirmed 9-Dec-2026). SAP works out the tax on the base it is sent,
+// at the rate of WHT code Q4 as configured there: the portal names no rate. The
+// portal keeps the limit (user's decision, 8-Dec-2026; HANDOFF.md, Mac list item 3):
 //
 //   purchases  = opening (booked in SAP outside the portal this FY)
-//              + vendor bills and debit notes − credit notes, sent or posted
-//   base sent  = what is above the limit after this document, less the base
+//              + vendor bills (KR), sent or posted
+//   base sent  = what is above the limit after this bill, less the base
 //                already taxed (outside the portal: all above the limit)
 //
-// A credit note lowers the running total, and TDS already deducted is not
-// given back: the next bills take no base until the total is above what has
-// been taxed again (CBDT Circular 13/2021, purchase returns). The seller is
-// one PAN; an entity without one is its SAP vendor number. The limit is the
-// masters' seller_invoice_tds_threshold, the same figure the bill PDF uses.
+// Only bills count (9-Dec-2026): SAP's own total will come from ACDOCA over
+// document types KR/RE, without KG, so debit and credit notes neither raise
+// nor lower it here either. A debit note takes TDS on all of it once the
+// seller's bills are already above the limit, and none before; a credit note
+// takes none. The seller is one PAN; an entity without one is its SAP vendor
+// number. The limit is the masters' seller_invoice_tds_threshold, the same
+// figure the bill PDF uses.
 
 const tdsLimit = () => getParamNumber('seller_invoice_tds_threshold', 5000000) || 5000000;
 
@@ -1178,7 +1182,7 @@ function sellerYear(key, fy, exceptId = '') {
   const rows = db.prepare(`
     SELECT d.id, d.doc_kind, d.amount, d.tds_base, d.party_no, d.entity_id, d.ref_no, d.sap_doc_no, d.posting_date, d.status, e.pan_no, e.name AS entity_name
     FROM reia_sap_documents d LEFT JOIN entities e ON e.id = d.entity_id
-    WHERE d.side = 'VENDOR' AND d.doc_kind IN ('BILL','DEBIT_NOTE','CREDIT_NOTE') AND d.fiscal_year = ?
+    WHERE d.side = 'VENDOR' AND d.doc_kind = 'BILL' AND d.fiscal_year = ?
       AND d.status IN ('POSTED','UNKNOWN') AND d.id <> ?
   `).all(fy, exceptId).filter((r) => partyKey(r.entity_id, r.party_no) === key);
   const opening = money(db.prepare('SELECT purchases FROM reia_sap_tds_opening WHERE party_key = ? AND fiscal_year = ?').get(key, fy)?.purchases || 0);
@@ -1190,11 +1194,8 @@ function yearFigures(rows, opening, limit) {
   let purchases = paise(opening);
   let based = paise(over(opening));
   for (const r of rows) {
-    if (r.doc_kind === 'CREDIT_NOTE') purchases -= paise(r.amount);
-    else {
-      purchases += paise(r.amount);
-      based += paise(r.tds_base || 0);
-    }
+    purchases += paise(r.amount);
+    based += paise(r.tds_base || 0);
   }
   return { purchases: purchases / 100, based: based / 100 };
 }
@@ -1212,6 +1213,11 @@ export function tds194q(row) {
   const { rows, opening } = sellerYear(key, fy, row.id || '');
   const { purchases, based } = yearFigures(rows, opening, limit);
   const amount = paise(Number(row.amount) || 0);
+  // A debit note is not counted: all of it is taxed once the bills are above the limit.
+  if (row.doc_kind === 'DEBIT_NOTE') {
+    const base = paise(purchases) > paise(limit) ? amount / 100 : 0;
+    return { party_key: key, fiscal_year: fy, limit, opening, before: purchases, after: purchases, taxed_before: based, base, counted: false };
+  }
   const after = (paise(purchases) + amount) / 100;
   const due = Math.max(0, paise(after) - paise(limit) - paise(based));
   const base = Math.min(due, amount) / 100;
@@ -1226,7 +1232,7 @@ export function tds194qYear(fy) {
   const docs = db.prepare(`
     SELECT d.id, d.doc_kind, d.amount, d.tds_base, d.party_no, d.entity_id, e.name AS entity_name, e.pan_no
     FROM reia_sap_documents d LEFT JOIN entities e ON e.id = d.entity_id
-    WHERE d.side = 'VENDOR' AND d.doc_kind IN ('BILL','DEBIT_NOTE','CREDIT_NOTE') AND d.fiscal_year = ? AND d.status IN ('POSTED','UNKNOWN')
+    WHERE d.side = 'VENDOR' AND d.doc_kind = 'BILL' AND d.fiscal_year = ? AND d.status IN ('POSTED','UNKNOWN')
   `).all(year);
   const openings = db.prepare('SELECT party_key, purchases, remarks, updated_by, updated_at FROM reia_sap_tds_opening WHERE fiscal_year = ?').all(year);
   const sellers = new Map();
