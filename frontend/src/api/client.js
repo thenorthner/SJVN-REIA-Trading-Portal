@@ -1550,6 +1550,12 @@ export const api = {
     setTdsOpening: (body) => put('/reia-sap-docs/tds-194q/opening', body),
     recordClearing: (id, body) => p(`/reia-sap-docs/${id}/clear/record`, body),
     cancel: (id, reason) => p(`/reia-sap-docs/${id}/cancel`, { reason }),
+    // Reversal in SAP: the maker asks, a checker approves (FBRA / FB08, reason 01).
+    requestReversal: (id, reason) => p(`/reia-sap-docs/${id}/reversal`, { reason }),
+    withdrawReversal: (id, reason) => p(`/reia-sap-docs/${id}/reversal/withdraw`, { reason }),
+    approveReversal: (id) => p(`/reia-sap-docs/${id}/reversal/approve`, {}),
+    retryReversal: (id) => p(`/reia-sap-docs/${id}/reversal/retry`, {}),
+    recordReversal: (id, body) => p(`/reia-sap-docs/${id}/reversal/record`, body),
     sapParty: (side, no) => g('/reia-sap-docs/sap-party', { side, no }),
     vendBill: (id) => p(`/reia-sap-docs/${id}/vend-bill`, {}),
     vendBillReadBack: (id) => p(`/reia-sap-docs/${id}/vend-bill/read-back`, {}),

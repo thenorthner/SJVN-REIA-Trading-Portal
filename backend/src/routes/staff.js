@@ -24,6 +24,7 @@ import { passwordComplaint, lockoutState, clearLoginAttempts } from './auth.js';
 import { generatePassword } from './team.js';
 import { betaRows } from '../services/reiaBeta.js';
 import { customRole, customRoles, isCustomRole } from '../services/rolePowers.js';
+import { cleanSapUserId, bapiConfig } from '../services/sapBapi.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -117,6 +118,21 @@ function cleanPhone(v) {
   if (phone && !/^\+?[0-9 -]{10,15}$/.test(phone)) throw fail(400, 'Enter a valid phone number');
   return phone || null;
 }
+/**
+ * The officer's own SAP user ID: a REIA document they send to SAP is entered
+ * under it (services/reiaSapDocuments.js). Only an administrator sets it,
+ * never the officer, or anyone could post under someone else's SAP ID; and
+ * one SAP ID belongs to one portal account.
+ */
+function sapUserIdFor(v, exceptId = '') {
+  const id = cleanSapUserId(v);
+  if (id) {
+    const other = db.prepare('SELECT name FROM users WHERE upper(sap_user_id) = ? AND id <> ?').get(id, exceptId);
+    if (other) throw fail(409, `SAP user ID ${id} is already ${other.name}'s on the portal; one SAP ID belongs to one officer`);
+  }
+  return id;
+}
+
 function roleFor(scope, asked) {
   // A screen still offering the old REIA role names gets the roles they became.
   const role = canonicalRole(text(asked, 60).toUpperCase());
@@ -132,7 +148,7 @@ function view(scope, m, me, signIns) {
   const manage = canManage(scope, m, me);
   const name = (id) => (id ? db.prepare('SELECT name FROM users WHERE id = ?').get(id)?.name || null : null);
   return {
-    id: m.id, name: m.name, email: m.email, phone: m.phone || '', designation: m.designation || '',
+    id: m.id, name: m.name, email: m.email, phone: m.phone || '', designation: m.designation || '', sap_user_id: m.sap_user_id || '',
     role: m.role, role_label: roleInfo(m.role).label, desk: roleInfo(m.role).desk,
     is_active: !!m.is_active, is_me: m.id === me.id, is_admin: TOP.includes(m.role),
     created_at: m.created_at, created_by_name: name(m.created_by),
@@ -141,7 +157,7 @@ function view(scope, m, me, signIns) {
     locked: !!lock.locked, locked_minutes: lock.locked ? Math.ceil(lock.retryInSeconds / 60) : 0,
     deactivated_at: m.deactivated_at, deactivation_reason: m.deactivation_reason, deactivated_by_name: name(m.deactivated_by),
     can: {
-      edit: manage || m.id === me.id, role: manage,
+      edit: manage || m.id === me.id, role: manage, sap_user_id: manage,
       deactivate: manage && !!m.is_active, reactivate: manage && !m.is_active,
       reset_password: manage && !!m.is_active, unlock: manage && !!lock.locked,
     },
@@ -161,6 +177,11 @@ function health(members) {
     ['REIA_APPROVER', 'no REIA approver to sign a bill\'s last level or decide disputes (Management can, if it is told)'],
   ]) {
     if (!active.some((m) => m.role === role) && members.some((m) => m.role === role)) out.push({ level: 'red', text: `Every ${roleInfo(role).label} account is switched off — there is ${why}.` });
+  }
+  // With SAP connected, a REIA checker or approver with no SAP user ID can approve but not send to SAP.
+  if (bapiConfig().ready) {
+    const noSap = active.filter((m) => ['REIA_CHECKER', 'REIA_APPROVER'].includes(m.role) && !m.sap_user_id);
+    if (noSap.length) out.push({ level: 'amber', text: `${noSap.map((m) => m.name).join(', ')} ${noSap.length === 1 ? 'has' : 'have'} no SAP user ID, so cannot send REIA documents to SAP: each document goes in under its sender's own SAP ID. Enter it with Edit.` });
   }
   const stale = active.filter((m) => m.never_signed_in && (Date.now() - new Date(`${String(m.created_at).replace(' ', 'T')}Z`).getTime()) > 7 * 86400000);
   if (stale.length) out.push({ level: 'blue', text: `${stale.map((m) => m.name).join(', ')} ${stale.length === 1 ? 'has' : 'have'} never signed in, more than a week after being added. Switch off an account nobody is using.` });
@@ -214,16 +235,17 @@ router.post('/', (req, res) => send(res, () => {
   const role = roleFor(scope, b.role);
   const phone = cleanPhone(b.phone);
   if (db.prepare('SELECT 1 FROM users WHERE lower(email) = ?').get(email)) throw fail(409, 'That email address already has an account on the portal');
+  const sapUserId = sapUserIdFor(b.sap_user_id);
   const generated = !b.password;
   const password = generated ? generatePassword() : String(b.password);
   const complaint = passwordComplaint(password);
   if (complaint) throw fail(400, complaint);
   const id = newId('USR');
   db.prepare(`
-    INSERT INTO users (id, name, email, password_hash, role, linked_entity_id, phone, designation, must_change_password, created_by)
-    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, 1, ?)
-  `).run(id, name, email, bcrypt.hashSync(password, 10), role, phone, text(b.designation) || null, req.user.id);
-  audit(req, 'STAFF_USER_ADDED', id, { afterValue: { name, email, role } });
+    INSERT INTO users (id, name, email, password_hash, role, linked_entity_id, phone, designation, sap_user_id, must_change_password, created_by)
+    VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?)
+  `).run(id, name, email, bcrypt.hashSync(password, 10), role, phone, text(b.designation) || null, sapUserId, req.user.id);
+  audit(req, 'STAFF_USER_ADDED', id, { afterValue: { name, email, role, sap_user_id: sapUserId } });
   return { id, temporary_password: password, generated, team: staff(req) };
 }));
 
@@ -238,8 +260,13 @@ router.patch('/:id', (req, res) => send(res, () => {
     name: b.name !== undefined ? text(b.name) : m.name,
     phone: b.phone !== undefined ? cleanPhone(b.phone) : m.phone,
     designation: b.designation !== undefined ? text(b.designation) || null : m.designation,
+    sap_user_id: m.sap_user_id || null,
     role: m.role,
   };
+  if (b.sap_user_id !== undefined && (cleanSapUserId(b.sap_user_id) || null) !== (m.sap_user_id || null)) {
+    if (!manage) throw fail(403, self ? 'Your SAP user ID is set by the administrator' : 'You cannot change this user\'s SAP user ID');
+    next.sap_user_id = sapUserIdFor(b.sap_user_id, m.id);
+  }
   if (next.name.length < 2) throw fail(400, 'Enter the officer\'s full name');
   if (b.role !== undefined && b.role !== m.role) {
     if (self) throw fail(403, 'You cannot change your own role');
@@ -250,11 +277,11 @@ router.patch('/:id', (req, res) => send(res, () => {
     }
   }
   const roleChanged = next.role !== m.role;
-  const before = { name: m.name, phone: m.phone, designation: m.designation, role: m.role };
+  const before = { name: m.name, phone: m.phone, designation: m.designation, sap_user_id: m.sap_user_id || null, role: m.role };
   if (JSON.stringify(before) === JSON.stringify(next)) throw fail(400, 'Nothing was changed');
   // A token carries the role it was issued with, so a change of role ends the user's sessions.
-  db.prepare('UPDATE users SET name = ?, phone = ?, designation = ?, role = ?, sessions_revoked_at = CASE WHEN ? THEN ? ELSE sessions_revoked_at END WHERE id = ?')
-    .run(next.name, next.phone, next.designation, next.role, roleChanged ? 1 : 0, nowSeconds(), m.id);
+  db.prepare('UPDATE users SET name = ?, phone = ?, designation = ?, sap_user_id = ?, role = ?, sessions_revoked_at = CASE WHEN ? THEN ? ELSE sessions_revoked_at END WHERE id = ?')
+    .run(next.name, next.phone, next.designation, next.sap_user_id, next.role, roleChanged ? 1 : 0, nowSeconds(), m.id);
   audit(req, roleChanged ? 'STAFF_ROLE_CHANGED' : 'STAFF_USER_UPDATED', m.id, { beforeValue: before, afterValue: next });
   if (roleChanged) pushNotification({ userId: m.id, type: 'STAFF', message: `Your role was changed to ${roleInfo(next.role).label} by ${req.user.name}. Sign in again to use it.` });
   return staff(req);
@@ -330,7 +357,7 @@ router.get('/history', (req, res) => send(res, () => {
     let detail = a.reason || '';
     if (a.action === 'STAFF_ROLE_CHANGED' && before && after) detail = `${roleInfo(before.role).label} → ${roleInfo(after.role).label}`;
     if (a.action === 'STAFF_USER_ADDED' && after) detail = `${roleInfo(after.role).label} · ${after.email}`;
-    if (a.action === 'STAFF_USER_UPDATED' && before && after) detail = ['name', 'phone', 'designation'].filter((k) => before[k] !== after[k]).map((k) => `${k}: ${before[k] || '—'} → ${after[k] || '—'}`).join('; ');
+    if (a.action === 'STAFF_USER_UPDATED' && before && after) detail = ['name', 'phone', 'designation', 'sap_user_id'].filter((k) => before[k] !== after[k]).map((k) => `${k}: ${before[k] || '—'} → ${after[k] || '—'}`).join('; ');
     return { id: a.id, what: words(a), member_name: names.get(a.entity_id) || '—', by: a.user_name, detail, at: a.created_at };
   });
 }));
@@ -348,9 +375,9 @@ router.get('/export.csv', (req, res) => {
   try {
     const t = staff(req);
     const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Name', 'Email', 'Phone', 'Designation', 'Role', 'Desk', 'Status', 'Added on', 'Added by', 'Last sign-in', 'Sign-ins (30 days)', 'Switched off on', 'Reason'].map(cell).join(',')];
+    const lines = [['Name', 'Email', 'Phone', 'Designation', 'SAP user ID', 'Role', 'Desk', 'Status', 'Added on', 'Added by', 'Last sign-in', 'Sign-ins (30 days)', 'Switched off on', 'Reason'].map(cell).join(',')];
     for (const m of betaRows(t.members)) {
-      lines.push([m.name, m.email, m.phone, m.designation, m.role_label, m.desk, m.is_active ? 'Active' : 'Switched off', m.created_at, m.created_by_name || '',
+      lines.push([m.name, m.email, m.phone, m.designation, m.sap_user_id, m.role_label, m.desk, m.is_active ? 'Active' : 'Switched off', m.created_at, m.created_by_name || '',
         m.last_login_at || 'Never', m.logins_30d, m.deactivated_at || '', m.deactivation_reason || ''].map(cell).join(','));
     }
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

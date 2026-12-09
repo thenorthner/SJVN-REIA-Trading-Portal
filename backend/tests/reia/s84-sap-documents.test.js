@@ -51,7 +51,10 @@ async function posted(body, sapDocNo) {
 
 function bapiOn() {
   Object.assign(process.env, { SAP_BAPI_ENABLED: 'true', SAP_BAPI_URL: 'http://sap.test/bapi', SAP_USER: 'RFCUSER', SAP_PASSWORD: 'secret', SAP_CLIENT: '200', SAP_PORTAL_REF_CODE: 'TST1' });
+  // Each checker sends under their own SAP user ID (9-Dec-2026).
+  db.prepare("UPDATE users SET sap_user_id = 'CHK' || rowid WHERE role IN ('REIA_CHECKER','REIA_APPROVER') AND sap_user_id IS NULL").run();
 }
+const sapIdOf = (token) => db.prepare('SELECT sap_user_id FROM users WHERE id = ?').get(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).id)?.sap_user_id;
 const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 /** The seller already past the 194Q 50 lakh limit this FY (booked in SAP outside the portal). */
@@ -332,9 +335,45 @@ describe('through the BAPI', () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://sap.test/bapi/AccDocumentPost?sap-client=900');
     expect(init.headers.Authorization).toBe(`Basic ${Buffer.from('BAPIUSER:bapi-pw').toString('base64')}`);
-    expect(JSON.parse(init.body).DOCUMENTHEADER.USERNAME).toBe('BAPIUSER');
+    // The login is the portal's technical user; the document is entered under the checker's own SAP ID.
+    expect(JSON.parse(init.body).DOCUMENTHEADER.USERNAME).toBe(sapIdOf(checker));
     // The shared settings the OData services use are untouched.
     expect(process.env.SAP_CLIENT).toBe('200');
+  });
+
+  it('enters each document under its sender\'s own SAP ID, and records who sent it', async () => {
+    bapiOn();
+    const other = tokenFor('REIA_CHECKER', { name: 'Second Checker' });
+    bapiOn();
+    expect(sapIdOf(other)).not.toBe(sapIdOf(checker));
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000500110002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    const a = await act(d.id, 'approve', {}, other);
+    expect(a.body).toMatchObject({ status: 'POSTED', sap_username: sapIdOf(other), sent_by: 'Second Checker' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).DOCUMENTHEADER.USERNAME).toBe(sapIdOf(other));
+    expect(row(d.id).sap_username).not.toBe('RFCUSER');
+  });
+
+  it('a checker with no SAP user ID approves but does not send; sending asks for the ID', async () => {
+    bapiOn();
+    const noId = tokenFor('REIA_CHECKER', { name: 'No Sap Id' });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const d = await draftBill();
+    const a = await act(d.id, 'approve', {}, noId);
+    expect(a.status).toBe(200);
+    expect(a.body.status).toBe('APPROVED');
+    expect(a.body.sap_message).toMatch(/No Sap Id has no SAP user ID/);
+    const s = await act(d.id, 'send', {}, noId);
+    expect(s.status).toBe(400);
+    expect(s.body.error).toMatch(/no SAP user ID on the portal/);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(row(d.id).status).toBe('APPROVED');
+    // A checker who has one sends it.
+    fetchMock.mockResolvedValueOnce(answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000500210002026' }));
+    const ok = await act(d.id, 'send');
+    expect(ok.body).toMatchObject({ status: 'POSTED', sap_username: sapIdOf(checker) });
   });
 
   it('carries the cost centre, business place, section code and TDS of SAP_BAPI_POSTING, as the FB60 test did', async () => {
@@ -366,8 +405,8 @@ describe('through the BAPI', () => {
       { item_no: 1, dr_cr: vendorDrCr === 'CR' ? 'DR' : 'CR', account_type: 'GL', gl_type: 'PURCHASE', gl_code: '562401', plant: '1040', amount: 20000, text: 'note' },
       { item_no: 2, dr_cr: vendorDrCr, account_type: 'VENDOR', party_no: '21', amount: 20000, text: 'note' },
     ] });
-    expect(bapiRequest(row('DEBIT_NOTE'), plan('CR')).ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 20000, BAS_AMT_IND: 'X' }]);
-    expect(bapiRequest(row('CREDIT_NOTE'), plan('DR'))).not.toHaveProperty('ACCOUNTWT');
+    expect(bapiRequest(row('DEBIT_NOTE'), plan('CR'), 'CHK1').ACCOUNTWT).toEqual([{ ITEMNO_ACC: '0000000002', WT_TYPE: 'Q4', WT_CODE: 'Q4', BAS_AMT_TC: 20000, BAS_AMT_IND: 'X' }]);
+    expect(bapiRequest(row('CREDIT_NOTE'), plan('DR'), 'CHK1')).not.toHaveProperty('ACCOUNTWT');
   });
 
   it('sends no TDS on a customer\'s bill', async () => {
@@ -784,6 +823,10 @@ describe('a payment cleared in SAP against what it paid', () => {
     // Its own reference (XBLNR holds 16), document type AB.
     expect(sent.DOCUMENTHEADER).toMatchObject({ DOC_TYPE: 'AB', REF_DOC_NO: `TST1C${pay.ref_no.replace(/[^0-9]/g, '').slice(2)}` });
     expect(sent.DOCUMENTHEADER.REF_DOC_NO.length).toBeLessThanOrEqual(16);
+    // Entered under the checker's SAP ID, which FB05 cannot take, so it is in the header text too.
+    expect(sent.DOCUMENTHEADER.USERNAME).toBe(sapIdOf(checker));
+    expect(sent.DOCUMENTHEADER.HEADER_TXT).toBe(`REIA clearing ${sapIdOf(checker)}`);
+    expect(a.body).toMatchObject({ clear_sap_username: sapIdOf(checker), sap_username: sapIdOf(checker) });
     expect(sent).not.toHaveProperty('ACCOUNTGL');
     const list = await request(app).get(API).set(auth(maker));
     expect(list.body.summary.payments_not_cleared).toBe(0);
@@ -943,6 +986,45 @@ describe('the 194Q 50 lakh limit', () => {
     delete process.env.SAP_BAPI_ENABLED;
     const doc = await posted({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill().id }, '5100000098');
     expect(doc).toMatchObject({ tds_status: null, tds_base: 0 });
+  });
+});
+
+describe('the CO assignment on each GL line', () => {
+  // EDQ 900, 9-Dec-2026 simulations: 761001 and 765814 are cost elements and
+  // want a cost centre; 562401 and 562403 are not, refuse one (KI 280) and
+  // want a profit centre (GLT2 201 on the rebate line without it).
+  it('sends the cost centre or the profit centre the GL number asks for, on a payment with LPS and rebate', async () => {
+    bapiOn();
+    process.env.SAP_BAPI_POSTING = JSON.stringify({
+      COSTCENTER: { 761001: '1040000000', 765814: '1040000000' },
+      PROFIT_CTR: { 562401: '1040', 562403: '1040' },
+      VENDOR: { BUSINESSPLACE: 'DL07', SECTIONCODE: '1040', PROFIT_CTR: '1040' },
+    });
+    const fetchMock = vi.fn(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '190000350010002026' }));
+    vi.stubGlobal('fetch', fetchMock);
+    const b = await post({ doc_kind: 'BILL', side: 'VENDOR', party_no: '100234', invoice_id: vendorBill({ total_amount: 100000 }).id, posting_date: PAST });
+    expect((await act(b.body.id, 'approve')).body.status).toBe('POSTED');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).ACCOUNTGL[0]).toMatchObject({ GL_ACCOUNT: '0000562401', PROFIT_CTR: '1040' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).ACCOUNTGL[0]).not.toHaveProperty('COSTCENTER');
+    fetchMock.mockImplementation(async () => answer({ RETURN: [{ TYPE: 'S', MESSAGE: 'posted' }], OBJ_KEY: '150000550010002026' }));
+    const pay = await post({ doc_kind: 'PAYMENT', side: 'VENDOR', against_doc_no: '1900003500', rebate: 2000, lps: 500, posting_date: PAST });
+    expect(pay.status, JSON.stringify(pay.body)).toBe(201);
+    await act(pay.body.id, 'approve');
+    const sent = JSON.parse(fetchMock.mock.calls[1][1].body);
+    const byGl = Object.fromEntries(sent.ACCOUNTGL.map((g) => [g.GL_ACCOUNT, g]));
+    expect(byGl['0000765814']).toMatchObject({ COSTCENTER: '1040000000' });
+    expect(byGl['0000765814']).not.toHaveProperty('PROFIT_CTR');
+    expect(byGl['0000562403']).toMatchObject({ PROFIT_CTR: '1040' });
+    expect(byGl['0000562403']).not.toHaveProperty('COSTCENTER');
+    expect(byGl['0000240312']).not.toHaveProperty('COSTCENTER');
+    expect(byGl['0000240312']).not.toHaveProperty('PROFIT_CTR');
+  });
+
+  it('still takes a cost centre keyed by the TMG GL type', async () => {
+    const { bapiPosting, glAssignment } = await import('../../src/services/sapBapi.js');
+    process.env.SAP_BAPI_POSTING = JSON.stringify({ COSTCENTER: { PURCHASE: '1040000000' } });
+    expect(glAssignment(bapiPosting(), { gl_type: 'PURCHASE', gl_code: '761001' })).toEqual({ COSTCENTER: '1040000000' });
+    expect(glAssignment(bapiPosting(), { gl_type: 'BANK_OUT', gl_code: '240312' })).toEqual({});
   });
 });
 

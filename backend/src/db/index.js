@@ -4023,9 +4023,14 @@ function migrateTeamMembers() {
   for (const [col, type] of [['designation', 'TEXT'], ['must_change_password', 'INTEGER NOT NULL DEFAULT 0'], ['sessions_revoked_at', 'INTEGER'],
     ['deactivated_at', 'TEXT'], ['deactivated_by', 'TEXT'], ['deactivation_reason', 'TEXT'], ['created_by', 'TEXT'],
     // Target #2 Phase C: ALL projects, or only those in user_project_assignments.
-    ['project_scope', "TEXT NOT NULL DEFAULT 'ALL'"]]) {
+    ['project_scope', "TEXT NOT NULL DEFAULT 'ALL'"],
+    // The officer's own SAP user ID (9-Dec-2026): a document they send to SAP
+    // goes in under it (BKPF-USNAM), not under the portal's SAP login.
+    ['sap_user_id', 'TEXT']]) {
     if (!cols.includes(col)) db.exec(`ALTER TABLE users ADD COLUMN ${col} ${type}`);
   }
+  // One SAP user ID is one person: two portal accounts may not share it.
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS uq_users_sap_user_id ON users (upper(sap_user_id)) WHERE sap_user_id IS NOT NULL');
 }
 
 try {
@@ -4419,6 +4424,29 @@ function migrateDecisions20261017() {
       }
       // Payments posted before this have their clearing still to do.
       db.exec("UPDATE reia_sap_documents SET clear_status = 'PENDING' WHERE doc_kind = 'PAYMENT' AND status = 'POSTED'");
+    }
+    // Who sent a row (and its clearing) to SAP, and the SAP user ID it went in under (9-Dec-2026).
+    for (const c of ['sent_by', 'sent_by_id', 'sap_username', 'clear_by', 'clear_by_id', 'clear_sap_username']) {
+      if (cols.length && !cols.includes(c)) db.exec(`ALTER TABLE reia_sap_documents ADD COLUMN ${c} TEXT`);
+    }
+    // Reversing a posted document in SAP (9-Dec-2026): the maker's request,
+    // the checker's approval, and each SAP step (FBRA / FB08) with its answer.
+    for (const c of ['rev_status', 'rev_reason', 'rev_requested_by', 'rev_requested_by_id', 'rev_requested_at', 'rev_approved_by',
+      'rev_approved_by_id', 'rev_approved_at', 'rev_by', 'rev_by_id', 'rev_sap_username', 'rev_steps_json', 'rev_doc_no',
+      'rev_fiscal_year', 'rev_message', 'rev_sent_at', 'reversed_at']) {
+      if (cols.length && !cols.includes(c)) db.exec(`ALTER TABLE reia_sap_documents ADD COLUMN ${c} TEXT`);
+    }
+  }
+  widenCheck('reia_sap_documents', "CHECK (status IN ('DRAFT','APPROVED','UNKNOWN','POSTED','FAILED','CANCELLED'))",
+    "CHECK (status IN ('DRAFT','APPROVED','UNKNOWN','POSTED','FAILED','CANCELLED','REVERSED'))");
+  // A bill or note reversed in SAP may be booked again: the one-live-booking
+  // indexes leave a REVERSED row out, as they do a cancelled one.
+  for (const [name, col, kinds] of [['uq_reia_sap_docs_live_bill', 'invoice_id', "doc_kind = 'BILL'"],
+    ['uq_reia_sap_docs_live_note', 'note_id', "doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE')"]]) {
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name=?").get(name)?.sql;
+    if (sql && !sql.includes('REVERSED')) {
+      db.exec(`DROP INDEX ${name}`);
+      db.exec(`CREATE UNIQUE INDEX ${name} ON reia_sap_documents (${col}) WHERE ${kinds} AND ${col} IS NOT NULL AND status NOT IN ('CANCELLED','FAILED','REVERSED')`);
     }
   }
   // Bill-table pushes made before 1-Dec-2026 have neither column.

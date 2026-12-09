@@ -5,6 +5,7 @@ import {
   KINDS, SIDES, STATUSES, listDocuments, getDocument, lookupDocument, candidates, sapConfigView,
   createDraft, approveDocument, sendDocument, recordDocument, recordTds, markNotInSap, cancelDocument, updateGlMap,
   clearPayment, recordClearing, tds194qYear, setTdsOpening,
+  requestReversal, dropReversal, approveReversal, retryReversal, recordReversal,
 } from '../services/reiaSapDocuments.js';
 import { pushVendBill, readBackVendBill } from '../services/reiaVendBill.js';
 import { sapParty } from '../services/sapMaster.js';
@@ -41,6 +42,7 @@ function audit(req, action, doc, details = {}) {
     afterValue: doc ? {
       ref_no: doc.ref_no, doc_kind: doc.doc_kind, side: doc.side, status: doc.status, sap_doc_no: doc.sap_doc_no, amount: doc.amount,
       ...(doc.clear_status ? { clear_status: doc.clear_status, clear_doc_no: doc.clear_doc_no } : {}),
+      ...(doc.rev_status ? { rev_status: doc.rev_status, rev_doc_no: doc.rev_doc_no } : {}),
     } : null,
     details,
   });
@@ -57,7 +59,7 @@ router.get('/', requireRole(...READ), (req, res) => {
 
 // GET /reia-sap-docs/config — is the BAPI connected, and the TMG.
 router.get('/config', requireRole(...READ), (req, res) => {
-  res.json(sapConfigView());
+  res.json(sapConfigView(req.user));
 });
 
 // GET /reia-sap-docs/candidates?kind=BILL|DEBIT_NOTE|CREDIT_NOTE&side=VENDOR|CUSTOMER
@@ -148,7 +150,7 @@ router.post('/', requireRole(...PREPARE), (req, res) => {
 router.post('/:id/approve', requireRole(...DECIDE), async (req, res) => {
   try {
     const doc = await approveDocument(req.params.id, req.user);
-    audit(req, 'REIA_SAP_DOC_APPROVED', doc, { sap_message: doc.sap_message });
+    audit(req, 'REIA_SAP_DOC_APPROVED', doc, { sap_message: doc.sap_message, sap_username: doc.sap_username || null });
     res.json(doc);
   } catch (err) {
     fail(res, err);
@@ -159,7 +161,7 @@ router.post('/:id/approve', requireRole(...DECIDE), async (req, res) => {
 router.post('/:id/send', requireRole(...DECIDE), async (req, res) => {
   try {
     const doc = await sendDocument(req.params.id, req.user);
-    audit(req, 'REIA_SAP_DOC_SENT', doc, { sap_message: doc.sap_message });
+    audit(req, 'REIA_SAP_DOC_SENT', doc, { sap_message: doc.sap_message, sap_username: doc.sap_username || null });
     res.json(doc);
   } catch (err) {
     fail(res, err);
@@ -203,7 +205,7 @@ router.post('/:id/tds', requireRole(...DECIDE), (req, res) => {
 router.post('/:id/clear', requireRole(...DECIDE), async (req, res) => {
   try {
     const doc = await clearPayment(req.params.id, req.user);
-    audit(req, 'REIA_SAP_PAYMENT_CLEARING_SENT', doc, { clear_message: doc.clear_message });
+    audit(req, 'REIA_SAP_PAYMENT_CLEARING_SENT', doc, { clear_message: doc.clear_message, clear_sap_username: doc.clear_sap_username || null });
     res.json(doc);
   } catch (err) {
     fail(res, err);
@@ -248,6 +250,66 @@ router.post('/:id/cancel', requireRole(...CANCEL), (req, res) => {
   try {
     const doc = cancelDocument(req.params.id, req.body || {}, req.user, { isChecker: DECIDE.includes(req.user.role) });
     audit(req, 'REIA_SAP_DOC_CANCELLED', doc, { reason: doc.cancel_reason });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ── Reversal in SAP (9-Dec-2026) ──────────────────────────────────────────
+// The maker asks (Finance for a payment), a checker other than the asker
+// approves and it goes to SAP: FB08 / FBRA, reason 01, step by step.
+const revSteps = (doc) => (doc.rev_steps || []).map((s) => ({ tcode: s.tcode, doc_no: s.doc_no, status: s.status, rev_doc_no: s.rev_doc_no, via: s.via }));
+
+// POST /reia-sap-docs/:id/reversal { reason } — ask for a posted document's reversal.
+router.post('/:id/reversal', requireRole(...CANCEL), (req, res) => {
+  try {
+    const doc = requestReversal(req.params.id, req.body || {}, req.user);
+    audit(req, 'REIA_SAP_DOC_REVERSAL_REQUESTED', doc, { reason: doc.rev_reason, steps: revSteps(doc) });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/reversal/withdraw { reason } — withdrawn by who asked, or turned down by a checker.
+router.post('/:id/reversal/withdraw', requireRole(...CANCEL), (req, res) => {
+  try {
+    const doc = dropReversal(req.params.id, req.body || {}, req.user, { isChecker: DECIDE.includes(req.user.role) });
+    audit(req, 'REIA_SAP_DOC_REVERSAL_WITHDRAWN', doc, { message: doc.rev_message });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/reversal/approve — the checker approves; the steps go to SAP.
+router.post('/:id/reversal/approve', requireRole(...DECIDE), async (req, res) => {
+  try {
+    const doc = await approveReversal(req.params.id, req.user);
+    audit(req, 'REIA_SAP_DOC_REVERSAL_APPROVED', doc, { message: doc.rev_message, steps: revSteps(doc), sap_username: doc.rev_sap_username || null });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/reversal/retry — send the rest again, from the step that stopped.
+router.post('/:id/reversal/retry', requireRole(...DECIDE), async (req, res) => {
+  try {
+    const doc = await retryReversal(req.params.id, req.user);
+    audit(req, 'REIA_SAP_DOC_REVERSAL_SENT', doc, { message: doc.rev_message, steps: revSteps(doc), sap_username: doc.rev_sap_username || null });
+    res.json(doc);
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// POST /reia-sap-docs/:id/reversal/record { rev_doc_no, rev_fiscal_year } — the next step's reversal, made in SAP by hand.
+router.post('/:id/reversal/record', requireRole(...DECIDE), (req, res) => {
+  try {
+    const doc = recordReversal(req.params.id, req.body || {}, req.user);
+    audit(req, 'REIA_SAP_DOC_REVERSAL_RECORDED', doc, { message: doc.rev_message, steps: revSteps(doc) });
     res.json(doc);
   } catch (err) {
     fail(res, err);

@@ -29,12 +29,36 @@ const TABS = [
 const KIND_LABEL = {
   BILL: 'Bill', DEBIT_NOTE: 'Debit Note', CREDIT_NOTE: 'Credit Note', ADJUSTMENT: 'Adjustment', PAYMENT: 'Payment',
 };
-const STATUSES = ['DRAFT', 'APPROVED', 'UNKNOWN', 'POSTED', 'FAILED', 'CANCELLED'];
+const STATUSES = ['DRAFT', 'APPROVED', 'UNKNOWN', 'POSTED', 'FAILED', 'CANCELLED', 'REVERSED'];
 // Badge tones by what the status means to the reader, not by its name.
 const STATUS_TONE = {
-  DRAFT: 'DRAFT', APPROVED: 'PENDING', UNKNOWN: 'ESCALATED', POSTED: 'APPROVED', FAILED: 'REJECTED', CANCELLED: 'CANCELLED',
+  DRAFT: 'DRAFT', APPROVED: 'PENDING', UNKNOWN: 'ESCALATED', POSTED: 'APPROVED', FAILED: 'REJECTED', CANCELLED: 'CANCELLED', REVERSED: 'CANCELLED',
 };
-const STATUS_LABEL = { APPROVED: 'APPROVED — NOT IN SAP YET', UNKNOWN: 'NO ANSWER FROM SAP' };
+const STATUS_LABEL = { APPROVED: 'APPROVED — NOT IN SAP YET', UNKNOWN: 'NO ANSWER FROM SAP', REVERSED: 'REVERSED IN SAP' };
+
+// Reversal in SAP (SAP team, 9-Dec-2026): FB08 for a document nothing has
+// cleared, FBRA (reset and reverse) for a clearing; reason 01, no date.
+export const REV_OPEN = ['REQUESTED', 'SENDING', 'UNKNOWN', 'FAILED', 'PARTIAL'];
+const REV_WORDS = {
+  REQUESTED: 'Reversal asked for — waits for the checker',
+  SENDING: 'Reversing in SAP…',
+  UNKNOWN: 'Reversal: no answer from SAP',
+  FAILED: 'SAP refused the reversal',
+  PARTIAL: 'Reversal part done in SAP',
+};
+/** The SAP steps that reverse a posted row, as the server works them out. */
+export function reversalPlan(r) {
+  if (r.doc_kind === 'ADJUSTMENT') return [{ tcode: 'FBRA', what: `adjustment ${r.sap_doc_no}`, how: 'reset and reverse: the bill and the note are open again' }];
+  const out = [];
+  if (r.doc_kind === 'PAYMENT' && r.clear_status === 'CLEARED') out.push({ tcode: 'FBRA', what: `clearing ${r.clear_doc_no}`, how: 'reset and reverse: the payment and what it paid are open again' });
+  out.push({ tcode: 'FB08', what: `${(KIND_LABEL[r.doc_kind] || '').toLowerCase()} ${r.sap_doc_no}`, how: 'reverse' });
+  return out;
+}
+
+function ReversalNote({ row }) {
+  if (!REV_OPEN.includes(row.rev_status)) return null;
+  return <span style={{ display: 'block', color: 'var(--amber-strong)', fontWeight: 600 }}>{REV_WORDS[row.rev_status]}</span>;
+}
 // Statuses that still need a person's step.
 const PENDING = ['DRAFT', 'APPROVED', 'UNKNOWN', 'FAILED'];
 
@@ -188,6 +212,15 @@ function SapNo({ row }) {
         {row.tds_status === 'PENDING' && <span style={{ display: 'block', color: 'var(--amber-strong)', fontWeight: 600 }}>TDS to record: not payable yet</span>}
         {row.tds_status === 'RECORDED' && <span style={{ ...muted, display: 'block' }}>TDS {rupeesPaise(row.tds_amount)} · open {rupeesPaise(row.outstanding)}</span>}
         <ClearingNote row={row} />
+        <ReversalNote row={row} />
+      </span>
+    );
+  }
+  if (row.status === 'REVERSED' && row.sap_doc_no) {
+    return (
+      <span>
+        <s style={{ ...mono, fontSize: 17 }}>{row.sap_doc_no}</s>
+        <span style={{ ...muted, display: 'block' }}>FY {row.fiscal_year} · reversed by <span style={mono}>{row.rev_doc_no}</span></span>
       </span>
     );
   }
@@ -295,6 +328,38 @@ function GlLinesTable({ lines }) {
 }
 
 // The rows of one kind and side, with what the reader's role may do on each.
+/** The reversal of a posted row: who asked, who approved, and each SAP step. */
+function ReversalPanel({ detail }) {
+  if (!detail.rev_status && !detail.rev_message) return null;
+  if (!detail.rev_status) return <p><strong>Reversal:</strong> {detail.rev_message}</p>;
+  const steps = detail.rev_steps || [];
+  return (
+    <div style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '8px 12px', margin: '10px 0' }}>
+      <p style={{ margin: '0 0 6px' }}>
+        <strong>Reversal in SAP:</strong> {detail.rev_status === 'DONE' ? 'done' : (REV_WORDS[detail.rev_status] || detail.rev_status)}
+        {detail.rev_sap_username && <> · sent as SAP user <span style={mono}>{detail.rev_sap_username}</span></>}
+      </p>
+      <p style={{ margin: '0 0 6px' }}>
+        Asked by {detail.rev_requested_by || '—'}{detail.rev_approved_by ? ` · approved by ${detail.rev_approved_by}` : ''}. Reason: {detail.rev_reason || '—'}
+      </p>
+      {steps.length > 0 && (
+        <ol style={{ margin: '0 0 6px' }}>
+          {steps.map((s, i) => (
+            <li key={i}>
+              <span style={mono}>{s.tcode}</span> {s.what}:{' '}
+              {s.status === 'DONE'
+                ? <>reversed by <span style={mono}>{s.rev_doc_no}</span>{s.via === 'MANUAL' ? ' (recorded by hand)' : ''}</>
+                : <span style={{ color: s.status === 'PENDING' ? 'inherit' : 'var(--amber-strong)' }}>{{ PENDING: 'to do', FAILED: 'refused', UNKNOWN: 'no answer' }[s.status] || s.status}</span>}
+              {s.status !== 'DONE' && s.message && <span style={{ ...muted, display: 'block' }}>{s.message}</span>}
+            </li>
+          ))}
+        </ol>
+      )}
+      {detail.rev_message && <p style={{ margin: 0 }}>{detail.rev_message}</p>}
+    </div>
+  );
+}
+
 function DocRows({ rows, user, can, onAct, onOpen, emptyMessage }) {
   const columns = [
     {
@@ -391,6 +456,24 @@ function RowActions({ row: r, user, can, onAct }) {
   // Whatever the row's own status: it may be in SAP's table all the same, and only SAP can say.
   if (can.check && can.vendBillReady && r.vb_status) {
     out.push(<button key="vbr" type="button" className="btn" onClick={() => onAct('vendBillBack', r)}>Read back from SAP bill table</button>);
+  }
+  // Reversal: the maker asks, a checker other than the asker approves (FB08 / FBRA).
+  const askedByMe = r.rev_requested_by_id != null && String(r.rev_requested_by_id) === String(user?.id);
+  if (r.status === 'POSTED' && !REV_OPEN.includes(r.rev_status) && (can.make || can.check || (can.pay && r.doc_kind === 'PAYMENT'))) {
+    out.push(<button key="rv" type="button" className="btn btn-link" onClick={() => onAct('reverse', r)}>Reverse in SAP</button>);
+  }
+  if (r.status === 'POSTED' && r.rev_status === 'REQUESTED') {
+    if (can.check && !askedByMe) {
+      if (can.sapReady && sideOpen) out.push(<button key="rva" type="button" className="btn btn-primary" onClick={() => onAct('approveReversal', r)}>Approve reversal</button>);
+      out.push(<button key="rvd" type="button" className="btn btn-link" onClick={() => onAct('dropReversal', r)}>Turn down</button>);
+    }
+    if (askedByMe) out.push(<button key="rvw" type="button" className="btn btn-link" onClick={() => onAct('withdrawReversal', r)}>Withdraw reversal</button>);
+  }
+  if (r.status === 'POSTED' && ['FAILED', 'UNKNOWN', 'PARTIAL'].includes(r.rev_status) && can.check && !askedByMe && can.sapReady && sideOpen) {
+    out.push(<button key="rvs" type="button" className="btn" onClick={() => onAct('retryReversal', r)}>Send reversal again</button>);
+  }
+  if (r.status === 'POSTED' && ['REQUESTED', 'FAILED', 'UNKNOWN', 'PARTIAL'].includes(r.rev_status) && can.check && !askedByMe) {
+    out.push(<button key="rvr" type="button" className="btn" onClick={() => onAct('recordReversal', r)}>Record reversal doc no.</button>);
   }
   // In SAP's bill table, or perhaps: cancelled and booked again, it would be there twice.
   const heldBySap = ['SENT', 'UNKNOWN'].includes(r.vb_status);
@@ -1135,6 +1218,9 @@ export default function SapDocuments() {
   const [tdsAmount, setTdsAmount] = useState('');
   const [rec, setRec] = useState({ sap_doc_no: '', document_date: '', posting_date: '', fiscal_year: '' });
   const [cancelling, setCancelling] = useState(null);
+  // { mode: 'request' | 'approve' | 'drop' | 'record', row }
+  const [revFor, setRevFor] = useState(null);
+  const [rv, setRv] = useState({ reason: '', rev_doc_no: '', rev_fiscal_year: '' });
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -1159,13 +1245,23 @@ export default function SapDocuments() {
   // Rows still waiting on someone stay on their tab however old; the rest are capped at the 50 newest.
   const ofTab = docs.filter((d) => d.doc_kind === tab && d.side === side && d.status !== 'CANCELLED');
   const tabRows = [
-    ...ofTab.filter((d) => PENDING.includes(d.status)),
-    ...ofTab.filter((d) => !PENDING.includes(d.status)).slice(0, 50),
+    ...ofTab.filter((d) => PENDING.includes(d.status) || REV_OPEN.includes(d.rev_status)),
+    ...ofTab.filter((d) => !PENDING.includes(d.status) && !REV_OPEN.includes(d.rev_status)).slice(0, 50),
   ];
 
   // What a checker's step came back with, said plainly: a number only if SAP gave one.
   function tellResult(row, what) {
     if (!row) return;
+    if (what === 'Reversal') {
+      const steps = (row.rev_steps || []).filter((s) => s.status === 'DONE').map((s) => `${s.tcode} ${s.what} → ${s.rev_doc_no}`).join('; ');
+      if (row.status === 'REVERSED') popup.info('Reversed in SAP', `${row.ref_no}: ${row.rev_message || steps}`, 'success');
+      else if (row.rev_status === 'REQUESTED') popup.info('Reversal asked for', `${row.ref_no}: a checker approves it, and it is reversed in SAP then.`, 'success');
+      else if (!row.rev_status) popup.success(`${row.ref_no}: ${row.rev_message || 'reversal request closed'}.`);
+      else if (row.rev_status === 'UNKNOWN') popup.info('No answer from SAP', `${row.ref_no}: ${row.rev_message}`, 'warning');
+      else if (row.rev_status === 'PARTIAL') popup.info('Reversal part done', `${row.ref_no}: ${row.rev_message}`, 'warning');
+      else popup.error(`${row.ref_no}: ${row.rev_message || 'not reversed in SAP'}`);
+      return;
+    }
     if (what === 'TDS') popup.info('TDS recorded', `${row.ref_no}: TDS ${rupeesPaise(row.tds_amount)}. Open in SAP now ${rupeesPaise(row.outstanding)}.`, 'success');
     else if (what === 'Clearing') {
       if (row.clear_status === 'CLEARED') popup.info('Cleared in SAP', `${row.ref_no}: payment ${row.sap_doc_no} and ${row.against_doc_no} cleared by SAP document ${row.clear_doc_no}.`, 'success');
@@ -1179,6 +1275,7 @@ export default function SapDocuments() {
     } else if (row.status === 'POSTED') {
       popup.info('Posted in SAP', `${row.ref_no}: SAP document ${row.sap_doc_no}${row.fiscal_year ? ` (FY ${row.fiscal_year})` : ''}.${row.tds_status === 'PENDING' ? ' SAP deducted TDS on it: record the TDS from FB03 before it is paid or adjusted.' : ''}`, 'success');
     }
+    else if (row.status === 'APPROVED' && /^Approved, not sent to SAP/.test(row.sap_message || '')) popup.info(`${what} approved`, `${row.ref_no}: ${row.sap_message}.`, 'warning');
     else if (row.status === 'APPROVED') popup.info(`${what} recorded`, `${row.ref_no} is approved. ${String(row.sap_message || 'SAP BAPI not connected — no document number yet').replace(/\.?\s*$/, '.')} Send it to SAP once the BAPI is connected, or record the number SAP gives.`);
     else if (row.status === 'UNKNOWN') popup.info('No answer from SAP', `${row.ref_no}: SAP may or may not hold it. Look in SAP, then record its document number or mark it "Not in SAP".`, 'warning');
     else if (row.status === 'FAILED') popup.error(`${row.ref_no}: SAP refused it. ${row.sap_message || ''}`);
@@ -1242,6 +1339,16 @@ export default function SapDocuments() {
     if (action === 'cancel') { setCancelling(r); setReason(''); }
     if (action === 'tds') { setTdsFor(r); setTdsAmount(''); }
     if (action === 'clear') step(() => api.reiaSapDocs.clear(r.id), 'Clearing');
+    if (action === 'reverse') { setRevFor({ mode: 'request', row: r }); setRv({ reason: '', rev_doc_no: '', rev_fiscal_year: '' }); }
+    if (action === 'approveReversal') setRevFor({ mode: 'approve', row: r });
+    if (action === 'dropReversal') { setRevFor({ mode: 'drop', row: r }); setRv({ reason: '', rev_doc_no: '', rev_fiscal_year: '' }); }
+    if (action === 'withdrawReversal') step(() => api.reiaSapDocs.withdrawReversal(r.id, ''), 'Reversal');
+    if (action === 'retryReversal') step(() => api.reiaSapDocs.retryReversal(r.id), 'Reversal');
+    if (action === 'recordReversal') {
+      const next = (r.rev_steps || []).find((s) => s.status !== 'DONE');
+      setRevFor({ mode: 'record', row: r });
+      setRv({ reason: '', rev_doc_no: '', rev_fiscal_year: String(next?.fiscal_year || r.fiscal_year || '') });
+    }
     if (action === 'recordClearing') { setClearFor(r); setClr({ clear_doc_no: '', clear_fiscal_year: fiscalYearOf(today()) }); }
   }
 
@@ -1290,6 +1397,27 @@ export default function SapDocuments() {
     if (row) setRecording(null);
   }
 
+  async function doReversal(e) {
+    e.preventDefault();
+    const { mode, row: r } = revFor;
+    const p = [];
+    if (mode === 'request' && rv.reason.trim().length < 5) p.push({ label: 'Reason', message: 'Say why it is reversed (at least 5 characters).' });
+    if (mode === 'drop' && rv.reason.trim().length < 5) p.push({ label: 'Reason', message: 'Say why the reversal is turned down (at least 5 characters).' });
+    if (mode === 'record') {
+      if (!/^\d{1,10}$/.test(rv.rev_doc_no.trim())) p.push({ label: 'Reversal doc no.', message: 'SAP document numbers are digits, up to 10.' });
+      if (!/^\d{4}$/.test(rv.rev_fiscal_year)) p.push({ label: 'Fiscal year', message: 'Fiscal year is four digits, the year the financial year starts.' });
+    }
+    if (p.length) { popup.problems(p); return; }
+    const call = {
+      request: () => api.reiaSapDocs.requestReversal(r.id, rv.reason.trim()),
+      approve: () => api.reiaSapDocs.approveReversal(r.id),
+      drop: () => api.reiaSapDocs.withdrawReversal(r.id, rv.reason.trim()),
+      record: () => api.reiaSapDocs.recordReversal(r.id, { rev_doc_no: rv.rev_doc_no.trim(), rev_fiscal_year: rv.rev_fiscal_year }),
+    }[mode];
+    const row = await step(call, 'Reversal');
+    if (row) { setRevFor(null); if (detail?.id === row.id) setDetail(row); }
+  }
+
   async function doCancel(e) {
     e.preventDefault();
     if (reason.trim().length < 5) { popup.problems([{ label: 'Reason', message: 'Say why it is cancelled (at least 5 characters).' }]); return; }
@@ -1318,9 +1446,16 @@ export default function SapDocuments() {
       />
 
       {config && (ready ? (
-        <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
-          SAP BAPI connected — Approve posts the document in SAP and shows the number SAP returns.
-        </div>
+        can.check && !config.bapi?.my_sap_user_id ? (
+          <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
+            <strong>Your SAP user ID is not on the portal, so you cannot send documents to SAP.</strong>
+            <div style={muted}>Each document goes into SAP under its sender's own SAP ID. You can still approve; a checker with an SAP user ID sends it. Ask the administrator to enter yours under SJVN Users.</div>
+          </div>
+        ) : (
+          <div className="alert alert-success" role="status" style={{ marginBottom: 12 }}>
+            SAP BAPI connected — Approve posts the document in SAP{config.bapi?.my_sap_user_id ? <> under your SAP user ID <span style={mono}>{config.bapi.my_sap_user_id}</span></> : ''} and shows the number SAP returns.
+          </div>
+        )
       ) : (
         <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
           <strong>SAP BAPI not connected — approvals are recorded without an SAP document number until it is sent or recorded.</strong>
@@ -1365,7 +1500,8 @@ export default function SapDocuments() {
               {detail.billing_doc_no && <div>Billing doc: <span style={mono}>{detail.billing_doc_no}</span></div>}
               {detail.note_doc_no && <div>Note doc: <span style={mono}>{detail.note_doc_no}</span></div>}
               {detail.against_doc_no && <div>Against: <span style={mono}>{detail.against_doc_no}</span></div>}
-              <div>Prepared by {detail.created_by || '—'}{detail.approved_by ? ` · approved by ${detail.approved_by}` : ''}</div>
+              <div>Prepared by {detail.created_by || '—'}{detail.approved_by ? ` · approved by ${detail.approved_by}` : ''}{detail.sent_by ? ` · sent to SAP by ${detail.sent_by}` : ''}{detail.sap_username ? <> as SAP user <span style={mono}>{detail.sap_username}</span></> : ''}</div>
+              {detail.clear_sap_username && <div>Clearing sent by {detail.clear_by || '—'} as SAP user <span style={mono}>{detail.clear_sap_username}</span></div>}
             </div>
             {detail.sap_message && <p><strong>SAP says:</strong> {detail.sap_message}</p>}
             {detail.tds_194q && (
@@ -1387,6 +1523,7 @@ export default function SapDocuments() {
               </p>
             )}
             {detail.cancel_reason && <p><strong>Cancelled:</strong> {detail.cancel_reason}</p>}
+            <ReversalPanel detail={detail} />
             {detail.remarks && <p><strong>Remarks:</strong> {detail.remarks}</p>}
             {detail.doc_kind === 'ADJUSTMENT' && <AdjustmentSources detail={detail} />}
             {detail.doc_kind !== 'ADJUSTMENT' && (detail.sources || []).length > 0 && <SourcePanels detail={detail} />}
@@ -1492,6 +1629,67 @@ export default function SapDocuments() {
             <button type="button" className="btn" onClick={() => setClearFor(null)}>Close</button>
           </div>
         </form>
+      </Modal>
+
+      <Modal open={!!revFor} onClose={() => setRevFor(null)} title={revFor ? `${{ request: 'Reverse', approve: 'Approve the reversal of', drop: 'Turn down the reversal of', record: 'Record the reversal of' }[revFor.mode]} ${revFor.row.ref_no}` : ''}>
+        {revFor && (
+          <form onSubmit={doReversal} noValidate>
+            {revFor.mode === 'request' && (
+              <p style={{ ...muted, marginTop: 0 }}>
+                SAP document {revFor.row.sap_doc_no} is reversed in SAP with reason 01, on its own posting date. A checker approves it first.
+                Nothing is reversed in part: to correct it, reverse it and book the right one again.
+              </p>
+            )}
+            {revFor.mode === 'approve' && (
+              <p style={{ marginTop: 0 }}>
+                <strong>Asked by {revFor.row.rev_requested_by || '—'}:</strong> {revFor.row.rev_reason}
+              </p>
+            )}
+            {revFor.mode !== 'drop' && (
+              <>
+                <p style={{ marginBottom: 4 }}><strong>{revFor.mode === 'record' ? 'Steps in SAP' : 'What SAP does, in order'}</strong></p>
+                <ol style={{ marginTop: 0 }}>
+                  {(revFor.row.rev_steps?.length ? revFor.row.rev_steps : reversalPlan(revFor.row)).map((s, i) => (
+                    <li key={i}>
+                      <span style={mono}>{s.tcode}</span> {s.what}{s.how ? ` — ${s.how}` : ''}
+                      {s.status === 'DONE' && <> — done, <span style={mono}>{s.rev_doc_no}</span></>}
+                    </li>
+                  ))}
+                </ol>
+              </>
+            )}
+            {revFor.mode === 'approve' && (
+              <p style={muted}>It goes to SAP under your SAP user ID. If the TDS on this bill is already deposited, SAP refuses it and says so.</p>
+            )}
+            {revFor.mode === 'record' && (
+              <>
+                <p style={{ ...muted, marginTop: 0 }}>
+                  For a step done in SAP by hand ({(revFor.row.rev_steps || []).find((s) => s.status !== 'DONE')?.tcode || reversalPlan(revFor.row)[0].tcode}, reason 01), or one SAP made without answering.
+                  Type the reversal document number SAP gave for the next step not done.
+                </p>
+                <div className="form-grid">
+                  <Field label="Reversal doc no." htmlFor="sd-rvno" required>
+                    <input id="sd-rvno" inputMode="numeric" maxLength={10} value={rv.rev_doc_no} onChange={(e) => setRv((x) => ({ ...x, rev_doc_no: e.target.value }))} />
+                  </Field>
+                  <Field label="Fiscal year" htmlFor="sd-rvfy" required>
+                    <input id="sd-rvfy" inputMode="numeric" maxLength={4} value={rv.rev_fiscal_year} onChange={(e) => setRv((x) => ({ ...x, rev_fiscal_year: e.target.value }))} />
+                  </Field>
+                </div>
+              </>
+            )}
+            {['request', 'drop'].includes(revFor.mode) && (
+              <Field label="Reason" htmlFor="sd-rvr" required>
+                <textarea id="sd-rvr" rows={2} value={rv.reason} onChange={(e) => setRv((x) => ({ ...x, reason: e.target.value }))} style={{ resize: 'vertical' }} />
+              </Field>
+            )}
+            <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                {{ request: 'Ask for the reversal', approve: 'Approve and reverse in SAP', drop: 'Turn it down', record: 'Record it' }[revFor.mode]}
+              </button>
+              <button type="button" className="btn" onClick={() => setRevFor(null)}>Close</button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       <Modal open={!!cancelling} onClose={() => setCancelling(null)} title={`Cancel ${cancelling?.ref_no || ''}`}>

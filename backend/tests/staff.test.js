@@ -52,6 +52,31 @@ describe('the register', () => {
   });
 });
 
+describe('the SAP user ID (a document goes into SAP under its sender\'s own ID)', () => {
+  it('is set by the administrator, never by the officer, and one SAP ID is one officer', async () => {
+    const add = await post(admin, '', { name: 'Chetan Checker', email: 'cc@sjvn.test', role: 'REIA_CHECKER', sap_user_id: ' csharma ' });
+    expect(add.status, JSON.stringify(add.body)).toBe(200);
+    expect(row(add.body.id).sap_user_id).toBe('CSHARMA');
+    // The officer cannot set or change their own, or they could post under anyone's.
+    const me = row(add.body.id);
+    expect((await patch(me, me.id, { sap_user_id: 'OTHER' })).status).toBe(403);
+    expect(row(me.id).sap_user_id).toBe('CSHARMA');
+    // One SAP ID, one account.
+    expect((await patch(admin, reiaUser.id, { sap_user_id: 'CSHARMA' })).status).toBe(409);
+    expect((await patch(admin, reiaUser.id, { sap_user_id: 'has space' })).status).toBe(400);
+    expect((await patch(admin, reiaUser.id, { sap_user_id: 'THIRTEENCHARS' })).status).toBe(400);
+    const ok = await patch(admin, reiaUser.id, { sap_user_id: 'rkumar' });
+    expect(ok.status).toBe(200);
+    expect(ok.body.members.find((m) => m.id === reiaUser.id)).toMatchObject({ sap_user_id: 'RKUMAR' });
+    expect(row(reiaUser.id).sap_user_id).toBe('RKUMAR');
+    const hist = (await get(admin, '/history')).body;
+    expect(hist.find((h) => h.member_name === 'Ravi REIA').detail).toMatch(/sap_user_id: — → RKUMAR/);
+    // Taken away, it is free for someone else.
+    expect((await patch(admin, reiaUser.id, { sap_user_id: '' })).status).toBe(200);
+    expect(row(reiaUser.id).sap_user_id).toBeNull();
+  });
+});
+
 describe('adding and changing', () => {
   it('issues a one-time password, and keeps each administrator inside what it may grant', async () => {
     expect((await post(reiaAdmin, '', { name: 'New Trader', email: 'nt@sjvn.test', role: 'TRADING_USER' })).status).toBe(403);

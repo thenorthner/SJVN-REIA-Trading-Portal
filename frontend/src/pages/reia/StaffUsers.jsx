@@ -44,7 +44,7 @@ export default function StaffUsers() {
       if (filter === 'INACTIVE' && m.is_active) return false;
       if (!['ACTIVE', 'INACTIVE', 'ALL'].includes(filter) && (m.desk !== filter || !m.is_active)) return false;
       if (roleFilter && m.role !== roleFilter) return false;
-      return !needle || [m.name, m.email, m.designation, m.phone, m.role_label].some((v) => String(v || '').toLowerCase().includes(needle));
+      return !needle || [m.name, m.email, m.designation, m.phone, m.role_label, m.sap_user_id].some((v) => String(v || '').toLowerCase().includes(needle));
     });
   }, [d, q, filter, roleFilter]);
   const rank = useCallback((m) => (d?.role_order || []).indexOf(m.role), [d]);
@@ -144,7 +144,7 @@ export default function StaffUsers() {
 
       <Modal open={modal?.kind === 'add'} onClose={() => setModal(null)} title="Add an SJVN user" width={520}>
         {modal?.kind === 'add' && (
-          <MemberForm roles={d.assignable_roles} levelLabel="Role" onCancel={() => setModal(null)}
+          <MemberForm roles={d.assignable_roles} levelLabel="Role" sapId onCancel={() => setModal(null)}
             onSave={async (body) => {
               const r = await api.staff.add(body);
               setD(r.team); setFilter('ACTIVE');
@@ -154,7 +154,7 @@ export default function StaffUsers() {
       </Modal>
       <Modal open={modal?.kind === 'edit'} onClose={() => setModal(null)} title={modal?.member ? `Edit — ${modal.member.name}` : ''} width={520}>
         {modal?.kind === 'edit' && (
-          <MemberForm roles={d.assignable_roles} member={modal.member} canRole={modal.member.can.role} levelLabel="Role" onCancel={() => setModal(null)}
+          <MemberForm roles={d.assignable_roles} member={modal.member} canRole={modal.member.can.role} levelLabel="Role" sapId canSapId={modal.member.can.sap_user_id} onCancel={() => setModal(null)}
             onSave={async (body) => done(await api.staff.update(modal.member.id, body), `${body.name}'s details were saved.`)} />
         )}
       </Modal>

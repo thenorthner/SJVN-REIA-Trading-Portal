@@ -4159,7 +4159,7 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
   posting_date TEXT NOT NULL,
   fiscal_year TEXT NOT NULL,
   sap_doc_no TEXT,
-  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','APPROVED','UNKNOWN','POSTED','FAILED','CANCELLED')),
+  status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','APPROVED','UNKNOWN','POSTED','FAILED','CANCELLED','REVERSED')),
   sap_message TEXT,
   sap_request_json TEXT,                 -- exactly what was sent
   sap_response_json TEXT,                -- exactly what came back
@@ -4185,6 +4185,35 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
   clear_response_json TEXT,
   clear_sent_at TEXT,
   cleared_at TEXT,
+  -- Who sent the row (and its clearing) through the BAPI, and the SAP user ID
+  -- it went in under (DOCUMENTHEADER.USERNAME, SAP's "entered by").
+  sent_by TEXT,
+  sent_by_id TEXT,
+  sap_username TEXT,
+  clear_by TEXT,
+  clear_by_id TEXT,
+  clear_sap_username TEXT,
+  -- Reversal in SAP (9-Dec-2026): REQUESTED by the maker, then SENDING /
+  -- UNKNOWN / FAILED / DONE once a checker approves it. rev_steps_json lists
+  -- the SAP steps in order (FBRA reset+reverse of a clearing, FB08 of a
+  -- document), each with the reversal document SAP gave.
+  rev_status TEXT,
+  rev_reason TEXT,
+  rev_requested_by TEXT,
+  rev_requested_by_id TEXT,
+  rev_requested_at TEXT,
+  rev_approved_by TEXT,
+  rev_approved_by_id TEXT,
+  rev_approved_at TEXT,
+  rev_by TEXT,
+  rev_by_id TEXT,
+  rev_sap_username TEXT,
+  rev_steps_json TEXT,
+  rev_doc_no TEXT,
+  rev_fiscal_year TEXT,
+  rev_message TEXT,
+  rev_sent_at TEXT,
+  reversed_at TEXT,
   cancel_reason TEXT,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -4192,9 +4221,9 @@ CREATE TABLE IF NOT EXISTS reia_sap_documents (
 CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_sap_no
   ON reia_sap_documents (company_code, fiscal_year, sap_doc_no) WHERE sap_doc_no IS NOT NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_bill
-  ON reia_sap_documents (invoice_id) WHERE doc_kind = 'BILL' AND invoice_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
+  ON reia_sap_documents (invoice_id) WHERE doc_kind = 'BILL' AND invoice_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED','REVERSED');
 CREATE UNIQUE INDEX IF NOT EXISTS uq_reia_sap_docs_live_note
-  ON reia_sap_documents (note_id) WHERE doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND note_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED');
+  ON reia_sap_documents (note_id) WHERE doc_kind IN ('DEBIT_NOTE','CREDIT_NOTE') AND note_id IS NOT NULL AND status NOT IN ('CANCELLED','FAILED','REVERSED');
 CREATE INDEX IF NOT EXISTS idx_reia_sap_docs_kind ON reia_sap_documents (doc_kind, side, status);
 
 -- 194Q (8-Dec-2026): purchases from a vendor booked in SAP outside the portal

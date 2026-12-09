@@ -17,7 +17,9 @@
  *   SAP_BAPI_URL       the wrapper's root
  *   SAP_BAPI_USER / SAP_BAPI_PASSWORD / SAP_BAPI_CLIENT, the BAPI system's
  *                      own login; each falls back to SAP_USER / SAP_PASSWORD /
- *                      SAP_CLIENT (shared with services/sapOdata.js)
+ *                      SAP_CLIENT (shared with services/sapOdata.js). This is
+ *                      the portal's technical user: a document is entered
+ *                      under its sender's own SAP user ID (users.sap_user_id)
  *   SAP_BAPI_DOC_TYPES optional JSON overriding the SAP document types
  *   SAP_BAPI_POSTING   optional JSON of the account assignments SAP wants on
  *                      each line (cost centre, business place, TDS), see bapiPosting()
@@ -45,6 +47,25 @@ const DEFAULT_DOC_TYPES = {
 // SAP_BAPI_USER / SAP_BAPI_PASSWORD / SAP_BAPI_CLIENT set the BAPI's own;
 // each one left out falls back to the shared value.
 const own = (bapiVar, sharedVar) => String(process.env[bapiVar] || process.env[sharedVar] || '');
+
+/**
+ * An officer's SAP user ID as SAP keeps it (USR02-BNAME): at most 12
+ * characters, upper case, letters, digits and . _ - @ &. Empty gives null;
+ * anything else is refused with a message for the person typing it.
+ *
+ * SAP_BAPI_USER / SAP_USER is the portal's own login to SAP, a technical
+ * (system) user from SAP Basis. A document goes in under the SAP user ID of
+ * the officer who sends it (DOCUMENTHEADER.USERNAME, SAP's "entered by"),
+ * never under that login (9-Dec-2026).
+ */
+export function cleanSapUserId(v) {
+  const id = String(v ?? '').trim().toUpperCase();
+  if (!id) return null;
+  if (!/^[A-Z0-9][A-Z0-9._\-@&]{0,11}$/.test(id)) {
+    throw Object.assign(new Error('SAP user ID is the officer\'s SAP login name: at most 12 letters or digits (. _ - @ & allowed), e.g. RSHARMA'), { status: 400 });
+  }
+  return id;
+}
 
 /** This database's mark in SAP references: four letters or digits, as SDOC is. Shared with the bill table. */
 export function portalRefCode() {
@@ -103,7 +124,8 @@ const code = (v) => (v == null ? '' : String(v).trim().toUpperCase());
  * SAP_BAPI_POSTING:
  *
  *   { "BUS_ACT": "RFBU",
- *     "COSTCENTER": { "PURCHASE": "1040000000" },   per TMG gl_type
+ *     "COSTCENTER": { "761001": "1040000000", "765814": "1040000000" },  per GL number or TMG gl_type
+ *     "PROFIT_CTR": { "562401": "1040", "562403": "1040" },             where SAP wants no cost centre
  *     "VENDOR": { "BUSINESSPLACE": "DL07", "SECTIONCODE": "1040", "PROFIT_CTR": "1040" },
  *     "TDS": { "WT_TYPE": "Q4", "WT_CODE": "Q4" } }
  *
@@ -117,14 +139,32 @@ export function bapiPosting() {
   let raw = null;
   try { raw = JSON.parse(process.env.SAP_BAPI_POSTING || 'null'); } catch { raw = null; }
   const cfg = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-  const costCenters = {};
-  if (cfg.COSTCENTER && typeof cfg.COSTCENTER === 'object') {
-    for (const [type, cc] of Object.entries(cfg.COSTCENTER)) if (code(cc)) costCenters[String(type).toUpperCase()] = code(cc);
-  }
+  // Keyed by TMG GL type (PURCHASE) or by GL number (761001); a GL number
+  // wins, since what SAP asks for follows the account. EDQ 900, 9-Dec-2026:
+  // an account that is a cost element (761001, 765814) wants a cost centre;
+  // one that is not (562401, 562403) refuses one and wants a profit centre.
+  const byLine = (obj) => {
+    const out = {};
+    if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+      for (const [key, val] of Object.entries(obj)) if (code(val)) out[String(key).toUpperCase()] = code(val);
+    }
+    return out;
+  };
+  const costCenters = byLine(cfg.COSTCENTER);
+  const profitCenters = byLine(cfg.PROFIT_CTR);
   const vendor = {};
   for (const k of ['BUSINESSPLACE', 'SECTIONCODE', 'PROFIT_CTR']) if (code(cfg.VENDOR?.[k])) vendor[k] = code(cfg.VENDOR[k]);
   const tds = code(cfg.TDS?.WT_TYPE) && code(cfg.TDS?.WT_CODE) ? { WT_TYPE: code(cfg.TDS.WT_TYPE), WT_CODE: code(cfg.TDS.WT_CODE) } : null;
-  return { busAct: code(cfg.BUS_ACT) || 'RFBU', costCenters, vendor, tds };
+  return { busAct: code(cfg.BUS_ACT) || 'RFBU', costCenters, profitCenters, vendor, tds };
+}
+
+/** The CO assignment on a GL line: its cost centre, else its profit centre; by GL number first, then GL type. */
+export function glAssignment(posting, line) {
+  const pick = (map) => map?.[String(line.gl_code || '').replace(/^0+/, '')] ?? map?.[String(line.gl_type || '').toUpperCase()];
+  const cc = pick(posting.costCenters);
+  if (cc) return { COSTCENTER: cc };
+  const pc = pick(posting.profitCenters);
+  return pc ? { PROFIT_CTR: pc } : {};
 }
 
 // What a network error code means, for the person reading the message.
@@ -255,4 +295,25 @@ export function postDocument(payload) {
 /** Clear open items and post the new one in their place (POSTING_INTERFACE_CLEARING). */
 export function clearDocuments(payload) {
   return call('Clearing', payload);
+}
+
+/**
+ * Reverse one posted document, FB08 (POSTING_INTERFACE_START → _REVERSE_DOC →
+ * _END), with reason 01 and no posting date: SAP takes the original's (SAP
+ * team, 9-Dec-2026). For a document nothing has cleared. Resolves with the
+ * reversal document; a document already reversed is answered W with the
+ * reversal it holds (BKPF-STBLG), so a call with no answer is sent again safely.
+ */
+export function reverseDocument(payload) {
+  return call('Reverse', payload);
+}
+
+/**
+ * Reset a clearing and reverse it, FBRA "reset and reverse" (POSTING_INTERFACE_START
+ * → _RESET_CLEAR → _END), reason 01, no posting date. What it cleared is open
+ * again. Resolves with the clearing's reversal document; one already reversed
+ * is answered W with the reversal it holds.
+ */
+export function resetClearing(payload) {
+  return call('ResetClearing', payload);
 }

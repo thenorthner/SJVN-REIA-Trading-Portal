@@ -34,6 +34,14 @@ vi.mock('../../api/client.js', () => {
         state.calls.push(['setTdsOpening', body]);
         return Promise.resolve({ fiscal_year: body.fiscal_year, limit: 5000000, sellers: [] });
       },
+      requestReversal: (id, reason) => {
+        state.calls.push(['requestReversal', id, reason]);
+        return Promise.resolve({ ...state.docs[0], rev_status: 'REQUESTED', rev_reason: reason });
+      },
+      approveReversal: (id) => {
+        state.calls.push(['approveReversal', id]);
+        return Promise.resolve({ ...state.docs[0], status: 'REVERSED', rev_status: 'DONE', rev_doc_no: '100022301', rev_message: 'Reversed in SAP: FBRA clearing 100022040 → 100022300; FB08 payment 1500005287 → 100022301' });
+      },
       clear: (id) => {
         state.calls.push(['clear', id]);
         return Promise.resolve({ ...state.docs[0], clear_status: 'CLEARED', clear_doc_no: '100022033', clear_via: 'BAPI' });
@@ -198,6 +206,44 @@ describe('SapDocuments rows', () => {
     await act(async () => { await Promise.resolve(); });
     expect(state.calls).toContainEqual(['clear', 'P1']);
     expect(document.body.textContent).toContain('cleared by SAP document 100022033');
+    state.ready = false;
+    state.role = 'REIA_MAKER';
+  });
+
+  it('the maker asks for a posted payment\'s reversal: FBRA on its clearing, then FB08', async () => {
+    state.role = 'REIA_MAKER';
+    const pay = { ...approvedBill, id: 'P2', ref_no: 'SDOC/2026-27/000007', doc_kind: 'PAYMENT', status: 'POSTED', sap_doc_no: '1500005287', fiscal_year: '2026', against_doc_no: '100022032', amount: 1298, outstanding: 0, clear_status: 'CLEARED', clear_doc_no: '100022040' };
+    state.docs = [pay];
+    await render();
+    await act(async () => { button('Payment').click(); });
+    await act(async () => { button('Reverse in SAP').click(); });
+    expect(document.body.textContent).toContain('FBRA clearing 100022040');
+    expect(document.body.textContent).toContain('FB08 payment 1500005287');
+    const box = document.querySelector('#sd-rvr');
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    await act(async () => { setter.call(box, 'Paid the wrong vendor'); box.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { box.closest('form').requestSubmit(); });
+    expect(state.calls).toContainEqual(['requestReversal', 'P2', 'Paid the wrong vendor']);
+    expect(document.body.textContent).toContain('a checker approves it');
+  });
+
+  it('a checker approves a reversal asked by someone else, not their own; a reversed row shows its reversal', async () => {
+    state.role = 'REIA_CHECKER';
+    state.ready = true;
+    const asked = { ...approvedBill, id: 'R1', status: 'POSTED', sap_doc_no: '1900003338', fiscal_year: '2026', outstanding: 1000, rev_status: 'REQUESTED', rev_reason: 'Booked twice', rev_requested_by: 'Maker', rev_requested_by_id: 'U-9', rev_steps: [{ tcode: 'FB08', what: 'bill 1900003338', status: 'PENDING', doc_no: '1900003338' }] };
+    state.docs = [asked, { ...asked, id: 'R2', ref_no: 'SDOC/2026-27/000002', rev_requested_by_id: 'U-1' },
+      { ...asked, id: 'R3', ref_no: 'SDOC/2026-27/000003', sap_doc_no: '1900003339', status: 'REVERSED', rev_status: 'DONE', rev_doc_no: '100022500' }];
+    await render();
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent.trim() === 'Approve reversal')).toHaveLength(1);
+    expect(button('Withdraw reversal')).toBeTruthy();
+    expect(container.textContent).toContain('Reversal asked for — waits for the checker');
+    expect(container.textContent).toContain('reversed by 100022500');
+    await act(async () => { button('Approve reversal').click(); });
+    expect(document.body.textContent).toContain('Asked by Maker: Booked twice');
+    await act(async () => { button('Approve and reverse in SAP').click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(state.calls).toContainEqual(['approveReversal', 'R1']);
+    expect(document.body.textContent).toContain('Reversed in SAP');
     state.ready = false;
     state.role = 'REIA_MAKER';
   });

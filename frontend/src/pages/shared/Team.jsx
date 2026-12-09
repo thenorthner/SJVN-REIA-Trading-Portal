@@ -46,11 +46,13 @@ export function PasswordReveal({ name, email, password, onClose }) {
   );
 }
 
-export function MemberForm({ roles, member, canRole, onSave, onCancel, noun = 'member', levelLabel = 'Access Level' }) {
+// sapId: SJVN staff only. A REIA document a checker sends to SAP goes in under
+// their own SAP user ID; only an administrator sets it (canSapId).
+export function MemberForm({ roles, member, canRole, onSave, onCancel, noun = 'member', levelLabel = 'Access Level', sapId = false, canSapId = false }) {
   const adding = !member;
   const [f, setF] = useState({
     name: member?.name || '', email: member?.email || '', phone: member?.phone || '', designation: member?.designation || '',
-    role: member?.role || '', own_password: false, password: '',
+    sap_user_id: member?.sap_user_id || '', role: member?.role || '', own_password: false, password: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -63,6 +65,7 @@ export function MemberForm({ roles, member, canRole, onSave, onCancel, noun = 'm
     setBusy(true);
     try {
       const body = { name: f.name, phone: f.phone, designation: f.designation };
+      if (sapId && (adding || canSapId)) body.sap_user_id = f.sap_user_id.trim().toUpperCase();
       if (adding) Object.assign(body, { email: f.email, role: f.role, ...(f.own_password ? { password: f.password } : {}) });
       else if (canRole && f.role !== member.role) body.role = f.role;
       await onSave(body);
@@ -95,6 +98,20 @@ export function MemberForm({ roles, member, canRole, onSave, onCancel, noun = 'm
           <input id="tm-phone" className="elite-input" value={f.phone} onChange={(e) => set({ phone: e.target.value })} placeholder="+91 98765 43210" />
         </div>
       </div>
+      {sapId && (
+        <div className="elite-field">
+          <label htmlFor="tm-sapid">SAP user ID</label>
+          <input id="tm-sapid" className="elite-input" value={f.sap_user_id} maxLength={12} disabled={!adding && !canSapId}
+            onChange={(e) => set({ sap_user_id: e.target.value.toUpperCase() })}
+            onBlur={(e) => { const v = e.target.value.trim(); if (v && !/^[A-Z0-9][A-Z0-9._\-@&]{0,11}$/i.test(v)) setError('SAP user ID is the officer\'s SAP login name: at most 12 letters or digits (. _ - @ & allowed), e.g. RSHARMA'); }}
+            placeholder="e.g. RSHARMA" style={{ textTransform: 'uppercase' }} />
+          <p className="elite-note">
+            Their own SAP login name. A document they send to SAP is entered under it, so SAP shows who posted it.
+            {!adding && !canSapId && ' Only the administrator can change it.'}
+            {(adding || canSapId) && ' Leave it empty if they never send documents to SAP.'}
+          </p>
+        </div>
+      )}
       {(adding || canRole) && (
         <div className="elite-field">
           <label htmlFor="tm-role">{levelLabel}</label>
@@ -212,7 +229,7 @@ export function UserTable({ members, roles, roleHeading = 'Role', showDesk = fal
                     <span className={`elite-avatar sm ${avatar(m)}`} aria-hidden="true">{m.name.charAt(0).toUpperCase()}</span>
                     <div>
                       <div className="elite-who-name">{m.name}{m.is_me && <span className="elite-you-badge">You</span>}</div>
-                      <div className="elite-meta">{[m.designation, m.email, m.phone].filter(Boolean).join(' · ')}</div>
+                      <div className="elite-meta">{[m.designation, m.email, m.phone, m.sap_user_id && `SAP ${m.sap_user_id}`].filter(Boolean).join(' · ')}</div>
                     </div>
                   </div>
                 </td>
