@@ -5,6 +5,8 @@
 *   GET  .../Ping
 *   POST .../AccDocumentPost[?simulate=X]   BAPI_ACC_DOCUMENT_POST
 *   POST .../Clearing                       POSTING_INTERFACE_CLEARING (FB05)
+*   POST .../Reverse                        BAPI_ACC_DOCUMENT_REV_POST (FB08)
+*   POST .../ResetClearing                  POSTING_INTERFACE_RESET_CLEAR (FBRA)
 *   GET  .../DocByRef?COMP_CODE=&REF_DOC_NO=&FISC_YEAR=
 *
 * JSON keys are the BAPI structure field names (BAPIACHE09, BAPIACGL09,
@@ -14,6 +16,10 @@
 *
 * A reference (BKPF-XBLNR) already posted and not reversed is never
 * posted again: the answer is that document with a W line.
+*
+* Reverse and ResetClearing answer with the reversal document in OBJ_KEY.
+* A document already reversed (BKPF-STBLG filled) is not sent to SAP
+* again: the answer is that reversal with a W line.
 *----------------------------------------------------------------------*
 CLASS zreia_bapi_http DEFINITION
   PUBLIC
@@ -90,6 +96,23 @@ CLASS zreia_bapi_http DEFINITION
         currencyamount    TYPE tt_cr,
       END OF ty_clear .
     TYPES:
+      BEGIN OF ty_rev,
+        comp_code TYPE bukrs,
+        doc_no    TYPE belnr_d,
+        fisc_year TYPE gjahr,
+        reason    TYPE stgrd,
+        username  TYPE usnam,
+      END OF ty_rev .
+    TYPES:
+      BEGIN OF ty_reset,
+        comp_code    TYPE bukrs,
+        clear_doc_no TYPE belnr_d,
+        fisc_year    TYPE gjahr,
+        reason       TYPE stgrd,
+        mode         TYPE char10,
+        username     TYPE usnam,
+      END OF ty_reset .
+    TYPES:
       BEGIN OF ty_doc,
         obj_key  TYPE awkey,
         belnr    TYPE belnr_d,
@@ -119,6 +142,16 @@ CLASS zreia_bapi_http DEFINITION
         !is_req          TYPE ty_clear
       RETURNING
         VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS reverse_document
+      IMPORTING
+        !is_req          TYPE ty_rev
+      RETURNING
+        VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS reset_clearing
+      IMPORTING
+        !is_req          TYPE ty_reset
+      RETURNING
+        VALUE(rs_answer) TYPE ty_answer .
     CLASS-METHODS doc_by_ref
       IMPORTING
         !iv_bukrs      TYPE bukrs
@@ -143,6 +176,38 @@ CLASS zreia_bapi_http DEFINITION
         !is_req          TYPE ty_clear
       RETURNING
         VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS do_reverse
+      IMPORTING
+        !iv_bukrs        TYPE bukrs
+        !iv_belnr        TYPE belnr_d
+        !iv_gjahr        TYPE gjahr
+        !iv_stgrd        TYPE stgrd
+        !iv_user         TYPE usnam
+      RETURNING
+        VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS do_reset_clear
+      IMPORTING
+        !iv_bukrs        TYPE bukrs
+        !iv_augbl        TYPE belnr_d
+        !iv_gjahr        TYPE gjahr
+      RETURNING
+        VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS already_reversed
+      IMPORTING
+        !iv_bukrs        TYPE bukrs
+        !iv_belnr        TYPE belnr_d
+        !iv_gjahr        TYPE gjahr
+      RETURNING
+        VALUE(rs_answer) TYPE ty_answer .
+    CLASS-METHODS reversed_as
+      IMPORTING
+        !iv_bukrs        TYPE bukrs
+        !iv_belnr        TYPE belnr_d
+        !iv_gjahr        TYPE gjahr
+        !iv_sap_text     TYPE csequence
+        !iv_none_text    TYPE csequence
+      CHANGING
+        !cs_answer       TYPE ty_answer .
     CLASS-METHODS line
       IMPORTING
         !iv_type       TYPE bapi_mtype
@@ -218,6 +283,8 @@ CLASS zreia_bapi_http IMPLEMENTATION.
           lt_seg    TYPE STANDARD TABLE OF string,
           ls_post   TYPE ty_post,
           ls_clear  TYPE ty_clear,
+          ls_rev    TYPE ty_rev,
+          ls_reset  TYPE ty_reset,
           ls_answer TYPE ty_answer,
           ls_docs   TYPE ty_docs,
           lv_bukrs  TYPE bukrs,
@@ -283,6 +350,40 @@ CLASS zreia_bapi_http IMPLEMENTATION.
             lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
             reply( io_server = server iv_status = 200 iv_json = lv_json ).
 
+          WHEN 'REVERSE' OR 'RESETCLEARING'.
+            IF lv_method <> 'POST'.
+              APPEND line( iv_type = 'E' iv_message = 'Use POST' ) TO ls_answer-return.
+              lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
+              reply( io_server = server iv_status = 405 iv_json = lv_json ).
+              RETURN.
+            ENDIF.
+            lv_body = server->request->get_cdata( ).
+            IF lv_op = 'REVERSE'.
+              /ui2/cl_json=>deserialize( EXPORTING json = lv_body pretty_name = /ui2/cl_json=>pretty_mode-none
+                                         CHANGING data = ls_rev ).
+              IF ls_rev-comp_code IS INITIAL OR ls_rev-doc_no IS INITIAL OR ls_rev-fisc_year IS INITIAL.
+                APPEND line( iv_type = 'E' iv_message = 'COMP_CODE, DOC_NO and FISC_YEAR are required; nothing reversed' )
+                  TO ls_answer-return.
+                lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
+                reply( io_server = server iv_status = 400 iv_json = lv_json ).
+                RETURN.
+              ENDIF.
+              ls_answer = reverse_document( ls_rev ).
+            ELSE.
+              /ui2/cl_json=>deserialize( EXPORTING json = lv_body pretty_name = /ui2/cl_json=>pretty_mode-none
+                                         CHANGING data = ls_reset ).
+              IF ls_reset-comp_code IS INITIAL OR ls_reset-clear_doc_no IS INITIAL OR ls_reset-fisc_year IS INITIAL.
+                APPEND line( iv_type = 'E' iv_message = 'COMP_CODE, CLEAR_DOC_NO and FISC_YEAR are required; nothing reset' )
+                  TO ls_answer-return.
+                lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
+                reply( io_server = server iv_status = 400 iv_json = lv_json ).
+                RETURN.
+              ENDIF.
+              ls_answer = reset_clearing( ls_reset ).
+            ENDIF.
+            lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
+            reply( io_server = server iv_status = 200 iv_json = lv_json ).
+
           WHEN 'DOCBYREF'.
             lv_bukrs = server->request->get_form_field( 'COMP_CODE' ).
             lv_xblnr = server->request->get_form_field( 'REF_DOC_NO' ).
@@ -292,7 +393,7 @@ CLASS zreia_bapi_http IMPLEMENTATION.
             reply( io_server = server iv_status = 200 iv_json = lv_json ).
 
           WHEN OTHERS.
-            CONCATENATE 'Unknown operation "' lv_op '". Use Ping, AccDocumentPost, Clearing or DocByRef' INTO lv_text.
+            CONCATENATE 'Unknown operation "' lv_op '". Use Ping, AccDocumentPost, Clearing, Reverse, ResetClearing or DocByRef' INTO lv_text.
             APPEND line( iv_type = 'E' iv_message = lv_text ) TO ls_answer-return.
             lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
             reply( io_server = server iv_status = 404 iv_json = lv_json ).
@@ -785,6 +886,336 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       CONCATENATE 'Document' lv_belnr 'posted in company code' lv_bukrs INTO lv_text SEPARATED BY space.
     ENDIF.
     APPEND line( iv_type = 'S' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
+  ENDMETHOD.
+
+
+  METHOD reverse_document.
+    DATA: lv_belnr TYPE belnr_d,
+          lv_stgrd TYPE stgrd,
+          lv_user  TYPE usnam,
+          lv_lock  TYPE xblnr1,
+          lv_text  TYPE string.
+
+    lv_belnr = is_req-doc_no.
+    alpha( CHANGING cv_value = lv_belnr ).
+    lv_stgrd = is_req-reason.
+    IF lv_stgrd IS INITIAL.
+      lv_stgrd = '01'.
+    ENDIF.
+    lv_user = is_req-username.
+    IF lv_user IS INITIAL.
+      lv_user = sy-uname.
+    ENDIF.
+
+    " Missing, or reversed already: answered without calling SAP.
+    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_belnr iv_gjahr = is_req-fisc_year ).
+    IF rs_answer-return IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+
+    CONCATENATE 'R' lv_belnr is_req-fisc_year INTO lv_lock.
+    IF lock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ) = abap_false.
+      CONCATENATE 'Document' lv_belnr 'is being reversed by another call right now; nothing reversed by this call'
+        INTO lv_text SEPARATED BY space.
+      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+    rs_answer = do_reverse( iv_bukrs = is_req-comp_code iv_belnr = lv_belnr iv_gjahr = is_req-fisc_year
+                            iv_stgrd = lv_stgrd         iv_user  = lv_user ).
+    unlock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ).
+  ENDMETHOD.
+
+
+  METHOD reset_clearing.
+    DATA: lv_augbl TYPE belnr_d,
+          lv_lock  TYPE xblnr1,
+          lv_text  TYPE string.
+
+    " MODE and REASON are not used: FBRA resets and reverses (SAP team, 9-Dec-2026).
+    lv_augbl = is_req-clear_doc_no.
+    alpha( CHANGING cv_value = lv_augbl ).
+
+    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_augbl iv_gjahr = is_req-fisc_year ).
+    IF rs_answer-return IS NOT INITIAL.
+      RETURN.
+    ENDIF.
+
+    CONCATENATE 'R' lv_augbl is_req-fisc_year INTO lv_lock.
+    IF lock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ) = abap_false.
+      CONCATENATE 'Clearing' lv_augbl 'is being reset by another call right now; nothing reset by this call'
+        INTO lv_text SEPARATED BY space.
+      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+    rs_answer = do_reset_clear( iv_bukrs = is_req-comp_code iv_augbl = lv_augbl iv_gjahr = is_req-fisc_year ).
+    unlock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ).
+  ENDMETHOD.
+
+
+  METHOD do_reverse.
+    DATA: ls_rev     TYPE bapiacrev,
+          lt_bapiret TYPE STANDARD TABLE OF bapiret2,
+          ls_bapiret TYPE bapiret2,
+          ls_commit  TYPE bapiret2,
+          ls_ret     TYPE ty_ret,
+          lv_awtyp   TYPE awtyp,
+          lv_awkey   TYPE awkey,
+          lv_awsys   TYPE awsys,
+          lt_blntab  TYPE STANDARD TABLE OF blntab,
+          lv_msgid   TYPE sy-msgid,
+          lv_msgno   TYPE sy-msgno,
+          lv_msgty   TYPE sy-msgty,
+          lv_msgv1   TYPE sy-msgv1,
+          lv_msgv2   TYPE sy-msgv2,
+          lv_msgv3   TYPE sy-msgv3,
+          lv_msgv4   TYPE sy-msgv4,
+          lv_subrc   TYPE sy-subrc,
+          lv_text    TYPE string,
+          lv_none    TYPE string.
+
+    SELECT SINGLE awtyp awkey awsys FROM bkpf INTO (lv_awtyp, lv_awkey, lv_awsys)
+      WHERE bukrs = iv_bukrs AND belnr = iv_belnr AND gjahr = iv_gjahr.
+
+    IF lv_awtyp = 'BKPFF'.
+      " Posted by AccDocumentPost: the SAP team's FB08 through the BAPI (workbook, 9-Dec-2026).
+      " No posting date or period: SAP takes the original's.
+      ls_rev-obj_type   = lv_awtyp.
+      ls_rev-obj_key    = lv_awkey.
+      ls_rev-obj_key_r  = lv_awkey.
+      ls_rev-obj_sys    = lv_awsys.
+      ls_rev-comp_code  = iv_bukrs.
+      ls_rev-reason_rev = iv_stgrd.
+      ls_rev-username   = iv_user.
+      CALL FUNCTION 'BAPI_ACC_DOCUMENT_REV_POST'
+        EXPORTING
+          reversal = ls_rev
+          bus_act  = 'RFBU'
+        TABLES
+          return   = lt_bapiret.
+      LOOP AT lt_bapiret INTO ls_bapiret.
+        CLEAR ls_ret.
+        ls_ret-type      = ls_bapiret-type.
+        ls_ret-id        = ls_bapiret-id.
+        ls_ret-number    = ls_bapiret-number.
+        ls_ret-message   = ls_bapiret-message.
+        ls_ret-parameter = ls_bapiret-parameter.
+        ls_ret-row       = ls_bapiret-row.
+        ls_ret-field     = ls_bapiret-field.
+        APPEND ls_ret TO rs_answer-return.
+      ENDLOOP.
+      IF has_error( rs_answer-return ) = abap_true.
+        CALL FUNCTION 'BAPI_TRANSACTION_ROLLBACK'.
+        RETURN.
+      ENDIF.
+      CALL FUNCTION 'BAPI_TRANSACTION_COMMIT'
+        EXPORTING
+          wait   = 'X'
+        IMPORTING
+          return = ls_commit.
+      IF ls_commit-type = 'E' OR ls_commit-type = 'A'.
+        APPEND line( iv_type = ls_commit-type iv_message = ls_commit-message
+                     iv_id = ls_commit-id iv_number = ls_commit-number ) TO rs_answer-return.
+        RETURN.
+      ENDIF.
+    ELSE.
+      " Posted by hand (FB60 and the like): FB08 through the posting interface.
+      CALL FUNCTION 'POSTING_INTERFACE_START'
+        EXPORTING
+          i_function         = 'C'
+          i_mode             = 'N'
+          i_update           = 'S'
+          i_user             = sy-uname
+        EXCEPTIONS
+          client_incorrect   = 1
+          function_invalid   = 2
+          group_name_missing = 3
+          mode_invalid       = 4
+          update_invalid     = 5
+          user_invalid       = 6
+          OTHERS             = 7.
+      IF sy-subrc <> 0.
+        MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_text.
+        CONCATENATE 'POSTING_INTERFACE_START failed:' lv_text '; nothing reversed' INTO lv_text SEPARATED BY space.
+        APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+        RETURN.
+      ENDIF.
+
+      CALL FUNCTION 'POSTING_INTERFACE_REVERSE_DOC'
+        EXPORTING
+          i_belns                  = iv_belnr
+          i_bukrs                  = iv_bukrs
+          i_gjahs                  = iv_gjahr
+          i_tcode                  = 'FB08'
+          i_stgrd                  = iv_stgrd
+        IMPORTING
+          e_msgid                  = lv_msgid
+          e_msgno                  = lv_msgno
+          e_msgty                  = lv_msgty
+          e_msgv1                  = lv_msgv1
+          e_msgv2                  = lv_msgv2
+          e_msgv3                  = lv_msgv3
+          e_msgv4                  = lv_msgv4
+          e_subrc                  = lv_subrc
+        TABLES
+          t_blntab                 = lt_blntab
+        EXCEPTIONS
+          transaction_code_invalid = 1
+          no_authorization         = 2
+          OTHERS                   = 3.
+      IF sy-subrc <> 0.
+        lv_msgid = sy-msgid. lv_msgno = sy-msgno. lv_msgty = 'E'.
+        lv_msgv1 = sy-msgv1. lv_msgv2 = sy-msgv2. lv_msgv3 = sy-msgv3. lv_msgv4 = sy-msgv4.
+      ENDIF.
+
+      CALL FUNCTION 'POSTING_INTERFACE_END'
+        EXCEPTIONS
+          session_not_processable = 1
+          OTHERS                  = 2.
+
+      IF lv_msgid IS NOT INITIAL.
+        MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
+      ENDIF.
+      IF lv_msgty = 'E' OR lv_msgty = 'A'.
+        APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
+        RETURN.
+      ENDIF.
+    ENDIF.
+
+    " BKPF-STBLG of the original is the truth, whatever the call answered.
+    CONCATENATE 'SAP gave no reversal of' iv_belnr '/' iv_bukrs '/' iv_gjahr '; check FB03 before sending again'
+      INTO lv_none SEPARATED BY space.
+    reversed_as( EXPORTING iv_bukrs = iv_bukrs iv_belnr = iv_belnr iv_gjahr = iv_gjahr
+                           iv_sap_text = lv_text iv_none_text = lv_none
+                 CHANGING  cs_answer = rs_answer ).
+  ENDMETHOD.
+
+
+  METHOD do_reset_clear.
+    DATA: lv_msgid TYPE sy-msgid,
+          lv_msgno TYPE sy-msgno,
+          lv_msgty TYPE sy-msgty,
+          lv_msgv1 TYPE sy-msgv1,
+          lv_msgv2 TYPE sy-msgv2,
+          lv_msgv3 TYPE sy-msgv3,
+          lv_msgv4 TYPE sy-msgv4,
+          lv_subrc TYPE sy-subrc,
+          lv_text  TYPE string,
+          lv_none  TYPE string.
+
+    " The SAP team's FBRA sequence (workbook, 9-Dec-2026). RESET_CLEAR has no user
+    " field: it runs under the wrapper's login, like FB05.
+    CALL FUNCTION 'POSTING_INTERFACE_START'
+      EXPORTING
+        i_function         = 'C'
+        i_mode             = 'N'
+        i_update           = 'S'
+        i_user             = sy-uname
+      EXCEPTIONS
+        client_incorrect   = 1
+        function_invalid   = 2
+        group_name_missing = 3
+        mode_invalid       = 4
+        update_invalid     = 5
+        user_invalid       = 6
+        OTHERS             = 7.
+    IF sy-subrc <> 0.
+      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_text.
+      CONCATENATE 'POSTING_INTERFACE_START failed:' lv_text '; nothing reset' INTO lv_text SEPARATED BY space.
+      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+
+    CALL FUNCTION 'POSTING_INTERFACE_RESET_CLEAR'
+      EXPORTING
+        i_augbl                  = iv_augbl
+        i_bukrs                  = iv_bukrs
+        i_gjahr                  = iv_gjahr
+        i_tcode                  = 'FBRA'
+      IMPORTING
+        e_msgid                  = lv_msgid
+        e_msgno                  = lv_msgno
+        e_msgty                  = lv_msgty
+        e_msgv1                  = lv_msgv1
+        e_msgv2                  = lv_msgv2
+        e_msgv3                  = lv_msgv3
+        e_msgv4                  = lv_msgv4
+        e_subrc                  = lv_subrc
+      EXCEPTIONS
+        transaction_code_invalid = 1
+        no_authorization         = 2
+        OTHERS                   = 3.
+    IF sy-subrc <> 0.
+      lv_msgid = sy-msgid. lv_msgno = sy-msgno. lv_msgty = 'E'.
+      lv_msgv1 = sy-msgv1. lv_msgv2 = sy-msgv2. lv_msgv3 = sy-msgv3. lv_msgv4 = sy-msgv4.
+    ENDIF.
+
+    CALL FUNCTION 'POSTING_INTERFACE_END'
+      EXCEPTIONS
+        session_not_processable = 1
+        OTHERS                  = 2.
+
+    IF lv_msgid IS NOT INITIAL.
+      MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
+    ENDIF.
+    IF lv_msgty = 'E' OR lv_msgty = 'A'.
+      APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+
+    CONCATENATE 'Clearing' iv_augbl 'reset but not reversed; check FBRA/FB03' INTO lv_none SEPARATED BY space.
+    IF lv_text IS NOT INITIAL.
+      CONCATENATE lv_none '(SAP:' lv_text ')' INTO lv_none SEPARATED BY space.
+    ENDIF.
+    reversed_as( EXPORTING iv_bukrs = iv_bukrs iv_belnr = iv_augbl iv_gjahr = iv_gjahr
+                           iv_sap_text = lv_text iv_none_text = lv_none
+                 CHANGING  cs_answer = rs_answer ).
+  ENDMETHOD.
+
+
+  METHOD already_reversed.
+    DATA: lv_stblg TYPE stblg,
+          lv_stjah TYPE stjah,
+          lv_text  TYPE string.
+
+    SELECT SINGLE stblg stjah FROM bkpf INTO (lv_stblg, lv_stjah)
+      WHERE bukrs = iv_bukrs AND belnr = iv_belnr AND gjahr = iv_gjahr.
+    IF sy-subrc <> 0.
+      CONCATENATE 'Document' iv_belnr '/' iv_bukrs '/' iv_gjahr 'not found; nothing reversed'
+        INTO lv_text SEPARATED BY space.
+      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+    IF lv_stblg IS INITIAL.
+      RETURN.
+    ENDIF.
+    rs_answer-obj_type = 'BKPF'.
+    rs_answer-obj_key  = obj_key( iv_belnr = lv_stblg iv_bukrs = iv_bukrs iv_gjahr = lv_stjah ).
+    CONCATENATE sy-sysid 'CLNT' sy-mandt INTO rs_answer-obj_sys.
+    CONCATENATE 'Already reversed as' lv_stblg '/' iv_bukrs '/' lv_stjah INTO lv_text SEPARATED BY space.
+    APPEND line( iv_type = 'W' iv_message = lv_text ) TO rs_answer-return.
+  ENDMETHOD.
+
+
+  METHOD reversed_as.
+    DATA: lv_stblg TYPE stblg,
+          lv_stjah TYPE stjah,
+          lv_text  TYPE string.
+
+    SELECT SINGLE stblg stjah FROM bkpf INTO (lv_stblg, lv_stjah)
+      WHERE bukrs = iv_bukrs AND belnr = iv_belnr AND gjahr = iv_gjahr.
+    IF lv_stblg IS INITIAL.
+      APPEND line( iv_type = 'E' iv_message = iv_none_text ) TO cs_answer-return.
+      RETURN.
+    ENDIF.
+    cs_answer-obj_type = 'BKPF'.
+    cs_answer-obj_key  = obj_key( iv_belnr = lv_stblg iv_bukrs = iv_bukrs iv_gjahr = lv_stjah ).
+    CONCATENATE sy-sysid 'CLNT' sy-mandt INTO cs_answer-obj_sys.
+    CONCATENATE iv_belnr '/' iv_bukrs '/' iv_gjahr 'reversed as' lv_stblg '/' iv_bukrs '/' lv_stjah
+      INTO lv_text SEPARATED BY space.
+    IF iv_sap_text IS NOT INITIAL.
+      CONCATENATE lv_text '(SAP:' iv_sap_text ')' INTO lv_text SEPARATED BY space.
+    ENDIF.
+    INSERT line( iv_type = 'S' iv_message = lv_text ) INTO cs_answer-return INDEX 1.
   ENDMETHOD.
 
 

@@ -4,6 +4,8 @@
 //   node sap-build/zreia_bapi/call.mjs <base-url> <client> Ping
 //   node sap-build/zreia_bapi/call.mjs <base-url> <client> AccDocumentPost <file.json> [simulate]
 //   node sap-build/zreia_bapi/call.mjs <base-url> <client> Clearing <file.json>
+//   node sap-build/zreia_bapi/call.mjs <base-url> <client> Reverse <file.json>
+//   node sap-build/zreia_bapi/call.mjs <base-url> <client> ResetClearing <file.json>
 //   node sap-build/zreia_bapi/call.mjs <base-url> <client> DocByRef <REF_DOC_NO> [FISC_YEAR]
 //
 // e.g. base-url http://sjvnedq.sjvn.co.in:53000/sap/bc/zreia_bapi, client 900.
@@ -22,7 +24,7 @@ const env = Object.fromEntries(
 
 const [base, client, op, arg, extra] = process.argv.slice(2);
 if (!base || !client || !op) {
-  console.error('usage: node call.mjs <base-url> <client> <Ping|AccDocumentPost|Clearing|DocByRef> [file|ref] [simulate|year]');
+  console.error('usage: node call.mjs <base-url> <client> <Ping|AccDocumentPost|Clearing|Reverse|ResetClearing|DocByRef> [file|ref] [simulate|year]');
   process.exit(1);
 }
 const user = env.SAP_BAPI_TEST_USER || env.SAP_BAPI_USER || env.SAP_USER;
@@ -39,7 +41,7 @@ const init = {
   headers: { Authorization: `Basic ${Buffer.from(`${user}:${password}`).toString('base64')}`, Accept: 'application/json' },
   signal: AbortSignal.timeout(60000),
 };
-if (op === 'AccDocumentPost' || op === 'Clearing') {
+if (['AccDocumentPost', 'Clearing', 'Reverse', 'ResetClearing'].includes(op)) {
   init.method = 'POST';
   init.headers['Content-Type'] = 'application/json';
   init.body = readFileSync(arg, 'utf8');

@@ -216,3 +216,39 @@ Notes for the Mac:
   Worth a look, but it may be the browser automation.
 - The checker's session logged out once between viewing a draft and pressing
   Approve (idle sign-out); after signing in again everything carried on.
+
+## Outgoing bank GL 240612: what it needs (simulate only), EDQ 900, 9-Dec-2026
+
+`AccDocumentPost?simulate=X` with a KZ payment of ₹100 to vendor 1008239
+(tests/10-payment-240612-sim.json; nothing posted):
+
+| GL line 240612 carries | SAP's answer |
+|---|---|
+| no cost centre, no profit centre | S RW 614 "Document check - no errors" |
+| `COSTCENTER` 1040000000 | S, plus **W** "Do not assign any objects in cost accounting to account 240612" |
+| `PROFIT_CTR` 1040 | S, no warning |
+
+So 240612 is not a cost element: send **no cost centre** on it (SAP only warns
+today, but it says not to). A profit centre is accepted but not required.
+
+## Reverse and ResetClearing built in EDS 300 (TR EDSK936236), 9-Dec-2026
+
+Class ZREIA_BAPI_HTTP replaced with `ZREIA_BAPI_HTTP.abap` in SE24 (EDS 300),
+syntax check 0 errors (only the old BSIK_VIEW/BSID_VIEW warnings), activated.
+TR **EDSK936236** (task EDSK936237) holds only this class. **Not released.**
+
+Checks in EDS 300 that post nothing (`call.mjs` now sends Reverse and
+ResetClearing as POST):
+
+| Call | Answer |
+|---|---|
+| Ping | 200, SYSID EDS, CLIENT 300 |
+| Reverse, DOC_NO 1999999999 (no such document) | 200, E "Document 1999999999 / 1040 / 2026 not found; nothing reversed" |
+| Reverse without DOC_NO | 400, E "COMP_CODE, DOC_NO and FISC_YEAR are required; nothing reversed" |
+| ResetClearing, CLEAR_DOC_NO 0199999999 (no such document) | 200, E "Document 0199999999 / 1040 / 2026 not found; nothing reversed" |
+
+The COMP_CODE sent in these checks was 1040000000. SAP cut it to 1040
+(BUKRS is 4 characters), so these checks do not prove the real company code.
+The paths that post (REV_POST, FB08, FBRA) and the "Already reversed" W
+answer are only tested in EDQ 900, cases A–E of REVERSAL_TASK.md, after
+release and import.
