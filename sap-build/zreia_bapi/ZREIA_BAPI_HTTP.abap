@@ -6,7 +6,7 @@
 *   POST .../AccDocumentPost[?simulate=X]   BAPI_ACC_DOCUMENT_POST
 *   POST .../Clearing                       POSTING_INTERFACE_CLEARING (FB05)
 *   POST .../Reverse                        BAPI_ACC_DOCUMENT_REV_POST (FB08)
-*   POST .../ResetClearing                  POSTING_INTERFACE_RESET_CLEAR (FBRA)
+*   POST .../ResetClearing                  POSTING_INTERFACE_RESET_CLEAR (FBRA), then FB08
 *   GET  .../DocByRef?COMP_CODE=&REF_DOC_NO=&FISC_YEAR=
 *
 * JSON keys are the BAPI structure field names (BAPIACHE09, BAPIACGL09,
@@ -963,7 +963,7 @@ CLASS zreia_bapi_http IMPLEMENTATION.
           lv_lock  TYPE xblnr1,
           lv_text  TYPE string.
 
-    " MODE and REASON are not used: FBRA resets and reverses (SAP team, 9-Dec-2026).
+    " MODE and REASON are not used: the clearing is reset, then reversed with reason 01.
     lv_augbl = is_req-clear_doc_no.
     alpha( CHANGING cv_value = lv_augbl ).
 
@@ -1134,87 +1134,129 @@ CLASS zreia_bapi_http IMPLEMENTATION.
 
 
   METHOD do_reset_clear.
-    DATA: lv_msgid TYPE sy-msgid,
-          lv_msgno TYPE sy-msgno,
-          lv_msgty TYPE sy-msgty,
-          lv_msgv1 TYPE sy-msgv1,
-          lv_msgv2 TYPE sy-msgv2,
-          lv_msgv3 TYPE sy-msgv3,
-          lv_msgv4 TYPE sy-msgv4,
-          lv_subrc TYPE sy-subrc,
-          lv_text  TYPE string,
-          lv_none  TYPE string.
+    DATA: lv_bukrs   TYPE bukrs,
+          lv_tcode   TYPE tcode,
+          lv_clears  TYPE abap_bool,
+          lv_msgid   TYPE sy-msgid,
+          lv_msgno   TYPE sy-msgno,
+          lv_msgty   TYPE sy-msgty,
+          lv_msgv1   TYPE sy-msgv1,
+          lv_msgv2   TYPE sy-msgv2,
+          lv_msgv3   TYPE sy-msgv3,
+          lv_msgv4   TYPE sy-msgv4,
+          lv_subrc   TYPE sy-subrc,
+          lv_text    TYPE string,
+          lv_reset   TYPE string.
 
-    " The SAP team's FBRA sequence (workbook, 9-Dec-2026). RESET_CLEAR has no user
-    " field: it runs under the wrapper's login, like FB05.
-    CALL FUNCTION 'POSTING_INTERFACE_START'
-      EXPORTING
-        i_function         = 'C'
-        i_mode             = 'N'
-        i_update           = 'S'
-        i_user             = sy-uname
-      EXCEPTIONS
-        client_incorrect   = 1
-        function_invalid   = 2
-        group_name_missing = 3
-        mode_invalid       = 4
-        update_invalid     = 5
-        user_invalid       = 6
-        OTHERS             = 7.
+    " FBRA's "reset and reverse" is a reset, then FB08 of the clearing document:
+    " POSTING_INTERFACE_RESET_CLEAR only resets (EDQ 900, 10-Dec-2026). A clearing
+    " reset earlier and not reversed clears nothing any more: only FB08 is left.
+    SELECT SINGLE bukrs FROM bsak_view
+      WHERE bukrs = @iv_bukrs AND augbl = @iv_augbl AND auggj = @iv_gjahr
+      INTO @lv_bukrs.
     IF sy-subrc <> 0.
-      MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_text.
-      CONCATENATE 'POSTING_INTERFACE_START failed:' lv_text '; nothing reset' INTO lv_text SEPARATED BY space.
-      APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
-      RETURN.
+      SELECT SINGLE bukrs FROM bsad_view
+        WHERE bukrs = @iv_bukrs AND augbl = @iv_augbl AND auggj = @iv_gjahr
+        INTO @lv_bukrs.
     ENDIF.
-
-    CALL FUNCTION 'POSTING_INTERFACE_RESET_CLEAR'
-      EXPORTING
-        i_augbl                  = iv_augbl
-        i_bukrs                  = iv_bukrs
-        i_gjahr                  = iv_gjahr
-        i_tcode                  = 'FBRA'
-      IMPORTING
-        e_msgid                  = lv_msgid
-        e_msgno                  = lv_msgno
-        e_msgty                  = lv_msgty
-        e_msgv1                  = lv_msgv1
-        e_msgv2                  = lv_msgv2
-        e_msgv3                  = lv_msgv3
-        e_msgv4                  = lv_msgv4
-        e_subrc                  = lv_subrc
-      EXCEPTIONS
-        transaction_code_invalid = 1
-        no_authorization         = 2
-        OTHERS                   = 3.
     IF sy-subrc <> 0.
-      lv_msgid = sy-msgid. lv_msgno = sy-msgno. lv_msgty = 'E'.
-      lv_msgv1 = sy-msgv1. lv_msgv2 = sy-msgv2. lv_msgv3 = sy-msgv3. lv_msgv4 = sy-msgv4.
+      SELECT SINGLE bukrs FROM bsas_view
+        WHERE bukrs = @iv_bukrs AND augbl = @iv_augbl AND auggj = @iv_gjahr
+        INTO @lv_bukrs.
+    ENDIF.
+    IF sy-subrc = 0.
+      lv_clears = abap_true.
     ENDIF.
 
-    CALL FUNCTION 'POSTING_INTERFACE_END'
-      EXCEPTIONS
-        session_not_processable = 1
-        OTHERS                  = 2.
-
-    IF lv_msgid IS NOT INITIAL.
-      MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
-    ENDIF.
-    IF lv_msgty = 'E' OR lv_msgty = 'A'.
-      IF lv_text IS INITIAL.
-        lv_text = 'FBRA refused the reset and gave no message; nothing reset'.
+    IF lv_clears = abap_false.
+      " Nothing to reset: FB08 alone, but only for a clearing document, never a bill.
+      SELECT SINGLE tcode FROM bkpf INTO lv_tcode
+        WHERE bukrs = iv_bukrs AND belnr = iv_augbl AND gjahr = iv_gjahr.
+      IF lv_tcode <> 'FB05'.
+        CONCATENATE 'Document' iv_augbl '/' iv_bukrs '/' iv_gjahr 'clears nothing and was not posted by FB05;'
+                    'nothing reset or reversed. Use Reverse for it' INTO lv_text SEPARATED BY space.
+        APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+        RETURN.
       ENDIF.
-      APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
-      RETURN.
+      CONCATENATE 'Clearing' iv_augbl 'was already reset' INTO lv_reset SEPARATED BY space.
+    ELSE.
+      " The SAP team's FBRA sequence (workbook, 9-Dec-2026). RESET_CLEAR has no user
+      " field: it runs under the wrapper's login, like FB05.
+      CALL FUNCTION 'POSTING_INTERFACE_START'
+        EXPORTING
+          i_function         = 'C'
+          i_mode             = 'N'
+          i_update           = 'S'
+          i_user             = sy-uname
+        EXCEPTIONS
+          client_incorrect   = 1
+          function_invalid   = 2
+          group_name_missing = 3
+          mode_invalid       = 4
+          update_invalid     = 5
+          user_invalid       = 6
+          OTHERS             = 7.
+      IF sy-subrc <> 0.
+        MESSAGE ID sy-msgid TYPE 'S' NUMBER sy-msgno WITH sy-msgv1 sy-msgv2 sy-msgv3 sy-msgv4 INTO lv_text.
+        CONCATENATE 'POSTING_INTERFACE_START failed:' lv_text '; nothing reset' INTO lv_text SEPARATED BY space.
+        APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+        RETURN.
+      ENDIF.
+
+      CALL FUNCTION 'POSTING_INTERFACE_RESET_CLEAR'
+        EXPORTING
+          i_augbl                  = iv_augbl
+          i_bukrs                  = iv_bukrs
+          i_gjahr                  = iv_gjahr
+          i_tcode                  = 'FBRA'
+        IMPORTING
+          e_msgid                  = lv_msgid
+          e_msgno                  = lv_msgno
+          e_msgty                  = lv_msgty
+          e_msgv1                  = lv_msgv1
+          e_msgv2                  = lv_msgv2
+          e_msgv3                  = lv_msgv3
+          e_msgv4                  = lv_msgv4
+          e_subrc                  = lv_subrc
+        EXCEPTIONS
+          transaction_code_invalid = 1
+          no_authorization         = 2
+          OTHERS                   = 3.
+      IF sy-subrc <> 0.
+        lv_msgid = sy-msgid. lv_msgno = sy-msgno. lv_msgty = 'E'.
+        lv_msgv1 = sy-msgv1. lv_msgv2 = sy-msgv2. lv_msgv3 = sy-msgv3. lv_msgv4 = sy-msgv4.
+      ENDIF.
+
+      CALL FUNCTION 'POSTING_INTERFACE_END'
+        EXCEPTIONS
+          session_not_processable = 1
+          OTHERS                  = 2.
+
+      IF lv_msgid IS NOT INITIAL.
+        MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
+      ENDIF.
+      IF lv_msgty = 'E' OR lv_msgty = 'A'.
+        IF lv_text IS INITIAL.
+          lv_text = 'FBRA refused the reset and gave no message; nothing reset'.
+        ENDIF.
+        APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
+        RETURN.
+      ENDIF.
+      CONCATENATE 'Clearing' iv_augbl 'reset' INTO lv_reset SEPARATED BY space.
+      IF lv_text IS NOT INITIAL.
+        CONCATENATE lv_reset '(SAP:' lv_text ')' INTO lv_reset SEPARATED BY space.
+      ENDIF.
     ENDIF.
 
-    CONCATENATE 'Clearing' iv_augbl 'reset but not reversed; check FBRA/FB03' INTO lv_none SEPARATED BY space.
-    IF lv_text IS NOT INITIAL.
-      CONCATENATE lv_none '(SAP:' lv_text ')' INTO lv_none SEPARATED BY space.
+    " Then the clearing document itself: FB08, reason 01, no posting date.
+    rs_answer = do_reverse( iv_bukrs = iv_bukrs iv_belnr = iv_augbl iv_gjahr = iv_gjahr
+                            iv_stgrd = '01'     iv_user  = sy-uname ).
+    IF has_error( rs_answer-return ) = abap_true.
+      CONCATENATE lv_reset '- reset done, not reversed; send again' INTO lv_text SEPARATED BY space.
+      INSERT line( iv_type = 'E' iv_message = lv_text ) INTO rs_answer-return INDEX 1.
+      RETURN.
     ENDIF.
-    reversed_as( EXPORTING iv_bukrs = iv_bukrs iv_belnr = iv_augbl iv_gjahr = iv_gjahr
-                           iv_sap_text = lv_text iv_none_text = lv_none
-                 CHANGING  cs_answer = rs_answer ).
+    APPEND line( iv_type = 'S' iv_message = lv_reset ) TO rs_answer-return.
   ENDMETHOD.
 
 

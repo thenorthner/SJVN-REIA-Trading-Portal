@@ -336,3 +336,126 @@ Retest, EDS 300:
 
 Points 1 and 2 only act while SAP is posting or refusing, so EDS cannot show
 them without a posting; they are checked by reading the code, and in EDQ.
+
+## EDSK936236 released, 10-Dec-2026
+
+After the Mac's review of bd90ee4: task EDSK936237, then request EDSK936236,
+released in EDS SE09 at 10:16; export (0) Completed at 10:16:56. Waiting for
+Basis to import it into EDQ (after EDSK936182 and EDSK936196, both already
+there).
+
+Read in EDQ 900 FB03 (nothing changed): 1900003343 / 1000 / 2026, KR "REIA
+bill", reference MAC1202627000019, Ref. Transactn BKPFF, **Created By 30612**,
+entered 09.12.2026 14:25:23. So AccDocumentPost puts the sender's SAP ID in
+USNAM, as the portal sends it.
+
+## Reversal cases A and B, EDQ 900, 10-Dec-2026 (EDSK936236 imported 11:06, RC 0)
+
+Import checked in the EDS transport log: EDQ Import 11:06:27 and Generation
+11:06:33, both (0). EDP shows only "Selection for Import" (queued, not imported).
+
+**Case A**, with the user's OK: `Reverse` tests/11-reverse-bill.json
+(1900003336 / 1000 / 2026, portal SDOC/2026-27/000010, unpaid bill with TDS 1.00,
+REASON 01, USERNAME 30609). Answer: S "1900003336 / 1000 / 2026 reversed as
+1700000720 / 1000 / 2026" plus SAP's RW 605 "Document posted successfully: BKPFF
+170000072010002026 EDQCLNT900"; OBJ_KEY 170000072010002026. Route: REV_POST
+(AWTYP BKPFF).
+
+FB03 1700000720 (read only):
+
+| Header field | Value |
+|---|---|
+| Document type | **KA** (Vendor Document), not AB as the task file expected |
+| Posting date / period | 08.12.2026 / 09, the original's (none was sent) |
+| Created By | **30609** (the USERNAME sent) |
+| Ref. Transactn / key | BKPFF 170000072010002026 |
+| Reversal Doc. / Reason | 1900003336 2026 / **01** |
+| Entry | 10.12.2026 11:18:22 |
+
+| Line | PK | Account | Amount |
+|---|---|---|---|
+| 1 | 50 | 761001 Security expenses (PC 1001) | 1,500.00- |
+| 2 | 22 | vendor 1008239 (PC 1040) | 1,499.00 |
+| 3 | 40 | 462151 TDS 393(8)(ii) Q4 | 1.00 |
+
+The TDS line is reversed with the bill.
+
+**Case B**: the same call sent again: W "Already reversed as 1700000720 / 1000 /
+2026", same OBJ_KEY, no new document.
+
+The test DB row SDOC/2026-27/000010 still says POSTED (the call went to the
+wrapper, not through the portal); mark it reversed by hand or through the
+portal's own "record" path before using that DB for portal tests.
+
+**Case E**, with the user's OK: `Reverse` tests/12-reverse-cleared-bill.json
+(1900003334 / 1000 / 2026, portal SDOC/2026-27/000007, still cleared by
+0100022034). Answer: E, nothing reversed, with SAP's own lines:
+RW 609 "Error in document: BKPFF $ EDQCLNT900", RW 632 "Document BKPFF
+190000333410002026 EDQCLNT900 cannot be reversed", RW 630 "Reversal in component
+Financial Accounting not possible", **F5 802 "Document 1900003334 1000 2026
+already contains cleared items - reversal not possible"**. FB03 header of
+1900003334 afterwards: no Reversal Doc. field, Created By 30609 as before.
+
+**Case C, step 1 (STOPPED here)**, with the user's OK: `ResetClearing`
+tests/13-reset-payment-clearing.json (clearing 0100022034 / 1000 / 2026, portal
+payment SDOC/2026-27/000008: KZ 1500005287 against bill 1900003334). Answer:
+**E "Clearing 0100022034 reset but not reversed; check FBRA/FB03 (SAP: Clearing
+100022034 reset )"**.
+
+So `POSTING_INTERFACE_RESET_CLEAR` only **resets** the clearing; it does not
+reverse it, against the SAP team's answer of 9-Dec. The function has no
+parameter for "reset and reverse" (signature read in SE37: I_AUGBL, I_BUKRS,
+I_GJAHR, I_TCODE only).
+
+State in EDQ after it (read only, nothing else sent):
+
+- FB03 0100022034: AB "REIA payment clearing", FB05, Created By 30609, 07.12.2026,
+  no Reversal Doc. Its two lines: PK 37 vendor 1008239 1,199.00- and PK 27
+  vendor 1008239 1,199.00 (PC 1040).
+- FBL1N vendor 1008239, open items on 10.12.2026: bill **1900003334 1,199.00-**,
+  KZ **1500005287 1,199.00**, and both lines of **0100022034 (1,199.00- and
+  1,199.00)** are open again. They net to zero. 1900003336 (case A) is no
+  longer open: its reversal 1700000720 cleared it.
+
+KZ 1500005287 was **not** sent to Reverse. Waiting for the Mac's decision.
+What would finish it: FB08 of the AB 0100022034 (the wrapper's Reverse sends
+AWTYP BKPF documents to POSTING_INTERFACE_REVERSE_DOC with FB08), which closes
+its two lines; then Reverse of the KZ. Either the portal sends that FB08 as its
+own step, or ResetClearing does FB08 itself after the reset (new TR).
+
+**Reversal document type KA, not AB.** SAP takes it from the reversal document
+type set for each document type (OBA7, table T003): KR reverses as KA here. It
+is SAP's setting, not the code's; the portal does not rely on AB. To ask the
+SAP team in one line: is KA fine, or do they want AB set for KR?
+
+## ResetClearing: reset only if needed, then FB08 (TR EDSK936238), EDS 300, 10-Dec-2026
+
+The Mac chose route (a) after case C. `do_reset_clear` now:
+
+1. looks for items still cleared by the document (BSAK_VIEW, then BSAD_VIEW,
+   then BSAS_VIEW on BUKRS + AUGBL + AUGGJ);
+2. if some are, runs START / RESET_CLEAR (FBRA) / END as before, and returns E
+   on SAP's error;
+3. if none are (reset earlier, as 0100022034 is now), skips the reset, but only
+   for a document posted by FB05; any other document that clears nothing is
+   refused with E "... clears nothing and was not posted by FB05; nothing reset
+   or reversed. Use Reverse for it", so a bill sent here by mistake is never
+   reversed;
+4. reverses the clearing document with FB08 through `do_reverse` (posting
+   interface for AWTYP BKPF, reason 01, no posting date) and confirms it from
+   BKPF-STBLG: S "... reversed as ..." plus S "Clearing ... reset" (or "was
+   already reset"), OBJ_KEY = the reversal;
+5. if FB08 refuses after a reset: E "Clearing ... reset - reset done, not
+   reversed; send again", then SAP's lines. Sending again skips the reset.
+
+The CDS views need host variables with `@` (strict Open SQL); the first syntax
+check said so and was fixed before activation. AUGGJ exists in the views.
+New TR EDSK936238 (task EDSK936239), class only; activated, 0 errors, the same
+4 BSIK_VIEW warnings. Not released.
+
+EDS 300 checks, nothing posted: ResetClearing 0100022036 (missing) → E "not
+found; nothing reset"; ResetClearing 1500000015 (reversed) → W "Already reversed
+as 1700000149"; no CLEAR_DOC_NO → 400; COMP_CODE too long → 400; Reverse
+1900000013 → W; Reverse missing → E; unknown operation → 404. The reset and
+FB08 paths themselves run only in EDQ (case C again: 0100022034 should now get
+FB08 only).
