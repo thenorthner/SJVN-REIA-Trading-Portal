@@ -24,7 +24,7 @@ Edit only `sap-build/zreia_bapi/`. Do not touch portal code.
 - **A document posted by hand** (FB60, not by our BAPI): FB08 as well.
 - Reversal reason **01** only. **No posting date**: SAP takes the original's. If the period is
   closed, the SAP team opens it. Never reason 02.
-- The reversal document comes out as type AB. TDS reverses by itself.
+- The reversal document type is SAP's own setting (OBA7): KA for KR, KG and KZ, AB for an AB clearing. The SAP team confirmed KA on 10-Dec-2026. TDS reverses by itself.
 - If the TDS is already deposited, SAP gives its own standard error: pass it back as type E.
 - The technical user gets FB08/FBRA authorization (SAP team).
 
