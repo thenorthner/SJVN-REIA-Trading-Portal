@@ -37,13 +37,19 @@ posted through it yet: the test calls came from `call.mjs` on the SAP PC.
 | TR **EDSK936236** (task EDSK936237) "REIA BAPI wrapper Reverse ResetClearing" | EDS 300 | Endpoints **Reverse** and **ResetClearing** (REVERSAL_TASK.md). Only class ZREIA_BAPI_HTTP: CLSD, CPUB, CPRI and 7 METH (IF_HTTP_EXTENSION~HANDLE_REQUEST, REVERSE_DOCUMENT, RESET_CLEARING, DO_REVERSE, DO_RESET_CLEAR, ALREADY_REVERSED, REVERSED_AS). Made and activated 9-Dec; fixes of 10-Dec (re-check under the lock, key lengths, messages) activated on the same TR. Syntax check 0 errors (the same 4 BSIK_VIEW/BSID_VIEW warnings). Reviewed by the Mac (bd90ee4). **Released 10-Dec 10:16** (task first, then request), export RC 0. Imported into EDQ 10-Dec 11:06, RC 0 |
 | TR **EDSK936238** (task EDSK936239) "REIA BAPI wrapper ResetClearing reset then FB08" | EDS 300 | RESET_CLEAR only resets (EDQ case C, 10-Dec), so ResetClearing now resets only if the clearing still clears something (BSAK_VIEW/BSAD_VIEW/BSAS_VIEW, AUGBL + AUGGJ), then reverses the clearing document with FB08. Only class ZREIA_BAPI_HTTP (CPUB, DO_RESET_CLEAR, RESET_CLEARING). Activated 10-Dec 11:31, syntax 0 errors. Reviewed by the Mac (cdc4fe5). **Released 10-Dec 11:38** (task first, then request), export RC 0. Imported into EDQ 10-Dec 12:02, RC 0 (generation 12:02:51, RC 0) |
 
-**Production move (list for Basis, in this order; nothing created or
-released for it yet):**
+**Production move (list for Basis, in this order).** All six TRs are
+released and in EDQ 900; nothing has been imported into EDP, and we release
+or import nothing more ourselves:
 
 1. EDSK936182 (wrapper class + SICF node), then activate the SICF node
-   `/default_host/sap/bc/zreia_bapi` (it arrives inactive, as in EDQ)
+   `/default_host/sap/bc/zreia_bapi` in EDP by hand (it arrives inactive, as
+   in EDQ)
 2. EDSK936196 (DO_CLEAR fix)
-3. EDSK936102 (ZCB_MASTER_SRV, vendor/customer name check: SEGW project,
+3. EDSK936236 (Reverse and ResetClearing)
+4. EDSK936238 (ResetClearing reset then FB08). 3 and 4 change only class
+   ZREIA_BAPI_HTTP, so they go after 1 and 2, in this order. Both passed in
+   EDQ 900 (cases A–E and the portal's step 0 and case D, see RESULTS.md).
+5. EDSK936102 (ZCB_MASTER_SRV, vendor/customer name check: SEGW project,
    MPC/DPC classes, IWMO/IWSV/IWOM/IWSG, SICF node, 12 objects; task
    EDSK936103), then EDSK936112 (customizing, client 300: only
    `/IWFND/V_MGDEAM`, the service's system alias LOCAL; task EDSK936113).
@@ -62,10 +68,6 @@ released for it yet):**
    shows "SAP: HIMANSHU ., KANGRA 176027" with no amber caution; 9999991
    shows the red "is not in SAP (… client 900, where documents post)".
    In production the same ICF activation step will be needed after the import.
-4. EDSK936236 (Reverse and ResetClearing), then EDSK936238 (ResetClearing
-   reset then FB08), once released and passed in EDQ 900. Both change only
-   class ZREIA_BAPI_HTTP, so they go after EDSK936182 and EDSK936196, in this
-   order.
 
 - **Do not confuse it with EDSK936162**, the user's own Medical Card
   customizing request. It was misread once and caught in SE09.

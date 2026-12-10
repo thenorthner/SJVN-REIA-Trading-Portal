@@ -511,3 +511,137 @@ Case C is closed: the payment 240612-style chain (bill 1900003334, KZ
 portal's Approve flow); the portal rows (SDOC/000010 → "Record reversal doc
 no." 1700000720; the SDOC/000008 payment rows now reversed in SAP as 0100022039
 and 1700000721); SAP team on KA vs AB for KR/KZ reversals.
+
+## Portal, step 0: old rows caught up (10-Dec)
+
+Local portal (reia-test.db, backend on 4000, BAPI to EDQ 900). Meera (REIA
+Checker) had no SAP user ID; set to 30609 in SJVN Users (as admin). Rahul (REIA
+Maker) asked for both reversals; Meera acted on them.
+
+- **SDOC/000008** (payment 1500005287, cleared by 100022034): steps shown "FBRA
+  clearing 100022034, FB08 payment 1500005287". "Record reversal doc no."
+  0100022039 → rev_status PARTIAL ("Reversal part done in SAP"); then 1700000721
+  → REVERSED, message "Reversed in SAP: FBRA clearing 100022034 → 100022039;
+  FB08 payment 1500005287 → 1700000721. Open again: 1900003334 (1199)". Bill
+  SDOC/000007 outstanding 0 → 1,199. Nothing sent to SAP (record only).
+- **SDOC/000010** (bill 1900003336, reversed in case A): "Approve reversal",
+  sent with the user's yes under SAP user 30609. SAP answered W "Already
+  reversed as 1700000720 / 1000 / 2026"; the portal took it as done: row
+  REVERSED, rev_doc_no 1700000720, step via BAPI.
+
+FBL1N 1005239 afterwards (12:22): 13 open items, 183,978-, as before; nothing new
+posted. Small wording point for the Mac: the portal names the clearing step
+"FBRA" even though the wrapper now resets and then reverses with FB08.
+
+## Portal, case D (10-Dec)
+
+**Step 1.** Rahul (maker) asked to reverse bill SDOC/000003 (1900003333) first:
+refused at once, nothing sent to SAP: "Adjustment SDOC/2026-27/000005 (SAP doc
+100022032) uses SDOC/2026-27/000003: reverse it first, then this one".
+
+**Step 2, before sending.** Rahul asked for payment SDOC/000006's reversal; the
+portal lists "FBRA clearing 100022033 — reset and reverse", then "FB08 payment
+1500005286". FB03 of 0100022033: type AB, TCode FB05, Ref. Transactn BKPF,
+Created By 30609, entry 07.12.2026 16:51:25, reference SDOC202627000006, lines
+PK 27 1,298 / PK 37 1,298- on 1005239; not reversed (the portal holds its number
+"recorded by hand" because the answer was lost on 7-Dec).
+
+**Step 2. Payment SDOC/000006** (KZ 1500005286, clearing 0100022033): Meera's
+"Approve reversal", sent with the user's yes. Both steps done in one click,
+12:25:46–47, under SAP user 30609:
+
+1. ResetClearing 0100022033: "0100022033 / 1000 / 2026 reversed as 0100022040 /
+   1000 / 2026 (SAP: Document 100022040 was posted in company code 1000 );
+   Clearing 0100022033 reset (SAP: Clearing 100022033 reset )". The first real
+   reset and FB08 in one call (case C had only the FB08).
+2. Reverse 1500005286 (REV_POST): "reversed as 1700000722", RW 605.
+
+Portal: SDOC/000006 REVERSED, rev_doc_no 1700000722, "Open again: 100022032
+(1298)"; adjustment SDOC/000005 outstanding 1,298.
+
+FB03 0100022040: type AB, TCode FB08, reversal of 100022033 / 2026, reason 01,
+posting date 07.12.2026, Created By 30609, entry 10.12.2026 12:25:46; PK 37
+1,298- / PK 27 1,298 on 1005239.
+FB03 1700000722: type KA, BKPFF, reversal of 1500005286 / 2026, reason 01,
+posting date 07.12.2026, Created By 30609, entry 12:25:47; PK 32 1,298- on
+1005239 ("Payment against 100022032/2026"), PK 40 1,298 on bank GL 240312.
+
+FBL1N 1005239 open items: 0100022032 (AB, 1,298-, "Revised outstanding") open
+again; KZ 1500005286 gone (cleared with its reversal). 14 items, 185,276-.
+
+**Step 3, before sending.** Rahul asked for adjustment SDOC/000005's reversal;
+the portal lists one step: "FBRA adjustment 100022032 — reset and reverse: the
+bill and the note are open again".
+
+**Step 3. Adjustment SDOC/000005** (0100022032): Meera's "Approve reversal",
+sent with the user's yes (12:29:55, SAP user 30609). ResetClearing answer:
+"0100022032 / 1000 / 2026 reversed as 0100022041 / 1000 / 2026 (SAP: Document
+100022041 was posted in company code 1000 ); Clearing 0100022032 reset (SAP:
+Clearing 100022032 reset )". Portal: SDOC/000005 REVERSED, rev_doc_no
+100022041, "Open again: 1900003333 (1498), 1700000712 (200)"; bill SDOC/000003
+outstanding 1,498 (1,500 less TDS 2), credit note SDOC/000004 200.
+
+FB03 0100022041: type AB, header text "REIA adjustment", TCode FB08, reversal
+of 100022032 / 2026, reason 01, posting date 07.12.2026, Created By 30609; lines
+PK 22 1,298 ("Revised outstanding"), PK 27 200, PK 37 1,498- on 1005239.
+
+FBL1N 1005239 open items: bill 1900003333 (KR, 1,498-) and credit note
+1700000712 (KG, 200) open again; 0100022032 gone. 15 items, 185,276-.
+
+**Step 4. Credit note SDOC/000004** (1700000712): Rahul asked, Meera approved
+with the user's yes (SAP user 30609). Reverse answer: "1700000712 / 1000 / 2026
+reversed as 1700000723 / 1000 / 2026; Document posted successfully: BKPFF
+170000072310002026 EDQCLNT900" (REV_POST). Portal: SDOC/000004 REVERSED,
+rev_doc_no 1700000723. (The PC screen locked right after the call; checked
+after the user unlocked it.)
+
+FB03 1700000723: type KA, header text "REIA credit note", BKPFF, reversal of
+1700000712 / 2026, reason 01, posting date 07.12.2026, Created By 30609, entry
+10.12.2026 13:08:25; PK 32 200- on 1005239, PK 40 200 on GL 761001 (PC 1001).
+
+FBL1N 1005239 open items: credit note 1700000712 gone (cleared with its
+reversal); bill 1900003333 (1,498-) still open. 14 items, 185,476-.
+
+**Step 5. Bill SDOC/000003** (1900003333): Rahul asked, Meera approved with the
+user's yes (SAP user 30609). Before it, the backend had been restarted (the
+app stopped the servers between turns) and the page first showed "SAP BAPI not
+connected" because its config call ran during a restart; a reload showed
+"connected". Reverse answer: "1900003333 / 1000 / 2026 reversed as 1700000724 /
+1000 / 2026; Document posted successfully: BKPFF 170000072410002026
+EDQCLNT900". Portal: SDOC/000003 REVERSED, rev_doc_no 1700000724.
+
+FB03 1700000724: type KA, header text "REIA bill", BKPFF, reversal of
+1900003333 / 2026, reason 01, document date 02.12.2026, posting date
+07.12.2026, Created By 30609, entry 10.12.2026 14:18:25; PK 50 1,500- on GL
+761001, PK 22 1,498 on 1005239, PK 40 2.00 on 462151 "393(8(ii))TDS POG" (Q4):
+the TDS is reversed too.
+
+FBL1N 1005239 open items: none of case D's documents is open (1900003333,
+1700000712, 0100022032, 0100022033, 1500005286 all closed with their
+reversals). 13 items, 183,978-, as after step 0.
+
+**Case D passed.** Portal rows now: REVERSED 6 (SDOC/000003, 000004, 000005,
+000006, 000008, 000010), POSTED 3 (000007, 000009, 000011), APPROVED 1
+(000002, never sent), CANCELLED 1. The portal kept the SAP team's order: the
+bill was refused while the adjustment used it, and every reversal reopened
+exactly what its document had closed.
+
+Points for the Mac:
+1. The portal calls every clearing step "FBRA" (dialog, steps and messages),
+   though the wrapper now resets and then reverses with FB08.
+2. Reversal types: AB for the clearing/adjustment reversals (0100022039,
+   0100022040, 0100022041), KA for KR/KZ/KG reversals (1700000720-724).
+3. After a backend restart the SAP Documents page may show "SAP BAPI not
+   connected" until reloaded.
+
+## Reversal document type (10-Dec)
+
+10-Dec: SAP team ne reversal type KA confirm kiya. Poonam ma'am had first asked
+for AB; the type is not chosen by the BAPI or FB08 but comes from OBA7 (T003,
+"Reverse document type"), which in EDQ is KA for KR, KG and KZ and AB for AB.
+So reversals of bills, credit notes and payments stay KA (1700000720-724), and
+reversals of clearings and adjustments stay AB (0100022039-041). No OBA7
+change, no code change.
+
+The reversal work is complete: step 0 and case D are above, the production
+order is in HANDOFF.md. No more EDQ calls or postings until the Mac says so.
