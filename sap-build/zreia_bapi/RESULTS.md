@@ -459,3 +459,55 @@ as 1700000149"; no CLEAR_DOC_NO → 400; COMP_CODE too long → 400; Reverse
 1900000013 → W; Reverse missing → E; unknown operation → 404. The reset and
 FB08 paths themselves run only in EDQ (case C again: 0100022034 should now get
 FB08 only).
+
+## EDQ 900: EDSK936238 imported, case C again (10-Dec)
+
+The Mac reviewed cdc4fe5. EDSK936238 was released 10-Dec 11:38 (task, then
+request; export RC 0) and imported into EDQ 12:02 after EDSK936236 (import and
+generation RC 0).
+
+**C. ResetClearing 0100022034 again** (`tests/13-reset-payment-clearing.json`),
+sent with the user's yes: HTTP 200, OBJ_KEY `010002203910002026`, two S lines:
+"0100022034 / 1000 / 2026 reversed as 0100022039 / 1000 / 2026 (SAP: Document
+100022039 was posted in company code 1000 )" and "Clearing 0100022034 was
+already reset". Only FB08 ran, as planned.
+
+FB03 header of 0100022039: type AB, header text "REIA payment clearing" (copied
+from the original), posting date 07.12.2026 (period 09/2026, the original's date,
+because no posting date is sent), entry 10.12.2026 12:06:56, Created By 30609,
+TCode FB08, reversal of 100022034 / 2026, reason 01. Lines: PK 27 1,199 and
+PK 37 1,199- on supplier 1005239, profit centre 1040.
+
+FBL1N 1005239, open items at 10.12.2026: both AB lines of 0100022034 are gone
+(cleared with their reversal); bill 1900003334 (1,199-) and KZ 1500005287
+(1,199) are still open. 14 items, total 182,779- (unchanged, since the AB lines
+netted to zero).
+
+**Reverse KZ 1500005287** (`tests/14-reverse-payment.json`), sent with the
+user's yes: HTTP 200, OBJ_KEY `170000072110002026`, S "1500005287 / 1000 / 2026
+reversed as 1700000721 / 1000 / 2026" and S RW 605 "Document posted
+successfully". AWTYP BKPFF, so BAPI_ACC_DOCUMENT_REV_POST ran.
+
+FB03 header of 1700000721: type KA (as for the bill, see the KA note), header
+text "REIA payment", reference SDOC202627000008, posting date 07.12.2026 (period
+09/2026), entry 10.12.2026 12:09:09, Created By 30609, Ref. Transactn BKPFF, no
+TCode, reversal of 1500005287 / 2026, reason 01. Lines: PK 32 1,199- on supplier
+1005239 (PC 1040, "Payment against 1900003334/2026") and PK 40 1,199 on bank GL
+240312 (PC 1001, "Paid from bank").
+
+FBL1N 1005239, open items at 10.12.2026: KZ 1500005287 is gone (cleared with
+its reversal); bill 1900003334 (1,199-) is the only item left from this payment.
+13 items, total 183,978- (182,779- less the KZ's 1,199).
+
+**Both sent again** (user's yes): ResetClearing 0100022034 → HTTP 200, W
+"Already reversed as 0100022039 / 1000 / 2026", OBJ_KEY `010002203910002026`;
+Reverse 1500005287 → HTTP 200, W "Already reversed as 1700000721 / 1000 / 2026",
+OBJ_KEY `170000072110002026`. Nothing posted: FBL1N 1005239 afterwards still 13
+open items, total 183,978-.
+
+Case C is closed: the payment 240612-style chain (bill 1900003334, KZ
+1500005287, AB 0100022034) is undone in EDQ except the bill, which stays open
+(1,199-) as planned. Still open: case D (the Mac decides, probably through the
+portal's Approve flow); the portal rows (SDOC/000010 → "Record reversal doc
+no." 1700000720; the SDOC/000008 payment rows now reversed in SAP as 0100022039
+and 1700000721); SAP team on KA vs AB for KR/KZ reversals.
