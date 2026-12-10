@@ -7,15 +7,15 @@ import { act } from 'react';
 // its entry tabs speak the PDF's words for the side chosen: Vendor No. and
 // REIA Purchase for a developer's bill, Customer No. and REIA Sales for a buyer's.
 
-const state = vi.hoisted(() => ({ ready: false, vbReady: false, role: 'REIA_MAKER', calls: [], docs: [] }));
+const state = vi.hoisted(() => ({ configDown: 0, ready: false, vbReady: false, role: 'REIA_MAKER', calls: [], docs: [] }));
 vi.mock('../../api/client.js', () => {
   const api = {
     reiaSapDocs: {
-      config: () => Promise.resolve({
+      config: () => (state.configDown > 0 ? (state.configDown -= 1, Promise.reject(new Error('Failed to fetch'))) : Promise.resolve({
         bapi: { ready: state.ready, missing: state.ready ? [] : ['SAP_BAPI_URL'] },
         vend_bill: { ready: state.vbReady, missing: [] }, master: { ready: state.vbReady, missing: [] },
         gl_map: [], recon: { CUSTOMER: '320415', VENDOR: '410005' },
-      }),
+      })),
       sapParty: (side, no) => {
         state.calls.push(['sapParty', side, no]);
         if (no === '1008239') return Promise.resolve({ side, party_no: no, name: null, found: false, checked_in: 'eds client 300', note: 'Vendor 1008239 is not in the master of eds client 300, which is not where documents post (edq client 900); SAP checks the number when it posts' });
@@ -40,7 +40,7 @@ vi.mock('../../api/client.js', () => {
       },
       approveReversal: (id) => {
         state.calls.push(['approveReversal', id]);
-        return Promise.resolve({ ...state.docs[0], status: 'REVERSED', rev_status: 'DONE', rev_doc_no: '100022301', rev_message: 'Reversed in SAP: FBRA clearing 100022040 → 100022300; FB08 payment 1500005287 → 100022301' });
+        return Promise.resolve({ ...state.docs[0], status: 'REVERSED', rev_status: 'DONE', rev_doc_no: '100022301', rev_message: 'Reversed in SAP: FBRA + FB08 clearing 100022040 → 100022300; FB08 payment 1500005287 → 100022301' });
       },
       clear: (id) => {
         state.calls.push(['clear', id]);
@@ -91,6 +91,17 @@ describe('SapDocuments', () => {
     expect(container.textContent).not.toContain('SAP BAPI not connected');
   });
 
+  it('a server that does not answer is not "SAP not connected": it says so and asks again', async () => {
+    state.ready = true; state.configDown = 1;
+    await render();
+    expect(container.textContent).toContain('The portal server did not answer');
+    expect(container.textContent).not.toContain('SAP BAPI not connected');
+    expect(container.textContent).not.toContain('Approve and post');
+    await act(async () => { button('Check again').click(); });
+    await act(async () => { await Promise.resolve(); });
+    expect(container.textContent).toContain('SAP BAPI connected');
+    expect(container.textContent).not.toContain('did not answer');
+  });
   it('switches Vendor No. / REIA Purchase to Customer No. / REIA Sales', async () => {
     state.ready = false;
     await render();
@@ -217,7 +228,7 @@ describe('SapDocuments rows', () => {
     await render();
     await act(async () => { button('Payment').click(); });
     await act(async () => { button('Reverse in SAP').click(); });
-    expect(document.body.textContent).toContain('FBRA clearing 100022040');
+    expect(document.body.textContent).toContain('FBRA + FB08 clearing 100022040');
     expect(document.body.textContent).toContain('FB08 payment 1500005287');
     const box = document.querySelector('#sd-rvr');
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;

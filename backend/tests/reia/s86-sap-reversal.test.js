@@ -168,7 +168,7 @@ describe('through the BAPI', () => {
       expect(b.USERNAME).toMatch(/^CHK/);
     }
     expect(a.body).toMatchObject({ status: 'REVERSED', rev_status: 'DONE', rev_doc_no: '100022301' });
-    expect(a.body.rev_steps.map((s) => [s.tcode, s.rev_doc_no])).toEqual([['FBRA', '100022300'], ['FB08', '100022301']]);
+    expect(a.body.rev_steps.map((s) => [s.tcode, s.rev_doc_no])).toEqual([['FBRA + FB08', '100022300'], ['FB08', '100022301']]);
     expect(row(bill.id).outstanding).toBe(100000);
     // The bill may now be reversed, or paid again.
     expect((await act(bill.id, 'reversal', { reason: 'Bill itself was wrong' }, maker)).status).toBe(200);
@@ -185,7 +185,7 @@ describe('through the BAPI', () => {
     await act(adj.id, 'reversal', { reason: 'Adjusted the wrong note' }, maker);
     const a = await act(adj.id, 'reversal/approve');
     expect(a.body).toMatchObject({ status: 'POSTED', rev_status: 'FAILED' });
-    expect(a.body.rev_message).toMatch(/FBRA adjustment 100022010.*SAP refused it: Period 03 is not open/);
+    expect(a.body.rev_message).toMatch(/FBRA \+ FB08 adjustment 100022010.*SAP refused it: Period 03 is not open/);
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/ResetClearing/);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).CLEAR_DOC_NO).toBe('0100022010');
     fetchMock.mockResolvedValueOnce(ok('010002240010002026'));

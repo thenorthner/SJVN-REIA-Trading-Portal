@@ -258,7 +258,7 @@ router.post('/:id/cancel', requireRole(...CANCEL), (req, res) => {
 
 // ── Reversal in SAP (9-Dec-2026) ──────────────────────────────────────────
 // The maker asks (Finance for a payment), a checker other than the asker
-// approves and it goes to SAP: FB08 / FBRA, reason 01, step by step.
+// approves and it goes to SAP: FB08, or FBRA + FB08 for a clearing, reason 01, step by step.
 const revSteps = (doc) => (doc.rev_steps || []).map((s) => ({ tcode: s.tcode, doc_no: s.doc_no, status: s.status, rev_doc_no: s.rev_doc_no, via: s.via }));
 
 // POST /reia-sap-docs/:id/reversal { reason } — ask for a posted document's reversal.

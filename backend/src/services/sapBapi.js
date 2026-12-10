@@ -309,9 +309,10 @@ export function reverseDocument(payload) {
 }
 
 /**
- * Reset a clearing and reverse it, FBRA "reset and reverse" (POSTING_INTERFACE_START
- * → _RESET_CLEAR → _END), reason 01, no posting date. What it cleared is open
- * again. Resolves with the clearing's reversal document; one already reversed
+ * Reset a clearing and reverse it, as FBRA's "reset and reverse" does: the
+ * wrapper resets it (POSTING_INTERFACE_RESET_CLEAR, skipped if done already),
+ * then reverses its AB by FB08, reason 01, no posting date. What it cleared is
+ * open again. Resolves with the clearing's reversal document; one already reversed
  * is answered W with the reversal it holds.
  */
 export function resetClearing(payload) {

@@ -1359,20 +1359,22 @@ export function cancelDocument(id, { reason } = {}, user, { isChecker }) {
 
 // ── Reversing a posted document in SAP ────────────────────────────────────
 //
-// SAP team, 9-Dec-2026: a reversal is one posting-interface sequence
-// (POSTING_INTERFACE_START → the action → POSTING_INTERFACE_END) with reason
-// 01 and no posting date: SAP takes the original's, and opens a closed period
-// itself (never reason 02). FB08 (REVERSE_DOC) reverses a document nothing has
-// cleared; FBRA (RESET_CLEAR, "reset and reverse") resets a clearing and
-// reverses it, so what it cleared is open again. The reversal is an AB
-// document, a bill's TDS reverses with it, and nothing is reversed in part.
+// SAP team, 9-Dec-2026: reason 01 and no posting date: SAP takes the
+// original's, and opens a closed period itself (never reason 02). FB08
+// reverses a document nothing has cleared (the wrapper uses REV_POST for the
+// portal's own BKPFF documents). A clearing is reset (FBRA) and then its AB is
+// reversed (FB08), so what it cleared is open again: RESET_CLEAR only resets
+// (EDQ 900, 10-Dec-2026), so the wrapper's ResetClearing does both, and skips
+// the reset if it was done already. The reversal's document type is SAP's own
+// setting (KA for KR/KZ, AB for AB in EDQ); a bill's TDS reverses with it, and
+// nothing is reversed in part.
 // A bill whose TDS is already deposited is refused by SAP with its own
 // standard error, shown here as SAP gave it.
 //
 // What each row takes, in order:
 //   bill, debit note, credit note — FB08 on it
-//   adjustment — FBRA on its AB document (the bill and the note open again)
-//   payment — FBRA on its clearing, if cleared; then FB08 on the payment
+//   adjustment — FBRA + FB08 on its AB document (the bill and the note open again)
+//   payment — FBRA + FB08 on its clearing, if cleared; then FB08 on the payment
 // A row that a posted adjustment or payment still uses is reversed after it,
 // newest first. The maker asks; a checker other than the asker approves, and
 // the steps go to SAP under the checker's own SAP user ID. A step refused or
@@ -1408,7 +1410,7 @@ function notTheRequester(row, user, verb) {
 /** The SAP steps that reverse a posted row, in order. */
 export function reversalSteps(row) {
   const step = (action, docNo, fy, what) => ({
-    action, tcode: action === 'RESET_CLEAR' ? 'FBRA' : 'FB08', doc_no: docNo, fiscal_year: String(fy), what,
+    action, tcode: action === 'RESET_CLEAR' ? 'FBRA + FB08' : 'FB08', doc_no: docNo, fiscal_year: String(fy), what,
     status: 'PENDING', rev_doc_no: null, rev_fiscal_year: null, via: null, message: null,
   });
   if (row.doc_kind === 'ADJUSTMENT') return [step('RESET_CLEAR', row.sap_doc_no, row.fiscal_year, `adjustment ${row.sap_doc_no}`)];

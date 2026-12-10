@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { ROLE_GROUPS } from '../../roles.js';
@@ -37,7 +37,8 @@ const STATUS_TONE = {
 const STATUS_LABEL = { APPROVED: 'APPROVED — NOT IN SAP YET', UNKNOWN: 'NO ANSWER FROM SAP', REVERSED: 'REVERSED IN SAP' };
 
 // Reversal in SAP (SAP team, 9-Dec-2026): FB08 for a document nothing has
-// cleared, FBRA (reset and reverse) for a clearing; reason 01, no date.
+// cleared; a clearing is reset (FBRA) and then reversed (FB08), as FBRA's
+// "reset and reverse" does (EDQ 900, 10-Dec-2026); reason 01, no date.
 export const REV_OPEN = ['REQUESTED', 'SENDING', 'UNKNOWN', 'FAILED', 'PARTIAL'];
 const REV_WORDS = {
   REQUESTED: 'Reversal asked for — waits for the checker',
@@ -48,9 +49,9 @@ const REV_WORDS = {
 };
 /** The SAP steps that reverse a posted row, as the server works them out. */
 export function reversalPlan(r) {
-  if (r.doc_kind === 'ADJUSTMENT') return [{ tcode: 'FBRA', what: `adjustment ${r.sap_doc_no}`, how: 'reset and reverse: the bill and the note are open again' }];
+  if (r.doc_kind === 'ADJUSTMENT') return [{ tcode: 'FBRA + FB08', what: `adjustment ${r.sap_doc_no}`, how: 'reset, then reversed: the bill and the note are open again' }];
   const out = [];
-  if (r.doc_kind === 'PAYMENT' && r.clear_status === 'CLEARED') out.push({ tcode: 'FBRA', what: `clearing ${r.clear_doc_no}`, how: 'reset and reverse: the payment and what it paid are open again' });
+  if (r.doc_kind === 'PAYMENT' && r.clear_status === 'CLEARED') out.push({ tcode: 'FBRA + FB08', what: `clearing ${r.clear_doc_no}`, how: 'reset, then reversed: the payment and what it paid are open again' });
   out.push({ tcode: 'FB08', what: `${(KIND_LABEL[r.doc_kind] || '').toLowerCase()} ${r.sap_doc_no}`, how: 'reverse' });
   return out;
 }
@@ -457,7 +458,7 @@ function RowActions({ row: r, user, can, onAct }) {
   if (can.check && can.vendBillReady && r.vb_status) {
     out.push(<button key="vbr" type="button" className="btn" onClick={() => onAct('vendBillBack', r)}>Read back from SAP bill table</button>);
   }
-  // Reversal: the maker asks, a checker other than the asker approves (FB08 / FBRA).
+  // Reversal: the maker asks, a checker other than the asker approves (FB08, or FBRA + FB08 for a clearing).
   const askedByMe = r.rev_requested_by_id != null && String(r.rev_requested_by_id) === String(user?.id);
   if (r.status === 'POSTED' && !REV_OPEN.includes(r.rev_status) && (can.make || can.check || (can.pay && r.doc_kind === 'PAYMENT'))) {
     out.push(<button key="rv" type="button" className="btn btn-link" onClick={() => onAct('reverse', r)}>Reverse in SAP</button>);
@@ -1234,9 +1235,19 @@ export default function SapDocuments() {
     confirm: (message, onYes) => setPop({ tone: 'warning', title: 'Differs from the portal', message, onYes }),
   }), []);
 
+  // A config call that fails (the portal server restarting, say) is not "SAP not
+  // connected": the screen says the server did not answer and asks again.
+  const configTries = useRef(0);
+  const configTimer = useRef(null);
   const loadConfig = useCallback(() => {
-    api.reiaSapDocs.config().then(setConfig).catch(() => setConfig({ bapi: { ready: false, missing: [] }, gl_map: [] }));
+    clearTimeout(configTimer.current);
+    api.reiaSapDocs.config().then((c) => { configTries.current = 0; setConfig(c); }).catch(() => {
+      configTries.current += 1;
+      setConfig((c) => ({ ...(c?.unreachable ? {} : c || {}), bapi: { ready: false, missing: [] }, gl_map: c?.gl_map || [], unreachable: true, tries: configTries.current }));
+      if (configTries.current < 6) configTimer.current = setTimeout(() => loadConfig(), 5000);
+    });
   }, []);
+  useEffect(() => () => clearTimeout(configTimer.current), []);
   const loadDocs = useCallback(() => {
     api.reiaSapDocs.list().then((r) => setDocs(r?.documents || [])).catch(() => setDocs([]));
     setVersion((v) => v + 1);
@@ -1446,7 +1457,16 @@ export default function SapDocuments() {
         subtitle="Bills, debit and credit notes, adjustments and payments, each booked in SAP as its own document"
       />
 
-      {config && (ready ? (
+      {config?.unreachable ? (
+        <div className="alert alert-info" role="status" style={{ marginBottom: 12 }}>
+          <strong>The portal server did not answer, so whether SAP is connected is not known yet.</strong>
+          <div style={muted}>
+            {config.tries < 6 ? 'Asking again in a few seconds… ' : 'Stopped asking. '}
+            Until it answers, nothing is sent to SAP from this screen.{' '}
+            <button type="button" className="btn btn-sm" onClick={() => { configTries.current = 0; loadConfig(); }}>Check again</button>
+          </div>
+        </div>
+      ) : config && (ready ? (
         can.check && !config.bapi?.my_sap_user_id ? (
           <div className="alert alert-warning" role="status" style={{ marginBottom: 12 }}>
             <strong>Your SAP user ID is not on the portal, so you cannot send documents to SAP.</strong>
