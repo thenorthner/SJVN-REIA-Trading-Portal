@@ -252,3 +252,87 @@ The COMP_CODE sent in these checks was 1040000000. SAP cut it to 1040
 The paths that post (REV_POST, FB08, FBRA) and the "Already reversed" W
 answer are only tested in EDQ 900, cases A–E of REVERSAL_TASK.md, after
 release and import.
+
+## Wider check of EDSK936236 before release, EDS 300, 10-Dec-2026 (nothing posted)
+
+Every call below stops before any SAP posting function: the document is
+missing, the keys are missing, or the document is already reversed.
+
+| Call | Answer |
+|---|---|
+| GET reverse (lower case) | 405 "Use POST" (the operation name is not case sensitive) |
+| Reverse, body not JSON | 400 "COMP_CODE, DOC_NO and FISC_YEAR are required" |
+| Reverse, no FISC_YEAR | 400, same |
+| Reverse, DOC_NO "1" | E "Document 0000000001 / 1000 / 2026 not found" (ALPHA works) |
+| Reverse, keys in lower case | read like upper case |
+| Reverse / ResetClearing, the exact bodies of REVERSAL_TASK.md (1900003338, 0100022036) | E not found (they are EDQ numbers) |
+| ResetClearing without CLEAR_DOC_NO (DOC_NO sent instead) | 400 "COMP_CODE, CLEAR_DOC_NO and FISC_YEAR are required; nothing reset" |
+| Unknown operation | 404, lists Reverse and ResetClearing |
+| **Reverse 1900000013** (FB60 bill, reversed in EDS by 1700000151) | **W "Already reversed as 1700000151 / 1000 / 2026"**, OBJ_KEY 170000015110002026 |
+| Same, 5 calls at once | all 5 the same W and OBJ_KEY |
+| Reverse 1900000013 with FISC_YEAR 2025 | E not found |
+| **ResetClearing 1500000015** (KZ, reversed by 1700000149) | **W "Already reversed as 1700000149 / 1000 / 2026"** |
+| Reverse 1700000151 (the reversal document itself) | W "Already reversed as 1900000013": SAP fills STBLG on both documents |
+
+The portal's own `reverseDocument` / `resetClearing` (sapBapi.js), pointed at
+EDS 300 for this check only: the W answers come back `ok: true` with docNo
+1700000151 / 1700000149, and the E and 400 answers `ok: false` with the
+message. The contract matches `reversalRequest()` in reiaSapDocuments.js.
+
+Old endpoints unchanged: AccDocumentPost?simulate=X runs the check (EDS 300
+lacks vendor 1008239 in company 1000, a master-data answer, nothing posted),
+the Clearing guard refuses an item that is not open, DocByRef FEEF lists the
+four reversed EDS documents with REVERSED true, GET AccDocumentPost gives 405.
+
+Found by reading the code (fixed the same day, see the next section):
+
+1. The "already reversed" check runs before the lock, not again after it.
+   If two calls for one document come within the few seconds the lock waits,
+   the second can reach SAP after the first has reversed it, and SAP's
+   refusal comes back as E, although the document is reversed. Sending
+   again then gives the W. AccDocumentPost checks inside its lock, so this
+   is the one place that differs.
+2. If the FB08 or FBRA function fails with no message (an exception
+   without sy-msgid), the E line has an empty MESSAGE.
+3. ResetClearing on a missing document says "nothing reversed"; "nothing
+   reset" would match its 400 text.
+4. COMP_CODE longer than 4 characters is cut to 4 without a word.
+
+Only EDQ can show (cases A–E): REV_POST with OBJ_KEY = OBJ_KEY_R = AWKEY,
+and whether RESET_CLEAR really reverses the clearing (if it only resets, the
+answer is E "reset but not reversed"). The FB08 posting-interface path (for
+documents made by hand, AWTYP not BKPFF) is not in cases A–E, because every
+portal document is BKPFF: one hand-made FB60 document in EDQ would cover it.
+
+## Fixes on the same TR EDSK936236, EDS 300, 10-Dec-2026 (nothing posted)
+
+With the user's OK, the four points above were fixed in `ZREIA_BAPI_HTTP.abap`,
+put into SE24 on the same TR EDSK936236 (no new TR) and activated. Syntax check:
+0 errors, the same 4 BSIK_VIEW/BSID_VIEW warnings.
+
+1. Reverse and ResetClearing check BKPF-STBLG again after taking the lock;
+   if the document was reversed meanwhile, the answer is the W, and SAP is not
+   called.
+2. If FB08 or FBRA fails with no message, the E line says so ("FB08 refused
+   the reversal and gave no message; nothing reversed", and the same for FBRA).
+3. ResetClearing on a missing document now says "nothing reset".
+4. COMP_CODE, DOC_NO, CLEAR_DOC_NO and FISC_YEAR are read as text first,
+   trimmed, and refused with 400 if longer than SAP's field (4, 10, 10, 4).
+   The retest also found that a value with a leading space used to shift:
+   " 1000 " became " 100", and " 1900000013" would have become 0190000001
+   (another document's number). Trimmed now.
+
+Retest, EDS 300:
+
+| Call | Answer |
+|---|---|
+| COMP_CODE 1040000000, DOC_NO 19000000131 or FISC_YEAR 20261 | 400 "... is too long; nothing sent to SAP" |
+| COMP_CODE " 1000 ", DOC_NO " 1900000013 " | trimmed: W "Already reversed as 1700000151 / 1000 / 2026" |
+| ResetClearing " 1500000015", FISC_YEAR as a JSON number | W "Already reversed as 1700000149 / 1000 / 2026" |
+| ResetClearing 0100022036 (missing) | E "... not found; nothing reset" |
+| All the calls of the section above | same answers as before |
+| 5 Reverse + 5 ResetClearing at once on reversed documents | all 10 the right W |
+| AccDocumentPost simulate, Clearing guard, DocByRef, 404 | unchanged |
+
+Points 1 and 2 only act while SAP is posting or refusing, so EDS cannot show
+them without a posting; they are checked by reading the code, and in EDQ.

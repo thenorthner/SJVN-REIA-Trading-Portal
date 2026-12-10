@@ -197,6 +197,7 @@ CLASS zreia_bapi_http DEFINITION
         !iv_bukrs        TYPE bukrs
         !iv_belnr        TYPE belnr_d
         !iv_gjahr        TYPE gjahr
+        !iv_nothing      TYPE csequence DEFAULT 'nothing reversed'
       RETURNING
         VALUE(rs_answer) TYPE ty_answer .
     CLASS-METHODS reversed_as
@@ -291,6 +292,12 @@ CLASS zreia_bapi_http IMPLEMENTATION.
           lv_xblnr  TYPE xblnr1,
           lv_gjahr  TYPE gjahr,
           lx_root   TYPE REF TO cx_root.
+    DATA: BEGIN OF ls_keys,
+            comp_code    TYPE string,
+            doc_no       TYPE string,
+            clear_doc_no TYPE string,
+            fisc_year    TYPE string,
+          END OF ls_keys.
 
     if_http_extension~flow_rc = if_http_extension=>co_flow_ok.
 
@@ -358,9 +365,25 @@ CLASS zreia_bapi_http IMPLEMENTATION.
               RETURN.
             ENDIF.
             lv_body = server->request->get_cdata( ).
+            " The keys are read as text first: a fixed-length field would cut a long or
+            " space-led value short, and a document number cut short names another document.
+            /ui2/cl_json=>deserialize( EXPORTING json = lv_body pretty_name = /ui2/cl_json=>pretty_mode-none
+                                       CHANGING data = ls_keys ).
+            CONDENSE: ls_keys-comp_code, ls_keys-doc_no, ls_keys-clear_doc_no, ls_keys-fisc_year.
+            IF strlen( ls_keys-comp_code ) > 4 OR strlen( ls_keys-doc_no ) > 10
+               OR strlen( ls_keys-clear_doc_no ) > 10 OR strlen( ls_keys-fisc_year ) > 4.
+              APPEND line( iv_type = 'E' iv_message = 'COMP_CODE (4), DOC_NO / CLEAR_DOC_NO (10) or FISC_YEAR (4) is too long; nothing sent to SAP' )
+                TO ls_answer-return.
+              lv_json = /ui2/cl_json=>serialize( data = ls_answer pretty_name = /ui2/cl_json=>pretty_mode-none ).
+              reply( io_server = server iv_status = 400 iv_json = lv_json ).
+              RETURN.
+            ENDIF.
             IF lv_op = 'REVERSE'.
               /ui2/cl_json=>deserialize( EXPORTING json = lv_body pretty_name = /ui2/cl_json=>pretty_mode-none
                                          CHANGING data = ls_rev ).
+              ls_rev-comp_code = ls_keys-comp_code.
+              ls_rev-doc_no    = ls_keys-doc_no.
+              ls_rev-fisc_year = ls_keys-fisc_year.
               IF ls_rev-comp_code IS INITIAL OR ls_rev-doc_no IS INITIAL OR ls_rev-fisc_year IS INITIAL.
                 APPEND line( iv_type = 'E' iv_message = 'COMP_CODE, DOC_NO and FISC_YEAR are required; nothing reversed' )
                   TO ls_answer-return.
@@ -372,6 +395,9 @@ CLASS zreia_bapi_http IMPLEMENTATION.
             ELSE.
               /ui2/cl_json=>deserialize( EXPORTING json = lv_body pretty_name = /ui2/cl_json=>pretty_mode-none
                                          CHANGING data = ls_reset ).
+              ls_reset-comp_code    = ls_keys-comp_code.
+              ls_reset-clear_doc_no = ls_keys-clear_doc_no.
+              ls_reset-fisc_year    = ls_keys-fisc_year.
               IF ls_reset-comp_code IS INITIAL OR ls_reset-clear_doc_no IS INITIAL OR ls_reset-fisc_year IS INITIAL.
                 APPEND line( iv_type = 'E' iv_message = 'COMP_CODE, CLEAR_DOC_NO and FISC_YEAR are required; nothing reset' )
                   TO ls_answer-return.
@@ -920,6 +946,12 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
       RETURN.
     ENDIF.
+    " Again under the lock: a call that held it may have reversed the document meanwhile.
+    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_belnr iv_gjahr = is_req-fisc_year ).
+    IF rs_answer-return IS NOT INITIAL.
+      unlock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ).
+      RETURN.
+    ENDIF.
     rs_answer = do_reverse( iv_bukrs = is_req-comp_code iv_belnr = lv_belnr iv_gjahr = is_req-fisc_year
                             iv_stgrd = lv_stgrd         iv_user  = lv_user ).
     unlock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ).
@@ -935,7 +967,8 @@ CLASS zreia_bapi_http IMPLEMENTATION.
     lv_augbl = is_req-clear_doc_no.
     alpha( CHANGING cv_value = lv_augbl ).
 
-    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_augbl iv_gjahr = is_req-fisc_year ).
+    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_augbl iv_gjahr = is_req-fisc_year
+                                  iv_nothing = 'nothing reset' ).
     IF rs_answer-return IS NOT INITIAL.
       RETURN.
     ENDIF.
@@ -945,6 +978,13 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       CONCATENATE 'Clearing' lv_augbl 'is being reset by another call right now; nothing reset by this call'
         INTO lv_text SEPARATED BY space.
       APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
+      RETURN.
+    ENDIF.
+    " Again under the lock: a call that held it may have reset the clearing meanwhile.
+    rs_answer = already_reversed( iv_bukrs = is_req-comp_code iv_belnr = lv_augbl iv_gjahr = is_req-fisc_year
+                                  iv_nothing = 'nothing reset' ).
+    IF rs_answer-return IS NOT INITIAL.
+      unlock_ref( iv_bukrs = is_req-comp_code iv_xblnr = lv_lock ).
       RETURN.
     ENDIF.
     rs_answer = do_reset_clear( iv_bukrs = is_req-comp_code iv_augbl = lv_augbl iv_gjahr = is_req-fisc_year ).
@@ -1076,6 +1116,9 @@ CLASS zreia_bapi_http IMPLEMENTATION.
         MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
       ENDIF.
       IF lv_msgty = 'E' OR lv_msgty = 'A'.
+        IF lv_text IS INITIAL.
+          lv_text = 'FB08 refused the reversal and gave no message; nothing reversed'.
+        ENDIF.
         APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
         RETURN.
       ENDIF.
@@ -1158,6 +1201,9 @@ CLASS zreia_bapi_http IMPLEMENTATION.
       MESSAGE ID lv_msgid TYPE 'S' NUMBER lv_msgno WITH lv_msgv1 lv_msgv2 lv_msgv3 lv_msgv4 INTO lv_text.
     ENDIF.
     IF lv_msgty = 'E' OR lv_msgty = 'A'.
+      IF lv_text IS INITIAL.
+        lv_text = 'FBRA refused the reset and gave no message; nothing reset'.
+      ENDIF.
       APPEND line( iv_type = 'E' iv_message = lv_text iv_id = lv_msgid iv_number = lv_msgno ) TO rs_answer-return.
       RETURN.
     ENDIF.
@@ -1180,7 +1226,7 @@ CLASS zreia_bapi_http IMPLEMENTATION.
     SELECT SINGLE stblg stjah FROM bkpf INTO (lv_stblg, lv_stjah)
       WHERE bukrs = iv_bukrs AND belnr = iv_belnr AND gjahr = iv_gjahr.
     IF sy-subrc <> 0.
-      CONCATENATE 'Document' iv_belnr '/' iv_bukrs '/' iv_gjahr 'not found; nothing reversed'
+      CONCATENATE 'Document' iv_belnr '/' iv_bukrs '/' iv_gjahr 'not found;' iv_nothing
         INTO lv_text SEPARATED BY space.
       APPEND line( iv_type = 'E' iv_message = lv_text ) TO rs_answer-return.
       RETURN.

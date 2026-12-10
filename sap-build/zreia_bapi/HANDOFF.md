@@ -34,7 +34,7 @@ posted through it yet: the test calls came from `call.mjs` on the SAP PC.
 | ICF node `/default_host/sap/bc/zreia_bapi` | SICF | Standard logon (Basic auth), no stored user, client taken from `?sap-client=` |
 | TR **EDSK936182** (task EDSK936183) | EDS | Holds only the 2 objects above. Released 7-Dec, export RC 0, imported to EDQ by Basis |
 | TR **EDSK936196** (task EDSK936197) | EDS | Fix of method DO_CLEAR (case 7 bug, see RESULTS.md). Released 7-Dec 14:40, RC 0. Imported into EDQ 7-Dec; case 7 passed after it. Production needs both TRs, in this order |
-| TR **EDSK936236** (task EDSK936237) "REIA BAPI wrapper Reverse ResetClearing" | EDS 300 | Endpoints **Reverse** and **ResetClearing** (REVERSAL_TASK.md). Only class ZREIA_BAPI_HTTP: CLSD, CPUB, CPRI and 7 METH (IF_HTTP_EXTENSION~HANDLE_REQUEST, REVERSE_DOCUMENT, RESET_CLEARING, DO_REVERSE, DO_RESET_CLEAR, ALREADY_REVERSED, REVERSED_AS). Made and activated 9-Dec, syntax check 0 errors (the same 4 BSIK_VIEW/BSID_VIEW warnings). **Not released**: waiting for the Mac's code review |
+| TR **EDSK936236** (task EDSK936237) "REIA BAPI wrapper Reverse ResetClearing" | EDS 300 | Endpoints **Reverse** and **ResetClearing** (REVERSAL_TASK.md). Only class ZREIA_BAPI_HTTP: CLSD, CPUB, CPRI and 7 METH (IF_HTTP_EXTENSION~HANDLE_REQUEST, REVERSE_DOCUMENT, RESET_CLEARING, DO_REVERSE, DO_RESET_CLEAR, ALREADY_REVERSED, REVERSED_AS). Made and activated 9-Dec; fixes of 10-Dec (re-check under the lock, key lengths, messages) activated on the same TR. Syntax check 0 errors (the same 4 BSIK_VIEW/BSID_VIEW warnings). **Not released**: waiting for the Mac's code review |
 
 **Production move (list for Basis, in this order; nothing created or
 released for it yet):**
